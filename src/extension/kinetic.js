@@ -22,6 +22,9 @@ import { Jelly, motionAllowed } from './motion.js';
 import { QuickMotion } from './quick.js';
 
 const REACH = 260;
+// Between one of a list and the next, and for all of them, in seconds.
+const STEP = 0.04;
+const CASCADE = 0.36;
 
 export function middle(actor) {
 	const [x, y] = actor.get_transformed_position();
@@ -64,7 +67,9 @@ export class KineticMotion {
 		this._pressed = null;
 		this._injections = new InjectionManager();
 
-		const { quickSettings } = Main.panel.statusArea;
+		const { quickSettings, dateMenu } = Main.panel.statusArea;
+
+		this._dateMenu = dateMenu;
 
 		this._quick = quickSettings ? new QuickMotion(quickSettings.menu, this) : null;
 		this._hookSurfaces();
@@ -99,6 +104,7 @@ export class KineticMotion {
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.screenshotUI?._panel.disconnectObject(this);
 		this._appGrid.disconnectObject(this);
+		this._dateMenu?._messageList._messageView.disconnectObject(this);
 		this._jellies.forEach((jelly, actor) => {
 			actor.disconnectObject(this);
 			jelly.destroy();
@@ -138,11 +144,20 @@ export class KineticMotion {
 		return jelly;
 	}
 
-	/** What is further along starts further away and hangs on a softer spring, so the contents pour out. */
-	flow(actors, x, y) {
+	/**
+	 * One after the other, like a waterfall. What is further along also starts further away and hangs on a softer spring.
+	 *
+	 * @param {Clutter.Actor[]} actors
+	 * @param {number} x
+	 * @param {number} y
+	 * @param {number} [first] how many came before these
+	 */
+	flow(actors, x, y, first = 0) {
 		if (!motionAllowed()) {
 			return;
 		}
+
+		const step = Math.min(STEP, CASCADE / actors.length);
 
 		actors.forEach((actor, index) => {
 			const depth = actors.length > 1 ? index / (actors.length - 1) : 1;
@@ -153,7 +168,7 @@ export class KineticMotion {
 				const jelly = this.jelly(actor);
 
 				jelly?.tune(520 - 180 * depth, 0.62);
-				jelly?.throw(x * part, y * part);
+				jelly?.pour(x * part, y * part, Math.min(CASCADE, (first + index) * step));
 			});
 		});
 	}
@@ -230,7 +245,12 @@ export class KineticMotion {
 		this._after(BoxPointer.prototype, 'open', pointer => {
 			const box = pointer.bin.get_child();
 
-			if (box?.has_style_class_name?.('popup-menu-content') && !this._quick?.owns(box)) {
+			if (box === this._dateMenu?.menu.box) {
+				const { _messageList: list, _date: date, _calendar: calendar, _displaysSection: displays } = this._dateMenu;
+
+				this.flow([...this._notifications(), list._clearButton].filter(actor => actor.visible), 0, -20);
+				this.flow([date, calendar, ...displays.child.get_children()].filter(actor => actor.visible), 0, -20);
+			} else if (box?.has_style_class_name?.('popup-menu-content') && !this._quick?.owns(box)) {
 				this.flow(rowsOf(box), 0, -16);
 			}
 		});
@@ -250,7 +270,8 @@ export class KineticMotion {
 
 		for (const { prototype } of [ListSearchResults, GridSearchResults]) {
 			this._after(prototype, '_createResultDisplay', (_results, display) =>
-				this._onceMapped(display, () => this.flow([display], 0, 14)));
+				this._onceMapped(display, () =>
+					this.flow([display], 0, 14, display.get_parent().get_children().indexOf(display))));
 		}
 
 		this._injections.overrideMethod(OsdWindow.prototype, 'show', original => function () {
@@ -296,6 +317,15 @@ export class KineticMotion {
 			}
 		});
 
+		// A stack of notifications deals out its cards. The one on top is there already.
+		this._dateMenu?._messageList._messageView.connectObject('notify::expanded-group', ({ expandedGroup: group }) => {
+			if (group) {
+				const [, , ...stack] = group.get_children();
+
+				this.flow([stack.pop(), ...stack], 0, -16);
+			}
+		}, this);
+
 		this._appGrid = Main.overview._overview.controls.appDisplay._grid;
 		this._appGrid.connectObject('notify::mapped', grid => grid.mapped && this._pourIcons(grid), this);
 		Main.screenshotUI?._panel.connectObject('notify::mapped', panel => panel.mapped && this.flow(rowsOf(panel), 0, 16), this);
@@ -304,6 +334,11 @@ export class KineticMotion {
 				this._onceMapped(banner, () => this.flow(rowsOf(banner), 0, -10));
 			}
 		}, this);
+	}
+
+	/** What the notification list holds, in the order that it shows. */
+	_notifications() {
+		return this._dateMenu._messageList._messageView.messages.map(message => message.get_parent());
 	}
 
 	_icons(grid) {

@@ -23,6 +23,30 @@ window.csd.background:not(.popup) {
     &, &:backdrop { @include glass_bar; }
   }
 
+  // A sidebar is a card with round corners. What is next to it must not end in a straight cut there: the tint of the
+  // contents goes on below the sidebar, and their bar is a card as well.
+  overlay-split-view, navigation-split-view {
+    &, &:backdrop { background-color: glass(view_bg_color, $glass_content); }
+
+    > .content-pane, overlay-split-view, navigation-split-view {
+      &, &:backdrop { background-color: transparent; }
+    }
+
+    > .content-pane {
+      toolbarview > .top-bar {
+        margin: $container_padding $container_padding 0;
+        border-radius: $wm_radius - $container_padding;
+        &, &:backdrop { @include glass_surface; }
+        headerbar { min-height: $headerbar_size - $container_padding; }
+      }
+
+      toolbarview toolbarview > .top-bar {
+        margin: 0;
+        border-radius: 0;
+      }
+    }
+  }
+
   // Sidebars are one piece of glass, and bars inside bars or pages inside pages need no second one.
   .sidebar-pane toolbarview > .top-bar, .top-bar .top-bar, toolbarview toolbarview > .top-bar {
     &, &:backdrop {

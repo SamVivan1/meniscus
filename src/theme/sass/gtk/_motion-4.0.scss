@@ -31,10 +31,11 @@ row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, 
 @keyframes liquid-pour { @each $at, $off in $swing { #{$at} { transform: translateY(-14px * $off); opacity: if($off == 1, 0, 1); } } }
 @keyframes liquid-rise { @each $at, $off in $swing { #{$at} { transform: translateY(18px * $off) scale(1 - 0.06 * $off); } } }
 
+// One after the other, like a waterfall.
 @mixin pour($name, $count: 12) {
   animation: $name 380ms ease-in-out backwards;
 
-  @for $i from 2 through $count { &:nth-child(#{$i}) { animation-delay: ($i - 1) * 14ms; } }
+  @for $i from 2 through $count { &:nth-child(#{$i}) { animation-delay: ($i - 1) * 35ms; } }
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -43,7 +44,7 @@ row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, 
   switch > slider { animation: liquid-stretch 380ms ease-in-out; }
   switch:checked > slider { animation-name: liquid-stretch-on; }
   button.toggle:checked, viewswitcher > button:checked, toggle-group > toggle:checked, tabbar tab:selected,
-  notebook > header tab:checked, row.activatable:selected, gridview > child:selected, flowboxchild:selected {
+  notebook > header tab:checked, gridview > child:selected, flowboxchild:selected {
     animation: liquid-give 380ms ease-in-out;
   }
   entry:focus-within, spinbutton:focus-within { animation: liquid-focus 380ms ease-in-out; }
@@ -52,6 +53,15 @@ row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, 
   popover.menu modelbutton { @include pour(liquid-pour); }
   row.expander:checked list.nested > row { @include pour(liquid-pour); }
   dialog .response-area button, messagedialog .response-area button { @include pour(liquid-rise, 4); }
+  // Long lists that build their rows while they scroll stay out of this.
+  list > row { @include pour(liquid-pour); }
+
+  // Without the first name here the row would pour again once another one gets selected.
+  list > row.activatable:selected {
+    animation-name: liquid-pour, liquid-give;
+    @for $i from 2 through 12 { &:nth-child(#{$i}) { animation-delay: ($i - 1) * 35ms, 0ms; } }
+  }
+
   toast { animation: liquid-rise 380ms ease-in-out; }
 
   // What is pressed shoves the next one along.

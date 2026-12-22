@@ -105,6 +105,21 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
   }
 }
 
+// The panel of the clock: notifications, events, clocks and weather are panes too.
+.datemenu-popover.glass-surface {
+  .message, .events-button, .world-clocks-button, .weather-button, .datemenu-today-button, .message-list-clear-button,
+  .notification-button { @include pane_states; }
+
+  .message:second-in-stack, .message:lower-in-stack { @include pane_normal; }
+
+  .message-expand-button, .message-close-button, .message-collapse-button, .message-media-control {
+    @include pane_normal;
+    border: none !important;
+    &:hover, &:focus { @include pane_hover; }
+    &:active { @include pane_active; }
+  }
+}
+
 // The white slider gets lost on light surfaces, glass or not.
 @if $variant == 'light' {
   .quick-slider .slider {

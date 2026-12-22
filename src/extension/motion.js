@@ -14,6 +14,7 @@ const MOVES = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp
 
 const STIFFNESS = 420;
 const DAMPING = 0.55;
+const FADE = 0.14;
 
 // Actor -> its jelly, so that nobody gives an actor a second one.
 const jellies = new WeakMap();
@@ -73,6 +74,20 @@ export class Jelly {
 		this.wake();
 	}
 
+	/** Stays hidden for `delay` seconds, then appears this far away and swings home. */
+	pour(x, y, delay) {
+		// Whoever else fades it goes first.
+		if (motionAllowed() && this._actor.mapped && !this._fade && !this._actor.get_transition('opacity')) {
+			this._fade = { left: delay + FADE, opacity: this._actor.opacity };
+		}
+
+		this.throw(x, y);
+
+		if (this.moving) {
+			this._draw();
+		}
+	}
+
 	/** Sends it off at this speed; it swings home. */
 	kick(x, y) {
 		this.driftX.velocity += x;
@@ -130,6 +145,11 @@ export class Jelly {
 
 		if (this.moving) {
 			this._timeline.stop();
+
+			if (this._fade) {
+				this._fade.left = 0;
+			}
+
 			this._draw();
 			this._actor.pivot_point = this._pivot;
 			this._swells = this._drifts = false;
@@ -151,9 +171,18 @@ export class Jelly {
 	}
 
 	_tick(seconds) {
+		if (this._fade) {
+			// The first frame of a menu takes long, and would use up the delays of all at once.
+			this._fade.left -= Math.min(seconds, 1 / 30);
+
+			if (this._fade.left > FADE) {
+				return;
+			}
+		}
+
 		this._springs.forEach(spring => spring.step(seconds));
 
-		if (this._springs.map(spring => spring.rests(0.15) && !spring.target).every(Boolean)) {
+		if (!this._fade && this._springs.map(spring => spring.rests(0.15) && !spring.target).every(Boolean)) {
 			this.stop();
 		} else {
 			this._draw();
@@ -173,6 +202,16 @@ export class Jelly {
 		if (this._drifts && !this._actor.get_transition('translation-x') && !this._actor.get_transition('translation-y')) {
 			this._actor.translation_x = Math.clamp(this.driftX.value, -4 * this._limit, 4 * this._limit);
 			this._actor.translation_y = Math.clamp(this.driftY.value, -4 * this._limit, 4 * this._limit);
+		}
+
+		if (this._fade) {
+			const { left, opacity } = this._fade;
+
+			this._actor.opacity = opacity * (1 - Math.clamp(left / FADE, 0, 1));
+
+			if (left <= 0) {
+				this._fade = null;
+			}
 		}
 
 		this._onDraw?.(x, y);

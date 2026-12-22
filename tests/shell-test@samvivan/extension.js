@@ -156,15 +156,35 @@ async function checkDockInput(dock, tiles, window, move, press) {
 	const spot = item => [item.get_transformed_position()[0] + item.width / 2, item.get_transformed_position()[1] + 30];
 	const calculator = () => tiles().find(({ item }) => item.child.app?.get_id().includes('Calculator')).item;
 
+	// The window is poured into its icon, and comes back whole.
+	const actor = window.get_compositor_private();
+	const icon = calculator().get_transformed_position()[0];
+
 	window.minimize();
-	await sleep(800);
+	await sleep(180);
+	await shoot('lamp-minimize');
+	const [found, target] = window.get_icon_geometry();
+	check(found && Math.abs(target.x - icon) < 2, `lamp: goes to ${target.x} instead of ${icon}`);
+	check(actor.get_effects().length === 1, 'lamp: does not run');
+	await sleep(700);
+	check(!actor.visible && !actor.get_effects().length && actor.opacity === 255, 'lamp: window still there');
 	move(...spot(calculator()));
 	await still();
 	press(true);
 	await sleep(60);
 	press(false);
-	await sleep(1000);
+	await sleep(130);
+	await shoot('lamp-restore');
+	await sleep(1300);
 	check(!window.minimized, 'click: the app did not come back');
+	check(actor.visible && !actor.get_effects().length && actor.opacity === 255 && actor.scale_x === 1, 'lamp: window did not come back whole');
+
+	// Changed its mind halfway.
+	window.minimize();
+	await sleep(120);
+	window.activate(global.get_current_time());
+	await sleep(1500);
+	check(actor.visible && !actor.get_effects().length && actor.scale_x === 1, 'lamp: stuck after turning back halfway');
 
 	const favorites = () => global.settings.get_strv('favorite-apps');
 	const before = favorites();
@@ -645,6 +665,69 @@ async function checkBlur() {
 	console.log('TEST blur done');
 }
 
+/** Notifications are panes of glass that come one by one, and nothing shines through a stack of them. */
+async function checkCalendar(dateMenu) {
+	const { menu, _messageList: { _messageView: view } } = dateMenu;
+	const sources = ['Mail', 'Chat', 'Updates'].map((title, index) => {
+		const source = new MessageTray.Source({ title, iconName: 'mail-unread-symbolic' });
+
+		Main.messageTray.add(source);
+
+		for (let i = 0; i < 4 - index; i++) {
+			source.addNotification(new MessageTray.Notification({
+				source, title: `${title} ${i + 1}`, body: 'Text on glass has to stay readable.', urgency: MessageTray.Urgency.LOW,
+			}));
+		}
+
+		return source;
+	});
+
+	await sleep(500);
+	menu.open();
+
+	const items = view.messages.map(message => message.get_parent());
+	const seen = await watch(() => items.map(item => item.opacity), 1200);
+	const shows = items.map((_item, index) => seen.findIndex(now => now[index] > 128));
+
+	check(shows.every((at, index) => !index || at > shows[index - 1]), `motion: notifications show at ${shows}`);
+	check(items.every(item => item.opacity === 255 && !item.translation_y), 'motion: notifications did not come home');
+	checkPane(menu.box, 'calendar');
+	await shoot('calendar');
+
+	const group = view._notificationSourceToGroup.get(sources[0]);
+	const messages = () => group.get_children().map(item => item.child).filter(child => child?.has_style_class_name?.('message'));
+	const clear = message => {
+		const node = message.get_theme_node();
+
+		return node.get_background_color().alpha < 120 && node.get_background_gradient()[1].alpha < 120;
+	};
+
+	check(messages().length === 4 && messages().every(clear), `calendar: solid notifications, ${messages().map(message =>
+		[message.get_theme_node().get_background_color(), ...message.get_theme_node().get_background_gradient()].map(part => part.alpha ?? part))}`);
+	check(messages().map(message => message.get_parent().has_clip).join() === 'false,true,true,true', 'calendar: a stack shines through');
+	view._setExpandedGroup(group);
+	await poured(group, 'stack', 200);
+	await shoot('calendar-unfolding');
+	await sleep(1000);
+	check(messages().every(message => clear(message) && !message.get_parent().has_clip && message.get_parent().opacity === 255),
+		'calendar: unfolded notifications are hidden or solid');
+	await shoot('calendar-unfolded');
+	view.collapse();
+	await sleep(600);
+	check(messages().at(-1).get_parent().has_clip, 'calendar: a folded stack shines through');
+
+	// Closed halfway, nothing may stay hidden.
+	menu.close();
+	await sleep(400);
+	menu.open();
+	await sleep(60);
+	menu.close();
+	await sleep(500);
+	check(items.every(item => item.opacity === 255 && !item.translation_y), 'motion: notifications stay hidden after closing early');
+	sources.forEach(source => source.destroy());
+	await sleep(400);
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -790,12 +873,7 @@ async function run() {
 	quickSettings.menu.close();
 	await sleep(400);
 
-	dateMenu.menu.open();
-	await poured(dateMenu.menu.box, 'calendar', 900);
-	checkPane(dateMenu.menu.box, 'calendar');
-	await shoot('calendar');
-	dateMenu.menu.close();
-	await sleep(400);
+	await checkCalendar(dateMenu);
 
 	const backgroundMenu = Main.layoutManager._bgManagers[0].backgroundActor._backgroundMenu;
 

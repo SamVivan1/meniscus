@@ -1,3 +1,4 @@
+import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import St from 'gi://St';
 
@@ -5,6 +6,7 @@ import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { Message, NotificationMessageGroup } from 'resource:///org/gnome/shell/ui/messageList.js';
 import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
@@ -14,12 +16,27 @@ import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/wor
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
+import { MagicLamp } from './lamp.js';
 import { WindowMotion } from './motion.js';
 import { GlassPane } from './pane.js';
 import { WindowGlass } from './windows.js';
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
+
+/** Cuts off what lies below the notification above, which would otherwise shine through it. */
+function clipStacked(group, item) {
+	const items = group.get_children().filter(({ child }) => child instanceof Message);
+	const above = items[items.indexOf(item) - 1];
+	const covered = above ? above.allocation.y1 + above.child.allocation.y2 - item.allocation.y1 : 0;
+
+	if (covered > 0) {
+		// Wider than the notification, for its shadow.
+		item.set_clip(-20, covered, item.width + 40, item.height - covered + 20);
+	} else {
+		item.remove_clip();
+	}
+}
 
 export default class GlassSurfacesExtension extends Extension {
 	enable() {
@@ -63,7 +80,7 @@ export default class GlassSurfacesExtension extends Extension {
 		}
 
 		this._windows = new WindowGlass(St.Settings.get().high_contrast);
-		this._motions = [new KineticMotion(), new WindowMotion()];
+		this._motions = [new KineticMotion(), new WindowMotion(), new MagicLamp()];
 	}
 
 	_clear() {
@@ -71,6 +88,10 @@ export default class GlassSurfacesExtension extends Extension {
 		this._motions?.forEach(motion => motion.destroy());
 		this._motions = null;
 		this._injections.clear();
+		this._messageGroups().forEach(group => group.get_children().forEach(item => {
+			item.disconnectObject(this);
+			item.remove_clip();
+		}));
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());
@@ -173,6 +194,13 @@ export default class GlassSurfacesExtension extends Extension {
 				});
 		}
 
+		this._injections.overrideMethod(NotificationMessageGroup.prototype, '_updateStackedMessagesFade',
+			original => function (...args) {
+				original.apply(this, args);
+				extension._watchStack(this);
+			});
+		this._messageGroups().forEach(group => this._watchStack(group));
+
 		const bannerBin = Main.messageTray._bannerBin;
 
 		bannerBin.connectObject('child-added', (_bin, child) => this._attachBanner(child), this);
@@ -192,6 +220,18 @@ export default class GlassSurfacesExtension extends Extension {
 				pane => background.insert_child_at_index(pane, 0), {margin: this._dock.glassMargin});
 			this._dock.setPane(this._panes.get(background) ?? null);
 		}
+	}
+
+	_watchStack(group) {
+		for (const item of group.get_children().filter(({ child }) => child instanceof Message)) {
+			item.disconnectObject(this);
+			item.connectObject('notify::allocation', () => clipStacked(group, item), this);
+			clipStacked(group, item);
+		}
+	}
+
+	_messageGroups() {
+		return [...Main.panel.statusArea.dateMenu?._messageList._messageView._notificationSourceToGroup.values() ?? []];
 	}
 
 	_overviewLayers(withContent) {
