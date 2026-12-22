@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Installs and removes with the wizard in a throwaway home, by pressing its keys in a terminal of its own."""
+import fcntl
+import os
+import pty
+import select
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
+UP, DOWN, ENTER = '\x1b[A', '\x1b[B', '\r'
+
+
+def drive(keys):
+    """Presses the keys, then q until it lets go: it must not stop halfway."""
+    pid, screen = pty.fork()
+    if not pid:
+        os.execv(f'{os.environ["HOME"]}/theme/wizard.py', ['wizard.py'])
+    fcntl.ioctl(screen, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
+    shown, end, turn = b'', time.monotonic() + 90, 0
+    keys = list(keys)
+    try:
+        while time.monotonic() < end:
+            turn = time.monotonic() + 0.4
+            while (left := turn - time.monotonic()) > 0:
+                if select.select([screen], [], [], left)[0]:
+                    shown += os.read(screen, 65536)
+            os.write(screen, (keys.pop(0) if keys else 'q').encode())
+    except OSError:
+        pass  # It closed its terminal.
+    else:
+        os.kill(pid, 9)
+        sys.exit('The wizard did not end')
+    code = os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1])
+    assert code == 0, f'{code}: {shown[-600:]!r}'
+    assert b'\x1b[?1049l' in shown[-300:], 'The terminal was not put back'
+    assert b'Done.' in shown[-300:], shown[-300:]
+
+
+def read(*command):
+    return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def inside():
+    home = os.environ['HOME']
+    ours = [f'{home}/.themes/SamvivanGlass-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
+    subprocess.run(['dconf', 'write', '/org/gnome/shell/enabled-extensions', "['blur-my-shell@aunetx']"], check=True)
+    subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/color-scheme', "'default'"], check=True)
+    before = read('dconf', 'dump', '/')
+
+    # Install, continue, up to Dark and take it, continue, up around to Continue, install.
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert all(map(os.path.isdir, ours))
+    assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
+    assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
+
+    # Remove starts on Keep it.
+    drive([DOWN, ENTER, DOWN, ENTER])
+    assert not any(map(os.path.exists, ours))
+    assert read('dconf', 'dump', '/') == before
+
+
+def main():
+    with tempfile.TemporaryDirectory() as home:
+        os.makedirs(f'{home}/run', 0o700)
+        os.makedirs(f'{home}/bin')
+        os.makedirs(f'{home}/.local/share/gnome-shell/extensions/{THEMES}')
+        # Nothing here may reach the computer itself.
+        for name in ('sudo', 'gnome-session-quit'):
+            with open(f'{home}/bin/{name}', 'w') as file:
+                file.write('#!/bin/sh\necho "$0 $*" >> "$HOME/asked"\n')
+            os.chmod(f'{home}/bin/{name}', 0o755)
+        shutil.copytree(ROOT, f'{home}/theme', ignore=shutil.ignore_patterns('.git', 'build', 'docs'))
+        env = {'HOME': home, 'PATH': f'{home}/bin:/usr/bin:/bin', 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color',
+               'COLORTERM': 'truecolor', 'XDG_RUNTIME_DIR': f'{home}/run',
+               # Its mount would be in the way of the cleanup.
+               'GVFS_DISABLE_FUSE': '1', 'GIO_USE_VFS': 'local'}
+        done = subprocess.run(['dbus-run-session', '--', sys.executable, os.path.realpath(__file__), 'inside'], env=env)
+        if done.returncode:
+            log = f'{home}/.cache/samvivan-glass-wizard.log'
+            print(open(log).read()[-3000:] if os.path.exists(log) else 'No log', file=sys.stderr)
+            sys.exit(1)
+        if os.path.exists(f'{home}/asked'):
+            assert 'gnome-session-quit' not in open(f'{home}/asked').read()
+    print('PASS')
+
+
+if __name__ == '__main__':
+    inside() if sys.argv[1:] == ['inside'] else main()

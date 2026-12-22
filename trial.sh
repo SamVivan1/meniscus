@@ -11,60 +11,12 @@ usage() { sed -n '3,4s/^# //p' "$0" >&2; exit 2; }
 
 # What runs in the other account, on a session bus of its own.
 if [[ "${1:-}" == --as-user ]]; then
-  data="${XDG_DATA_HOME:-$HOME/.local/share}"
-  saved="$data/samvivan-glass-trial"
-  keys=(
-    /org/gnome/desktop/interface/{gtk-theme,color-scheme}
-    /org/gnome/shell/extensions/user-theme/name
-    /org/gnome/shell/{enabled-extensions,disabled-extensions,disable-user-extensions}
-  )
-
   if [[ "$2" == on ]]; then
-    mkdir -p "$data/gnome-shell/extensions"
-
-    # Only the first time, so that trying twice does not save our own settings.
-    if [[ ! -f "$saved" ]]; then
-      for key in "${keys[@]}"; do printf '%s\t%s\n' "$key" "$(dconf read "$key")"; done > "$saved.new"
-      if [[ ! -d "$data/gnome-shell/extensions/$themes" && ! -d "/usr/share/gnome-shell/extensions/$themes" ]]; then
-        cp -r "$root/$themes" "$data/gnome-shell/extensions/"
-        echo "$themes" >> "$saved.new"
-      fi
-      mv "$saved.new" "$saved"
-    fi
-
     "$root/install.sh" dark >/dev/null
-    dconf write /org/gnome/desktop/interface/gtk-theme "'SamvivanGlass-Dark'"
-    dconf write /org/gnome/desktop/interface/color-scheme "'prefer-dark'"
-    dconf write /org/gnome/shell/extensions/user-theme/name "'SamvivanGlass-Dark'"
-    dconf write /org/gnome/shell/disable-user-extensions false
-    python3 - "$themes" <<'PY'
-import sys
-from gi.repository import Gio
-
-shell = Gio.Settings.new('org.gnome.shell')
-ours = [sys.argv[1], 'glass-surfaces@samvivan']
-# Other docks and blurs would show up twice.
-others = ['ubuntu-dock@ubuntu.com', 'dash-to-dock@micxgx.gmail.com', 'dash2dock-lite@icedman.github.com', 'blur-my-shell@aunetx']
-enabled, disabled = shell.get_strv('enabled-extensions'), shell.get_strv('disabled-extensions')
-shell.set_strv('enabled-extensions', [x for x in enabled if x not in ours + others] + ours)
-shell.set_strv('disabled-extensions', [x for x in disabled if x not in ours + others] + others)
-Gio.Settings.sync()
-PY
-  elif [[ -f "$saved" ]]; then
-    "$root/uninstall.sh" >/dev/null
-    while IFS=$'\t' read -r key value; do
-      if [[ "$key" == "$themes" ]]; then
-        rm -rf "$data/gnome-shell/extensions/$themes"
-      elif [[ -n "$value" ]]; then
-        dconf write "$key" "$value"
-      else
-        dconf reset "$key"
-      fi
-    done < "$saved"
-    rm "$saved"
+    "$root/settings.py" on dark
   else
-    echo 'Nothing to take back: no trial was started here.' >&2
-    exit 1
+    "$root/uninstall.sh" >/dev/null
+    "$root/settings.py" off
   fi
   exit
 fi
@@ -82,7 +34,7 @@ fi
 copy="$(mktemp -d)"
 trap 'rm -rf "$copy"' EXIT
 # The files alone, without the Git history.
-cp -r "$root/"{src,tools,build.sh,install.sh,uninstall.sh,snap.sh,trial.sh,COPYING} "$copy/"
+cp -r "$root/"{src,tools,build.sh,install.sh,uninstall.sh,snap.sh,trial.sh,settings.py,COPYING} "$copy/"
 extension="${XDG_DATA_HOME:-$HOME/.local/share}/gnome-shell/extensions/$themes"
 if [[ -d "$extension" ]]; then cp -r "$extension" "$copy/"; fi
 

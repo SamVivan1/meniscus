@@ -35,6 +35,14 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 Needs `sassc`, `zip`, `python3`, `glib-compile-schemas` and the User Themes extension.
 
 ```bash
+./wizard.py
+```
+
+The wizard checks what is missing, shows the style you pick, saves your settings, installs and turns everything on. Run it again to update or remove the theme; removing brings your old settings back. Afterwards, log out and back in. It works with the keyboard and the mouse, and stays still when animations are off.
+
+Without questions:
+
+```bash
 ./install.sh
 ```
 

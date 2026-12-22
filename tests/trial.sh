@@ -8,7 +8,7 @@ trap 'rm -rf "$home"' EXIT
 themes='user-theme@gnome-shell-extensions.gcampax.github.com'
 mkdir -p "$home/run" "$home/theme/$themes"
 chmod 700 "$home/run"
-cp -r "$root/"{src,tools,build.sh,install.sh,uninstall.sh,snap.sh,trial.sh} "$home/theme/"
+cp -r "$root/"{src,tools,build.sh,install.sh,uninstall.sh,snap.sh,trial.sh,settings.py} "$home/theme/"
 echo '{}' > "$home/theme/$themes/metadata.json"
 
 env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" dbus-run-session -- bash -c '
@@ -26,6 +26,15 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" 
   "$HOME/theme/trial.sh" --as-user off
   [[ "$(dconf dump /)" == "$before" ]]
   [[ ! -e "$HOME/.themes/SamvivanGlass-Dark" && ! -e "$HOME/.local/share/gnome-shell/extensions/$1" ]]
-  if "$HOME/theme/trial.sh" --as-user off 2>/dev/null; then exit 1; fi
+  "$HOME/theme/trial.sh" --as-user off
+  [[ "$(dconf dump /)" == "$before" ]]
+
+  # What was turned on or picked in the meantime stays.
+  "$HOME/theme/trial.sh" --as-user on
+  dconf write /org/gnome/shell/enabled-extensions "[\"mine@example.org\", \"new@example.org\", \"$1\", \"glass-surfaces@samvivan\"]"
+  dconf write /org/gnome/desktop/interface/gtk-theme "\"Other\""
+  "$HOME/theme/trial.sh" --as-user off
+  [[ "$(gsettings get org.gnome.shell enabled-extensions)" == "['\''mine@example.org'\'', '\''new@example.org'\'', '\''blur-my-shell@aunetx'\'']" ]]
+  [[ "$(gsettings get org.gnome.desktop.interface gtk-theme)" == "'\''Other'\''" ]]
 ' bash "$themes"
 echo PASS
