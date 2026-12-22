@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds and installs the themes, the glass extension and the libadwaita styling for the current user.
+# Builds and installs the themes, the glass extension and the libadwaita styling for the current user,
+# and lets Flatpak apps read them. Snaps need root: see snap.sh.
 # Usage: ./install.sh [dark|light]   (default: follows the system color scheme)
 set -euo pipefail
 
@@ -7,6 +8,7 @@ root="$(dirname "$(readlink -f "$0")")"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
 backup="$gtk4/samvivan-glass-backup"
+flatpak_added="$data/samvivan-glass-flatpak"
 uuid='glass-surfaces@samvivan'
 
 case "${1:-}" in
@@ -47,7 +49,18 @@ if [[ ! -d "$backup" ]]; then
   done
 fi
 rm -rf "$gtk4/gtk.css" "$gtk4/assets" "$gtk4/windows-assets"
-cp -r "$root/build/themes/SamvivanGlass-$variant/gtk-4.0/"{gtk.css,assets,windows-assets} "$gtk4/"
+cp "$root/build/libadwaita/gtk-$variant.css" "$gtk4/gtk.css"
+
+# Flatpak apps see neither folder by default. What is added here is written down for uninstall.sh.
+if command -v flatpak >/dev/null; then
+  allowed="$(flatpak override --user --show; flatpak override --system --show 2>/dev/null || true)"
+  for path in '~/.themes' xdg-config/gtk-4.0; do
+    if ! grep -qE "[=;]$path(:|;|\$)" <<<"$allowed"; then
+      flatpak override --user --filesystem="$path:ro"
+      echo "$path:ro" >> "$flatpak_added"
+    fi
+  done
+fi
 
 cat <<DONE
 
@@ -64,4 +77,8 @@ If you use Blur my Shell, turn off its popup blur or the two effects stack:
 The extension brings its own dock. Turn off any other one, for example Dash2Dock Lite:
 
   gnome-extensions disable dash2dock-lite@icedman.github.com
+
+Snaps only take themes from another Snap. This asks for your password:
+
+  "$root/snap.sh" install
 DONE

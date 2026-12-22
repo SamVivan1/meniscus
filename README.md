@@ -4,7 +4,7 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 
 ![The calendar in dark and light style](docs/preview.png)
 
-- **Theme**: GNOME Shell, GTK 3 and GTK 4/libadwaita, light and dark. Uses the system accent color.
+- **Theme**: GNOME Shell, GTK 2, GTK 3 and GTK 4/libadwaita, light and dark, in Flatpaks and Snaps too. Uses the system accent color.
 - **Glass Surfaces extension**: blur, light-bending edges and a lit rim behind quick settings, the calendar, menus, notifications, OSDs and the dash. CSS alone cannot do this. Without the extension, and under High Contrast, these surfaces are solid.
 
 ![The dock below the pointer, and rising from the screen edge](docs/dock.png)
@@ -19,7 +19,7 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 
 ## Install
 
-Needs `sassc`, `zip`, `glib-compile-schemas` and the User Themes extension.
+Needs `sassc`, `zip`, `python3`, `glib-compile-schemas` and the User Themes extension.
 
 ```bash
 ./install.sh
@@ -27,12 +27,25 @@ Needs `sassc`, `zip`, `glib-compile-schemas` and the User Themes extension.
 
 It follows the system color scheme; pass `dark` or `light` to choose. Then log out and back in, and run the commands it prints. `./uninstall.sh` removes everything and restores the GTK 4 files that were there before.
 
-libadwaita apps read one fixed stylesheet, so run the installer again after switching between light and dark.
+### What reaches which app
+
+| Apps | How they get the theme |
+| --- | --- |
+| GTK 2, GTK 3, plain GTK 4 | By name from `~/.themes` |
+| libadwaita | `~/.config/gtk-4.0/gtk.css`, which follows light and dark by itself (GTK before 4.20 keeps the variant you installed) |
+| Flatpak | The same two folders. The installer adds read access for all your Flatpaks, and the uninstaller takes back only that |
+| Snap, libadwaita | The same `gtk.css`, which has its images inside because Snaps may not read other files there |
+| Snap, GTK 3 | A theme Snap packed on your computer: `./snap.sh install`. It asks for your password |
+| Qt | Only the colors, fonts and dialogs that Qt's own GTK platform plugin passes on |
+
+Run `./snap.sh install` again after installing a new Snap or changing the theme. `./snap.sh remove` takes it away.
 
 ## Limits
 
 - The dock sits at the bottom of the primary monitor, and always makes way for windows.
 - Other dock extensions do not get the glass. Turn them off, or there will be two docks.
+- Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
+- GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
 - App windows get the colors and the lit outline, but no refraction.
 - Popup blur from Blur my Shell stacks with this one: turn one of them off.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.

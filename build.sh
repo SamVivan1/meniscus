@@ -6,7 +6,7 @@ root="$(dirname "$(readlink -f "$0")")"
 src="$root/src/theme"
 out="$root/build"
 
-for tool in sassc zip glib-compile-schemas; do
+for tool in sassc zip glib-compile-schemas python3; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
 
@@ -35,6 +35,12 @@ INDEX
   cp -r "$src/assets/gnome-shell/icons" "$src/assets/gnome-shell/pad-osd.css" "$shell/"
   mv "$shell/assets/"{no-events,no-notifications,process-working}.svg "$shell/"
 
+  mkdir -p "$theme/gtk-2.0"
+  cp "$src/gtk2/"{main,apps,panel}.rc "$theme/gtk-2.0/"
+  cp "$src/gtk2/gtkrc-$variant" "$theme/gtk-2.0/gtkrc"
+  cp "$src/gtk2/menubar-toolbar-$variant.rc" "$theme/gtk-2.0/menubar-toolbar.rc"
+  cp -r "$src/assets/gtk2/$variant" "$theme/gtk-2.0/assets"
+
   for gtk in 3 4; do
     dir="$theme/gtk-$gtk.0"
     mkdir -p "$dir"
@@ -45,6 +51,12 @@ INDEX
     cp -r "$src/assets/gtk/windows-assets/titlebutton" "$dir/windows-assets"
   done
 done
+
+# What libadwaita reads: one file per preferred variant that follows the system to the other one.
+gtk4_css() { echo "$out/themes/SamvivanGlass-$1/gtk-4.0/gtk.css"; }
+mkdir -p "$out/libadwaita"
+python3 "$root/tools/universal-gtk4.py" "$(gtk4_css Dark)" "$(gtk4_css Light)" light > "$out/libadwaita/gtk-Dark.css"
+python3 "$root/tools/universal-gtk4.py" "$(gtk4_css Light)" "$(gtk4_css Dark)" dark > "$out/libadwaita/gtk-Light.css"
 
 cp -r "$root/src/extension" "$out/extension"
 glib-compile-schemas --strict "$out/extension/schemas"
