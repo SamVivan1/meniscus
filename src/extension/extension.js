@@ -5,7 +5,7 @@ import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensi
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 
-import { DOCK_MARGIN, LiquidDock } from './dock.js';
+import { LiquidDock } from './dock.js';
 import { GlassPane } from './pane.js';
 
 export default class GlassSurfacesExtension extends Extension {
@@ -13,6 +13,8 @@ export default class GlassSurfacesExtension extends Extension {
 		// target actor -> GlassPane
 		this._panes = new Map();
 		this._injections = new InjectionManager();
+		this._settings = this.getSettings();
+		this._settings.connectObject('changed', () => this._sync(), this);
 
 		St.Settings.get().connectObject('notify::high-contrast', () => this._sync(), this);
 		// The scale is baked into every pane, and the wallpaper pane into its monitor.
@@ -29,14 +31,16 @@ export default class GlassSurfacesExtension extends Extension {
 		St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
 		this._clear();
 		this._injections = null;
+		this._settings.disconnectObject(this);
+		this._settings = null;
 		this._panes = null;
 	}
 
 	_sync() {
 		this._clear();
 
-		if (Main.layoutManager.primaryMonitor) {
-			this._dock = new LiquidDock();
+		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
+			this._dock = new LiquidDock(this._settings);
 		}
 
 		// High Contrast keeps the solid surfaces of the theme.
@@ -85,7 +89,7 @@ export default class GlassSurfacesExtension extends Extension {
 			const { _background: background } = this._dock;
 
 			this._attach(background,
-				pane => background.insert_child_at_index(pane, 0), {margin: DOCK_MARGIN});
+				pane => background.insert_child_at_index(pane, 0), {margin: this._dock.glassMargin});
 			this._dock.setPane(this._panes.get(background) ?? null);
 		}
 	}

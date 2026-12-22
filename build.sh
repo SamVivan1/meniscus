@@ -6,7 +6,7 @@ root="$(dirname "$(readlink -f "$0")")"
 src="$root/src/theme"
 out="$root/build"
 
-for tool in sassc zip; do
+for tool in sassc zip glib-compile-schemas; do
   command -v "$tool" >/dev/null || { echo "Missing dependency: $tool" >&2; exit 1; }
 done
 
@@ -46,5 +46,7 @@ INDEX
   done
 done
 
-(cd "$root/src/extension" && zip -qr "$out/glass-surfaces@samvivan.shell-extension.zip" .)
+cp -r "$root/src/extension" "$out/extension"
+glib-compile-schemas --strict "$out/extension/schemas"
+(cd "$out/extension" && zip -qr "$out/glass-surfaces@samvivan.shell-extension.zip" .)
 echo "Built in $out"

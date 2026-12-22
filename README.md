@@ -9,15 +9,17 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 
 ![The dock below the pointer, and rising from the screen edge](docs/dock.png)
 
-- **Liquid dock**: the Shell's own dash (favorites, running apps, app menus, drag and drop) floating on the desktop, plus Downloads, Trash and the app grid.
+- **Liquid dock**: the Shell's own dash (favorites, running apps, app menus, drag and drop) floating on the desktop, plus Downloads, mounted drives, Trash and the app grid.
   - It rises from the screen edge as one drop, then spreads out while the icons well up.
   - A drop of glass follows the pointer, stretches with its speed and melts into the dock. Icons grow around it on springs.
   - It leaves when a window needs the space. Rest the pointer on the bottom edge to bring it back.
+  - Icons show the number of notifications. Downloads lists the latest files, and a right click ejects a drive.
+  - Icon size, magnification and each of these can be changed in the extension's settings.
   - With Reduced Motion or animations off, it simply appears and stays still.
 
 ## Install
 
-Needs `sassc`, `zip` and the User Themes extension.
+Needs `sassc`, `zip`, `glib-compile-schemas` and the User Themes extension.
 
 ```bash
 ./install.sh
@@ -29,7 +31,7 @@ libadwaita apps read one fixed stylesheet, so run the installer again after swit
 
 ## Limits
 
-- The dock sits at the bottom of the primary monitor and has no settings; its constants are at the top of `src/extension/dock.js`.
+- The dock sits at the bottom of the primary monitor, and always makes way for windows.
 - Other dock extensions do not get the glass. Turn them off, or there will be two docks.
 - App windows get the colors and the lit outline, but no refraction.
 - Popup blur from Blur my Shell stacks with this one: turn one of them off.
@@ -43,6 +45,7 @@ node --test tests/liquid.test.mjs   # motion of the dock
 tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
+GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
 ```
 
 ## Credits

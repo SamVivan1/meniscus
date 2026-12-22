@@ -33,7 +33,7 @@ done
 
 rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
-cp -r "$root/src/extension" "$data/gnome-shell/extensions/$uuid"
+cp -r "$root/build/extension" "$data/gnome-shell/extensions/$uuid"
 
 # libadwaita ignores themes and only reads this folder. Whatever was here first is kept
 # once, so that installing twice never overwrites it with our own files.

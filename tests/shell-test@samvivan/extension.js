@@ -45,6 +45,122 @@ function checkPane(target, name) {
 	check(pane.width === target.width && pane.height === target.height, `${name}: pane has another size`);
 }
 
+const sleepUntilStill = dock => async () => {
+	for (let i = 0; i < 40 && (i < 3 || dock._timeline.is_playing()); i++) {
+		await sleep(100);
+	}
+};
+
+async function checkDockItems(dock, tiles, still) {
+	const calculator = tiles().find(({ item }) => item.child.app?.get_id().includes('Calculator'))?.item;
+
+	if (calculator) {
+		const source = new MessageTray.Source({ title: 'Calculator' });
+
+		source.app = calculator.child.app;
+		Main.messageTray.add(source);
+
+		for (const title of ['One', 'Two']) {
+			source.addNotification(new MessageTray.Notification({ source, title, urgency: MessageTray.Urgency.LOW }));
+		}
+
+		check(tiles().some(({ item }) => item === calculator), 'badge: the icon left the row');
+		check(calculator._badge.visible && calculator._badge.text === '2', `badge: shows ${calculator._badge.text}`);
+		await sleep(300);
+		await shoot('dock-badge');
+		source.destroy();
+		check(!calculator._badge.visible, 'badge: still there without notifications');
+	}
+
+	// A drive that comes and goes.
+	const real = dock._volumes;
+	const calls = [];
+	const mount = {
+		is_shadowed: () => false, get_name: () => 'Test drive', get_icon: () => Gio.ThemedIcon.new('drive-removable-media'),
+		get_root: () => Gio.File.new_for_path('/tmp'), can_eject: () => true, can_unmount: () => true,
+		eject_with_operation: async () => calls.push('eject'), connect: () => 0, disconnect: () => {},
+	};
+	const count = tiles().length;
+
+	dock._volumes = { get_mounts: () => [...real.get_mounts(), mount] };
+	dock._syncDrives();
+	await still();
+	check(tiles().length === count + 1, 'drive: not in the dock');
+
+	const drive = dock._places.find(({ uri }) => uri === 'file:///tmp');
+
+	drive.popupMenu();
+	await sleep(600);
+	check(dock._menuOpen, 'drive: menu did not open');
+	check(drive.child.scale_x > 1.2, 'drive: not highlighted while its menu is open');
+	await shoot('dock-drive');
+	drive._menu.close();
+	dock._volumes = real;
+	dock._syncDrives();
+	await still();
+	check(tiles().length === count, 'drive: still in the dock');
+
+	// Downloads list the latest file first.
+	const downloads = dock._places[0];
+
+	await downloads.activate();
+	await sleep(600);
+	checkPane(downloads._menu.box, 'downloads');
+	check(downloads._menu._getMenuItems()[0].label.text.startsWith('a report'), 'downloads: wrong order');
+	await shoot('dock-downloads');
+	downloads._menu.close();
+	await still();
+}
+
+// With a real pointer: click, drag and drop, fullscreen.
+async function checkDockInput(dock, tiles, window, move, press) {
+	const still = sleepUntilStill(dock);
+	const spot = item => [item.get_transformed_position()[0] + item.width / 2, item.get_transformed_position()[1] + 30];
+	const calculator = () => tiles().find(({ item }) => item.child.app?.get_id().includes('Calculator')).item;
+
+	window.minimize();
+	await sleep(800);
+	move(...spot(calculator()));
+	await still();
+	press(true);
+	await sleep(60);
+	press(false);
+	await sleep(1000);
+	check(!window.minimized, 'click: the app did not come back');
+
+	const favorites = () => global.settings.get_strv('favorite-apps');
+	const before = favorites();
+	const [first, , , fourth] = tiles().map(({ item }) => item);
+	const id = first.child.app.get_id();
+
+	move(...spot(first));
+	await still();
+	press(true);
+	const [fromX, y] = spot(first);
+	const [toX] = spot(fourth);
+
+	for (let part = 0; part <= 20; part++) {
+		move(fromX + (toX - fromX) * part / 20, y);
+		await sleep(30);
+	}
+
+	await shoot('dock-drag');
+	press(false);
+	await sleep(1500);
+	check(favorites().indexOf(id) === 3, `drag: favorites are ${favorites()}`);
+	check(tiles()[0].item.child.app.get_id() === favorites()[0], 'drag: the dock shows another order');
+	global.settings.set_strv('favorite-apps', before);
+	move(800, 200);
+	await still();
+
+	window.make_fullscreen();
+	await sleep(1200);
+	check(!dock.mapped, 'fullscreen: the dock is still there');
+	window.unmake_fullscreen();
+	await sleep(1800);
+	check(dock.mapped, 'fullscreen: the dock did not return');
+}
+
 async function checkDock() {
 	const { _dock: dock } = Main.extensionManager.lookup(GLASS).stateObj;
 	const pointer = global.stage.context.get_backend().get_default_seat()
@@ -67,6 +183,8 @@ async function checkDock() {
 	checkPane(dock._background, 'dock');
 	check(tiles().length > 3 && scales().every(scale => scale === 1), `dock: icons at ${scales()}`);
 	await shoot('dock');
+
+	await checkDockItems(dock, tiles, sleepUntilStill(dock));
 
 	const target = tiles()[1];
 	const x = dock.get_transformed_position()[0] + target.center;
@@ -94,6 +212,10 @@ async function checkDock() {
 
 	// A window over the dock sends it away, the screen edge brings it back.
 	if (window) {
+		await checkDockInput(dock, tiles, window, move, pressed => pointer.notify_button(
+			GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+			pressed ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED));
+
 		const frame = window.get_frame_rect();
 
 		window.move_frame(true, Math.round(centerX - frame.width / 2), bottom - frame.height);
@@ -122,6 +244,13 @@ async function checkDock() {
 }
 
 async function run() {
+	const running = () => Shell.AppSystem.get_default().get_running().length;
+
+	for (let i = 0; GLib.getenv('GLASS_TEST_APP') && !running(); i++) {
+		check(i < 150, 'the app did not start');
+		await sleep(100);
+	}
+
 	const { quickSettings, dateMenu } = Main.panel.statusArea;
 
 	Main.overview.hide();
@@ -212,6 +341,29 @@ async function run() {
 	Main.overview.hide();
 	await sleep(1500);
 	check(Main.extensionManager.lookup(GLASS).stateObj._dock.visible, 'dock: gone after high contrast');
+
+	// Settings apply at once.
+	const settings = Main.extensionManager.lookup(GLASS).stateObj._settings;
+
+	settings.set_boolean('show-trash', false);
+	settings.set_int('icon-size', 64);
+	settings.set_int('magnification', 80);
+	await sleep(2000);
+
+	const { _dock: bigDock } = Main.extensionManager.lookup(GLASS).stateObj;
+
+	check(bigDock.iconSize === 64, `settings: icons at ${bigDock.iconSize}`);
+	check(!bigDock._places.some(({ uri }) => uri === 'trash:///'), 'settings: Trash still there');
+	Main.extensionManager.openExtensionPrefs(GLASS, '', {});
+	await sleep(3000);
+	check(global.display.focus_window?.title === 'Glass Surfaces', `settings: ${global.display.focus_window?.title} has the focus`);
+	await shoot('settings');
+	global.display.focus_window.delete(global.get_current_time());
+	await sleep(500);
+	settings.set_boolean('show-dock', false);
+	check(!Main.extensionManager.lookup(GLASS).stateObj._dock, 'settings: the dock is still there');
+	settings.set_boolean('show-dock', true);
+	await sleep(1500);
 
 	const { _root: dockRoot } = Main.extensionManager.lookup(GLASS).stateObj._dock;
 

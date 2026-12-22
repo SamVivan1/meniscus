@@ -7,22 +7,17 @@ import Mtk from 'gi://Mtk';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import { gettext as _ } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Dash from 'resource:///org/gnome/shell/ui/dash.js';
-import * as IconGrid from 'resource:///org/gnome/shell/ui/iconGrid.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { DownloadsItem, DriveItem, TrashItem, sharpIcon } from './dockItems.js';
 import { Spring, bell, wave } from './liquid.js';
 
-const ICON_SIZES = [48, 40, 32, 24];
+const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
 const MAX_WIDTH = 0.9; // of the monitor
-const MAGNIFY = 0.4;
 const REACH = 2.4; // icons to each side of the pointer that grow along
 const DROP_RISE = 13;
 const DROP_SIZE = 0.66; // of an icon
-
-/** Room the glass needs around the resting dock for its growth, the drop and the shadow. */
-export const DOCK_MARGIN = 96;
 
 const EDGE_SIZE = 2;
 const EDGE_DWELL = 180;
@@ -35,105 +30,16 @@ const COVERING_TYPES = [
 	Meta.WindowType.UTILITY,
 ];
 
-const FolderItem = GObject.registerClass(
-	class GlassSurfacesFolderItem extends Dash.DashItemContainer {
-		_init(label, uri, iconName) {
-			super._init();
-
-			this._iconName = iconName;
-
-			const button = new St.Button({style_class: 'overview-tile', track_hover: true, can_focus: true});
-
-			this.icon = new IconGrid.BaseIcon(label, {
-				setSizeManually: true,
-				showLabel: false,
-				createIcon: size => sharpIcon(size, big => new St.Icon({
-					icon_name: this._iconName, icon_size: big,
-				})),
-			});
-			button.child = this.icon;
-			button._delegate = this;
-			button.connect('clicked', () => {
-				try {
-					Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
-				} catch (error) {
-					Main.notifyError(label, error.message);
-				}
-			});
-			this.setChild(button);
-			this.setLabelText(label);
-		}
-
-		setIconName(name) {
-			if (name !== this._iconName) {
-				this._iconName = name;
-				this.icon.update();
-			}
-		}
-	}
-);
-
-const TrashItem = GObject.registerClass(
-	class GlassSurfacesTrashItem extends FolderItem {
-		_init() {
-			super._init(_('Trash'), 'trash:///', 'user-trash');
-
-			this._trash = Gio.File.new_for_uri('trash:///');
-			this._cancellable = new Gio.Cancellable();
-
-			try {
-				this._monitor = this._trash.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
-				this._monitor.connect('changed', () => this._sync());
-			} catch {
-				// Without gvfs there is nothing to watch, and the icon stays empty.
-			}
-
-			this.connect('destroy', () => {
-				this._cancellable.cancel();
-				this._monitor?.cancel();
-			});
-			this._sync();
-		}
-
-		_sync() {
-			this._trash.query_info_async('trash::item-count', Gio.FileQueryInfoFlags.NONE,
-				GLib.PRIORITY_LOW, this._cancellable, (file, result) => {
-					try {
-						const count = file.query_info_finish(result).get_attribute_uint32('trash::item-count');
-
-						this.setIconName(count > 0 ? 'user-trash-full' : 'user-trash');
-					} catch {
-						// Cancelled, or no gvfs.
-					}
-				});
-		}
-	}
-);
-
-// Drawn at the size it has below the pointer, so that growing never blurs it.
-function sharpIcon(size, create) {
-	const { scale_factor: scale } = St.ThemeContext.get_for_stage(global.stage);
-	const icon = create(Math.ceil(size * (1 + MAGNIFY)));
-	const shrink = size / Math.ceil(size * (1 + MAGNIFY));
-
-	icon.set_scale(shrink, shrink);
-
-	const holder = new St.Widget({
-		layout_manager: new Clutter.FixedLayout(), width: size * scale, height: size * scale,
-	});
-
-	holder.add_child(icon);
-
-	return holder;
-}
-
 /**
  * The Shell's own dash (favorites, running apps, menus, drag and drop), floating on the desktop
  * as liquid glass. The overview keeps the built-in dash, so this one leaves while it is open.
  */
 export const LiquidDock = GObject.registerClass(
 	class GlassSurfacesDock extends Dash.Dash {
-		_init() {
+		/** @param {Gio.Settings} settings read once: the extension makes a new dock when they change */
+		_init(settings) {
+			this._settings = settings;
+			this._grow = settings.get_int('magnification') / 100;
 			this._springs = {
 				shown: new Spring(0, 260, 0.72),
 				focus: new Spring(0, 220, 1),
@@ -162,13 +68,19 @@ export const LiquidDock = GObject.registerClass(
 			this.y_align = Clutter.ActorAlign.END;
 			this.visible = false;
 
-			this._addFolders();
+			this._addPlaces();
 			this._setUpAppsButton();
 			this._addToScreen();
 			this._watch();
+			this._watchDrives();
 
 			this.connect('destroy', () => this._onDestroy());
 			this._queueCheck();
+		}
+
+		/** Room the glass needs around the resting dock for its growth, the drop and the shadow. */
+		get glassMargin() {
+			return Math.ceil(this._settings.get_int('icon-size') * 1.3 * this._grow * REACH) + 40;
 		}
 
 		/** @param {?GlassPane} pane glass to shape; without one the dock stays still and solid */
@@ -180,24 +92,107 @@ export const LiquidDock = GObject.registerClass(
 
 		// ---- content ----
 
-		_addFolders() {
+		_addPlaces() {
 			const downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD);
 
-			this._folders = [];
+			this._places = [];
 
-			if (downloads) {
-				this._folders.push(new FolderItem(
-					GLib.path_get_basename(downloads), GLib.filename_to_uri(downloads, null), 'folder-download'));
+			if (downloads && this._settings.get_boolean('show-downloads')) {
+				this._addPlace(new DownloadsItem(downloads, this._grow));
 			}
 
-			this._folders.push(new TrashItem());
-
-			for (const item of this._folders) {
-				this._dashContainer.insert_child_below(item, this._showAppsIcon);
-				item.icon.setIconSize(this.iconSize);
-				item.show(false);
-				this._hookUpLabel(item);
+			if (this._settings.get_boolean('show-trash')) {
+				this._addPlace(new TrashItem(this._grow));
 			}
+		}
+
+		_addPlace(item, index = this._places.length) {
+			this._dashContainer.insert_child_below(item, this._places[index] ?? this._showAppsIcon);
+			this._places.splice(index, 0, item);
+			item.icon.setIconSize(this.iconSize);
+			item.show(false);
+			item.connect('menu-state-changed', (_item, opened) => this._itemMenuStateChanged(item, opened));
+			this._hookUpLabel(item);
+		}
+
+		_watchDrives() {
+			if (!this._settings.get_boolean('show-drives')) {
+				return;
+			}
+
+			this._volumes = Gio.VolumeMonitor.get();
+			this._volumes.connectObject(
+				'mount-added', () => this._syncDrives(),
+				'mount-removed', () => this._syncDrives(),
+				this._root);
+			this._syncDrives();
+		}
+
+		_syncDrives() {
+			// Holds the mounts of gvfs and the document portal, which are no drives.
+			const internal = Gio.File.new_for_path(GLib.get_user_runtime_dir());
+			const mounts = new Map(this._volumes.get_mounts()
+				.filter(mount => !mount.is_shadowed() && !mount.get_root().has_prefix(internal))
+				.map(mount => [mount.get_root().get_uri(), mount]));
+
+			for (const item of this._places.filter(place => place instanceof DriveItem)) {
+				if (!mounts.delete(item.uri)) {
+					this._places.splice(this._places.indexOf(item), 1);
+					item.destroy();
+				}
+			}
+
+			// Drives go right before the Trash.
+			for (const mount of mounts.values()) {
+				const item = new DriveItem(mount, this._grow);
+				const trash = this._places.findIndex(place => place instanceof TrashItem);
+
+				this._addPlace(item, trash === -1 ? this._places.length : trash);
+				this._motion(item).scale.value = 0;
+			}
+
+			this._adjustIconSize();
+		}
+
+		// ---- badges ----
+
+		_watchNotifications() {
+			const sync = () => this._box.get_children().forEach(item => this._syncBadge(item));
+			const track = source => {
+				source.connectObject('notify::count', sync, this._root);
+				sync();
+			};
+
+			Main.messageTray.connectObject(
+				'source-added', (_tray, source) => track(source),
+				'source-removed', sync,
+				this._root);
+			Main.messageTray.getSources().forEach(track);
+		}
+
+		_syncBadge(item) {
+			const app = item.child?.app;
+
+			if (!app || !this._settings.get_boolean('show-badges')) {
+				return;
+			}
+
+			// The two notification services of the Shell name their app differently.
+			const count = Main.messageTray.getSources()
+				.filter(source => (source.app ?? source._app)?.get_id() === app.get_id())
+				.reduce((sum, source) => sum + source.count, 0);
+
+			if (!item._badge) {
+				item._badge = new St.Label({
+					style_class: 'dock-badge',
+					x_expand: true, x_align: Clutter.ActorAlign.END,
+					y_expand: true, y_align: Clutter.ActorAlign.START,
+				});
+				item.child._iconContainer.add_child(item._badge);
+			}
+
+			item._badge.text = count > 99 ? '99+' : `${count}`;
+			item._badge.visible = count > 0;
 		}
 
 		_setUpAppsButton() {
@@ -209,10 +204,11 @@ export const LiquidDock = GObject.registerClass(
 			const item = super._createAppItem(app);
 			const { icon } = item.child;
 
-			icon.createIcon = size => sharpIcon(size, big => app.create_icon_texture(big));
+			icon.createIcon = size => sharpIcon(size, this._grow, big => app.create_icon_texture(big));
 			icon.update();
 			// New apps well up out of the glass.
 			this._motion(item).scale.value = 0;
+			this._syncBadge(item);
 			this._wake();
 
 			return item;
@@ -226,6 +222,12 @@ export const LiquidDock = GObject.registerClass(
 		_itemMenuStateChanged(item, opened) {
 			super._itemMenuStateChanged(item, opened);
 			this._menuOpen = opened;
+
+			if (opened) {
+				// The keyboard opens menus too, with the pointer anywhere.
+				this._pointer = this._row().find(entry => entry.item === item)?.center ?? this._pointer;
+			}
+
 			this._wake();
 			this._queueCheck();
 		}
@@ -234,11 +236,13 @@ export const LiquidDock = GObject.registerClass(
 		_adjustIconSize() {
 			const items = [
 				...this._box.get_children().filter(item => item.child?._delegate?.icon && !item.animatingOut),
-				...this._folders ?? [],
+				...this._places ?? [],
 				this._showAppsIcon,
 			];
+			const largest = this._settings.get_int('icon-size');
 			const room = Main.layoutManager.primaryMonitor.width * MAX_WIDTH / this._scale;
-			const size = ICON_SIZES.find(candidate => items.length * candidate * 1.35 <= room) ?? ICON_SIZES.at(-1);
+			const size = [largest, ...ICON_SIZES.filter(candidate => candidate < largest)]
+				.find(candidate => items.length * candidate * 1.35 <= room) ?? Math.min(largest, ICON_SIZES.at(-1));
 
 			if (size !== this.iconSize) {
 				this.iconSize = size;
@@ -322,6 +326,7 @@ export const LiquidDock = GObject.registerClass(
 				'minimize', check, 'unminimize', check, 'size-changed', check, 'map', check, 'destroy', check,
 				this._root);
 			this._watchFocus();
+			this._watchNotifications();
 		}
 
 		// Only the focused window gets moved around by hand.
@@ -471,7 +476,7 @@ export const LiquidDock = GObject.registerClass(
 				const reached = !liquid || spread >= 1 || Math.abs(entry.center - middle) < spread * half;
 
 				scale.target = reached
-					? 1 + (follows ? MAGNIFY * bell(entry.center - this._pointer, REACH * pitch) : 0)
+					? 1 + (follows ? this._grow * bell(entry.center - this._pointer, REACH * pitch) : 0)
 					: 0;
 				springs.push([scale, 0.001], [jump, 0.05]);
 			}
@@ -513,7 +518,8 @@ export const LiquidDock = GObject.registerClass(
 			}
 		}
 
-		// Icons and the separator at rest, left to right, in the coordinates of the dock.
+		// Icons and the separator at rest, left to right, in the coordinates of the dock. Items
+		// waiting for a new layout keep their old place: without it the dock would jump for a frame.
 		_row() {
 			const { x1: container } = this._dashContainer.allocation;
 			const { x1: box } = this._box.allocation;
@@ -525,8 +531,8 @@ export const LiquidDock = GObject.registerClass(
 
 			return [
 				...this._box.get_children().map(item => entry(item, container + box)),
-				...[...this._folders, this._showAppsIcon].map(item => entry(item, container)),
-			].filter(({ item }) => item.has_allocation()).sort((a, b) => a.center - b.center);
+				...[...this._places, this._showAppsIcon].map(item => entry(item, container)),
+			].filter(({ width }) => width > 0).sort((a, b) => a.center - b.center);
 		}
 
 		_place({ item, scale }, offset) {
@@ -578,6 +584,9 @@ export const LiquidDock = GObject.registerClass(
 			global.display.disconnectObject(this._root);
 			global.workspace_manager.disconnectObject(this._root);
 			global.window_manager.disconnectObject(this._root);
+			this._volumes?.disconnectObject(this._root);
+			Main.messageTray.disconnectObject(this._root);
+			Main.messageTray.getSources().forEach(source => source.disconnectObject(this._root));
 			this._focus?.disconnectObject(this._root);
 			this._focus = null;
 

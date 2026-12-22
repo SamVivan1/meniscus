@@ -31,3 +31,18 @@
 .osd-window {
   margin-bottom: 110px !important;
 }
+
+.dock-badge {
+  background-color: #e5352b;
+  color: white;
+  font-size: 10px;
+  font-weight: bold;
+  text-align: center;
+  min-width: 9px;
+  padding: 1px 4px;
+  border-radius: 9px;
+}
+
+.dock-file {
+  max-width: 280px;
+}

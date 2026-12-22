@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs the built theme and extension in a headless Shell with its own home, away from your session.
 # Usage: tests/shell.sh [Dark|Light] [output dir]
-# GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
+# Run ./build.sh first: this tests what is in build/.
+# GLASS_TEST_MONITORS=2 adds a monitor. GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -15,9 +16,12 @@ chmod 700 "$home/run"
 rm -f "$out"/*.png "$out/result.txt"
 cp -r "$root/build/themes/"* "$home/.themes/"
 extensions="$home/.local/share/gnome-shell/extensions"
-mkdir -p "$home/.config/gtk-4.0"
+mkdir -p "$home/.config/gtk-4.0" "$home/Downloads"
+echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > "$home/.config/user-dirs.dirs"
+touch -d "2 days ago" "$home/Downloads/old notes.txt"
+touch "$home/Downloads/a report with quite a long name that has to be shortened somewhere.pdf"
 cp -r "$root/build/themes/SamvivanGlass-$variant/gtk-4.0/." "$home/.config/gtk-4.0/"
-cp -r "$root/src/extension" "$extensions/glass-surfaces@samvivan"
+cp -r "$root/build/extension" "$extensions/glass-surfaces@samvivan"
 cp -r "$root/tests/shell-test@samvivan" "$extensions/"
 
 # The User Themes extension loads the Shell theme.
@@ -37,6 +41,7 @@ scheme='default'
 env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/.config" \
   XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
+  SECOND="$([[ "${GLASS_TEST_MONITORS:-1}" == 2 ]] && echo "--virtual-monitor 1280x800")" \
   GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
   timeout 120 dbus-run-session -- bash -c '
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
@@ -57,7 +62,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
       "${display[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
         "[(0, 0, $GLASS_TEST_SCALE, 0, true, [(\"Meta-0\", \"$mode\", {})])]" {}
     ) &
-    exec gnome-shell --headless --no-x11 --wayland-display glass-test --virtual-monitor 1600x1000
+    exec gnome-shell --headless --no-x11 --wayland-display glass-test --virtual-monitor 1600x1000 $SECOND
   ' > "$out/shell.log" 2>&1 || true
 
 cat "$out/result.txt" 2>/dev/null || { echo "FAIL: the Shell stopped early, see $out/shell.log"; exit 1; }

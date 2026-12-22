@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.glass-surfaces" path="/org/gnome/shell/extensions/glass-surfaces/">
+    <key name="show-dock" type="b">
+      <default>true</default>
+      <summary>Show the liquid dock</summary>
+    </key>
+    <key name="icon-size" type="i">
+      <range min="24" max="64"/>
+      <default>48</default>
+      <summary>Largest icon size; the dock picks a smaller one when it runs out of room</summary>
+    </key>
+    <key name="magnification" type="i">
+      <range min="0" max="80"/>
+      <default>40</default>
+      <summary>Growth of the icon below the pointer, in percent</summary>
+    </key>
+    <key name="show-downloads" type="b">
+      <default>true</default>
+      <summary>Show the Downloads folder</summary>
+    </key>
+    <key name="show-drives" type="b">
+      <default>true</default>
+      <summary>Show mounted drives</summary>
+    </key>
+    <key name="show-trash" type="b">
+      <default>true</default>
+      <summary>Show the Trash</summary>
+    </key>
+    <key name="show-badges" type="b">
+      <default>true</default>
+      <summary>Show the number of notifications on icons</summary>
+    </key>
+  </schema>
+</schemalist>

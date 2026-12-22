@@ -2,6 +2,7 @@
   "uuid": "glass-surfaces@samvivan",
   "name": "Glass Surfaces",
   "description": "Liquid glass behind menus, quick settings, the calendar, notifications, OSDs and the dash, plus a liquid glass dock. Companion of the Samvivan Glass theme.",
+  "settings-schema": "org.gnome.shell.extensions.glass-surfaces",
   "shell-version": ["51"],
-  "version-name": "0.2.0"
+  "version-name": "0.3.0"
 }
