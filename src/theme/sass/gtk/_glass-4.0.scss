@@ -94,7 +94,7 @@ toast, .floating-bar { background-image: linear-gradient(to bottom, rgba(white, 
 toast {
   background-color: rgba($osd_bg_color, 0.92);
 
-  button { color: $osd_fg_color; }
+  button, button.circular.flat, button.image-button.circular.flat:not(:disabled) { color: $osd_fg_color; }
 }
 .floating-bar { background-color: glass(accent_bg_color, 88%); }
 
