@@ -1,11 +1,10 @@
-// Liquid motion for everything but the dock, which has its own: surfaces, buttons and windows give like jelly.
+// Liquid motion: the jelly that surfaces, controls and windows are made of, and what windows do with it.
 import Clutter from 'gi://Clutter';
 import Graphene from 'gi://Graphene';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { PopupBaseMenuItem } from 'resource:///org/gnome/shell/ui/popupMenu.js';
 
 import { Spring } from './liquid.js';
 
@@ -16,13 +15,19 @@ const MOVES = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp
 const STIFFNESS = 340;
 const DAMPING = 0.42;
 
+// Actor -> its jelly, so that nobody gives an actor a second one.
+const jellies = new WeakMap();
+
 export function motionAllowed() {
 	const settings = St.Settings.get();
 
 	return settings.enable_animations && settings.reduced_motion !== St.ReducedMotion.REDUCE;
 }
 
-/** Lets an actor swell and shrink on springs. All sizes are pixels that each side moves outward. */
+/**
+ * Lets an actor swell, shrink and drift on springs. Sizes are pixels that each side moves outward. What was never
+ * asked for stays untouched, so that others can move the actor meanwhile.
+ */
 export class Jelly {
 	/**
 	 * @param {Clutter.Actor} actor
@@ -35,6 +40,10 @@ export class Jelly {
 		this._onDraw = onDraw;
 		this.x = new Spring(0, STIFFNESS, DAMPING);
 		this.y = new Spring(0, STIFFNESS, DAMPING);
+		this.driftX = new Spring(0, STIFFNESS, DAMPING);
+		this.driftY = new Spring(0, STIFFNESS, DAMPING);
+		this._springs = [this.x, this.y, this.driftX, this.driftY];
+		jellies.set(actor, this);
 		this._timeline = new Clutter.Timeline({ actor, duration: 1000, repeat_count: -1 });
 		this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
 		actor.connectObject(
@@ -43,18 +52,53 @@ export class Jelly {
 			this);
 	}
 
+	/** @returns {Jelly | undefined} */
+	static of(actor) {
+		return jellies.get(actor);
+	}
+
 	get moving() {
 		return this._timeline?.is_playing() ?? false;
 	}
 
+	tune(stiffness, damping) {
+		this._springs.forEach(spring => spring.tune(stiffness, damping));
+	}
+
+	/** Starts out this far away, and swings home. */
+	throw(x, y) {
+		this.driftX.value = x;
+		this.driftY.value = y;
+		this._drifts = true;
+		this.wake();
+	}
+
+	/** Sends it off at this speed; it swings home. */
+	kick(x, y) {
+		this.driftX.velocity += x;
+		this.driftY.velocity += y;
+		this._drifts = true;
+		this.wake();
+	}
+
+	/** Stays this far away until told otherwise. */
+	lean(x, y) {
+		this.driftX.target = x;
+		this.driftY.target = y;
+		this._drifts = true;
+		this.wake();
+	}
+
 	/** Starts out this much larger, and settles from there. */
 	spring(x, y) {
+		this._swells = true;
 		this.x.value = x;
 		this.y.value = y;
 		this.wake();
 	}
 
 	push(x, y) {
+		this._swells = true;
 		this.x.velocity += x;
 		this.y.velocity += y;
 		this.wake();
@@ -62,6 +106,7 @@ export class Jelly {
 
 	/** Stays this much larger until told otherwise. */
 	hold(x, y) {
+		this._swells = true;
 		this.x.target = x;
 		this.y.target = y;
 		this.wake();
@@ -78,7 +123,7 @@ export class Jelly {
 
 	/** Back to its own shape at once. */
 	stop() {
-		for (const spring of [this.x, this.y]) {
+		for (const spring of this._springs) {
 			spring.target = 0;
 			spring.settle();
 		}
@@ -87,6 +132,7 @@ export class Jelly {
 			this._timeline.stop();
 			this._draw();
 			this._actor.pivot_point = this._pivot;
+			this._swells = this._drifts = false;
 		}
 	}
 
@@ -99,15 +145,15 @@ export class Jelly {
 	}
 
 	_forget() {
+		jellies.delete(this._actor);
 		this._timeline?.stop();
 		this._timeline = null;
 	}
 
 	_tick(seconds) {
-		this.x.step(seconds);
-		this.y.step(seconds);
+		this._springs.forEach(spring => spring.step(seconds));
 
-		if ([this.x, this.y].map(spring => spring.rests(0.15)).every(Boolean) && !this.x.target && !this.y.target) {
+		if (this._springs.map(spring => spring.rests(0.15) && !spring.target).every(Boolean)) {
 			this.stop();
 		} else {
 			this._draw();
@@ -119,96 +165,18 @@ export class Jelly {
 		const { width, height } = this._actor;
 
 		// An animation of the Shell, or of another extension, goes first.
-		if (width && height && !this._actor.get_transition('scale-x')) {
+		if (this._swells && width && height && !this._actor.get_transition('scale-x')) {
 			this._actor.pivot_point = new Graphene.Point({ x: 0.5, y: 0.5 });
 			this._actor.set_scale(1 + 2 * x / width, 1 + 2 * y / height);
 		}
 
+		if (this._drifts && !this._actor.get_transition('translation-x') && !this._actor.get_transition('translation-y')) {
+			this._actor.translation_x = Math.clamp(this.driftX.value, -4 * this._limit, 4 * this._limit);
+			this._actor.translation_y = Math.clamp(this.driftY.value, -4 * this._limit, 4 * this._limit);
+		}
+
 		this._onDraw?.(x, y);
 	}
-}
-
-/** Buttons and menu items of the Shell give below the pointer. */
-export class PressMotion {
-	constructor() {
-		// Actor -> its jelly, while it moves.
-		this._jellies = new Map();
-		this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-		// A filter, because open menus grab the input and nothing else would see it.
-		this._filter = Clutter.event_add_filter(global.stage, event => {
-			switch (event.type()) {
-			case Clutter.EventType.BUTTON_PRESS:
-			case Clutter.EventType.TOUCH_BEGIN:
-				this._press(global.stage.get_event_actor(event));
-				break;
-			case Clutter.EventType.BUTTON_RELEASE:
-			case Clutter.EventType.TOUCH_END:
-			case Clutter.EventType.TOUCH_CANCEL:
-				this._release();
-				break;
-			}
-
-			return Clutter.EVENT_PROPAGATE;
-		});
-	}
-
-	destroy() {
-		Clutter.event_remove_filter(this._filter);
-		this._jellies.forEach((jelly, actor) => this._drop(actor));
-	}
-
-	_press(actor) {
-		while (actor && !(actor instanceof St.Button || actor instanceof PopupBaseMenuItem
-			|| actor.has_style_class_name?.('panel-button'))) {
-			actor = actor.get_parent();
-		}
-
-		if (!actor || !motionAllowed()) {
-			return;
-		}
-
-		let jelly = this._jellies.get(actor);
-
-		if (!jelly) {
-			// Whoever scales it already, such as the dock, has its own motion.
-			if (actor.scale_x !== 1 || actor.get_transition('scale-x') || inDock(actor)) {
-				return;
-			}
-
-			jelly = new Jelly(actor, 6 * this._scale);
-			this._jellies.set(actor, jelly);
-			actor.connectObject('destroy', () => this._jellies.delete(actor), this);
-		}
-
-		jelly.hold(-Math.min(4 * this._scale, actor.width * 0.06), -Math.min(3 * this._scale, actor.height * 0.06));
-	}
-
-	_release() {
-		for (const [actor, jelly] of this._jellies) {
-			if (jelly.moving) {
-				jelly.hold(0, 0);
-				jelly.push(40 * this._scale, 30 * this._scale);
-			} else {
-				this._drop(actor);
-			}
-		}
-	}
-
-	_drop(actor) {
-		this._jellies.get(actor).destroy();
-		this._jellies.delete(actor);
-		actor.disconnectObject(this);
-	}
-}
-
-function inDock(actor) {
-	for (; actor; actor = actor.get_parent()) {
-		if (actor.has_style_class_name?.('liquid-dock')) {
-			return true;
-		}
-	}
-
-	return false;
 }
 
 /** Windows stretch while they are dragged and bounce when they arrive; app menus swell open. */

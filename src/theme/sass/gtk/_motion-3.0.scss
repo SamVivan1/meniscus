@@ -2,3 +2,11 @@
 button image, check, radio, expander { transition: $button_transition; }
 
 button:active image, check:active, radio:active { -gtk-icon-transform: scale(0.8); }
+
+// Whatever gets switched on swings into place.
+@keyframes liquid-pop { @each $at, $off in $swing { #{$at} { -gtk-icon-transform: scale(1 - 0.35 * $off); } } }
+
+check:checked, check:indeterminate, radio:checked, button.toggle:checked image, stackswitcher > button:checked image,
+notebook > header tab:checked image {
+  animation: liquid-pop 620ms ease-in-out;
+}

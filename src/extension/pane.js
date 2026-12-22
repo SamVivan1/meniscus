@@ -101,6 +101,7 @@ export const GlassPane = GObject.registerClass(
 
 			this._target = target;
 			this._shape = {};
+			this._offsetX = 0;
 			this._offsetY = 0;
 			this._ancestors = [];
 			this._jelly = margin > LENS_MARGIN ? null
@@ -225,22 +226,28 @@ export const GlassPane = GObject.registerClass(
 
 		/**
 		 * @param {object} shape liquid uniforms of the lens
-		 * @param {number} offsetY how far an ancestor is translated, which allocations do not show
+		 * @param {number} offsetY how far the glass is translated, which allocations do not show
+		 * @param {number} offsetX
 		 */
-		setShape(shape, offsetY) {
+		setShape(shape, offsetY, offsetX = 0) {
 			this._shape = shape;
+			this._offsetX = offsetX;
 			this._offsetY = offsetY;
 			this._syncGeometry();
 		}
 
 		_drawJelly(x, y) {
+			const { translation_x: right, translation_y: down } = this._target;
+
 			// As a child it moves along with the target.
 			if (this.get_parent() !== this._target) {
 				this.pivot_point = this._target.pivot_point;
 				this.set_scale(this._target.scale_x, this._target.scale_y);
+				this.translation_x = right;
+				this.translation_y = down;
 			}
 
-			this.setShape({ glass_bulge_x: x * 0.7, glass_bulge_y: y * 0.7 }, this._offsetY);
+			this.setShape({ glass_bulge_x: x * 0.7, glass_bulge_y: y * 0.7 }, down, right);
 		}
 
 		_syncGeometry() {
@@ -263,7 +270,7 @@ export const GlassPane = GObject.registerClass(
 				y += actor.allocation.y1;
 			}
 
-			this._look(x, y + this._offsetY, width, height, this._shape);
+			this._look(x + this._offsetX, y + this._offsetY, width, height, this._shape);
 		}
 
 		_onDestroy() {

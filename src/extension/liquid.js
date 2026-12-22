@@ -8,6 +8,10 @@ export class Spring {
 		this.value = value;
 		this.target = value;
 		this.velocity = 0;
+		this.tune(stiffness, damping);
+	}
+
+	tune(stiffness, damping) {
 		this._stiffness = stiffness;
 		this._friction = 2 * damping * Math.sqrt(stiffness);
 	}
@@ -37,6 +41,11 @@ export class Spring {
 
 		return true;
 	}
+}
+
+/** Follows `pull` ever less, and never further than `limit`. */
+export function rubber(pull, limit) {
+	return limit * pull / (Math.abs(pull) + limit * 3);
 }
 
 /** How much an icon grows at `distance` from the pointer: 1 right below it, 0 from `reach` on. */

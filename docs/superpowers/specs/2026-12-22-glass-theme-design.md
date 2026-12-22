@@ -44,7 +44,8 @@
 
 ## Liquid motion (2026-12-23)
 
-- `motion.js` puts one spring-driven `Jelly` on every glass pane, window and pressed button. It scales the actor and lets the lens bulge, runs only while something moves, and gives way to any animation that already scales the actor.
+- `kinetic.js` watches the pointer for the whole Shell and hooks whatever opens: one place for press, lean, ripple and flow. `quick.js` adds what only Quick Settings has. Both borrow the jelly of a glass pane instead of giving an actor a second one.
+- `motion.js` puts one spring-driven `Jelly` on every glass pane, window and touched control. It scales the actor and lets the lens bulge, runs only while something moves, and gives way to any animation that already scales the actor.
 - Presses are read with a Clutter event filter, because open menus grab the input.
 - GTK has no springs, so `_motion-4.0.scss` uses a curve that overshoots. GTK 3 has no `transform`; only icons move there.
 - The test Shell uses its session bus as system bus. Before that, pressing a Quick Settings toggle in it switched the real one.

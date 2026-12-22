@@ -3,6 +3,8 @@ $liquid_curve: cubic-bezier(0.3, 1.9, 0.5, 1);
 $liquid_shape: transform !default; // GTK 3 can only move icons
 $liquid_transition: $liquid_shape 420ms $liquid_curve;
 $button_transition: all 160ms $ease-out-quad, $liquid_transition;
+// How far a drop is still off while it swings to rest.
+$swing: (0%: 1, 20%: -0.34, 42%: 0.14, 64%: -0.05, 84%: 0.02, 100%: 0);
 
 // Glass for the parts inside a window: a sheen from above, a lit rim and a soft shadow.
 $glass_edge: inset 0 1px 0 0 rgba(white, if($variant == 'light', 1, 0.32)), inset 0 0 0 1px rgba(white, if($variant == 'light', 0.6, 0.11));

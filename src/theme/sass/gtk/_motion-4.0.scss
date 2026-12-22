@@ -23,3 +23,42 @@ row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, 
     &:active { transform: scale(1.22, 1.1); }
   }
 }
+
+@keyframes liquid-pop { @each $at, $off in $swing { #{$at} { transform: scale(1 - 0.35 * $off); } } }
+@keyframes liquid-give { @each $at, $off in $swing { #{$at} { transform: scale(1 - 0.05 * $off); } } }
+@keyframes liquid-stretch { @each $at, $off in $swing { #{$at} { transform: scale(1 + 0.3 * $off, 1 - 0.25 * $off); } } }
+@keyframes liquid-focus { @each $at, $off in $swing { #{$at} { transform: scale(1 - 0.02 * $off, 1 + 0.06 * $off); } } }
+@keyframes liquid-pour { @each $at, $off in $swing { #{$at} { transform: translateY(-14px * $off); opacity: if($off == 1, 0, 1); } } }
+@keyframes liquid-rise { @each $at, $off in $swing { #{$at} { transform: translateY(18px * $off) scale(1 - 0.06 * $off); } } }
+
+@mixin pour($name, $count: 12) {
+  animation: $name 620ms ease-in-out backwards;
+
+  @for $i from 2 through $count { &:nth-child(#{$i}) { animation-delay: ($i - 1) * 22ms; } }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  // Whatever gets switched on swings into place.
+  check:checked, check:indeterminate, radio:checked { animation: liquid-pop 620ms ease-in-out; }
+  switch > slider { animation: liquid-stretch 620ms ease-in-out; }
+  switch:checked > slider { animation-name: liquid-stretch-on; }
+  button.toggle:checked, viewswitcher > button:checked, toggle-group > toggle:checked, tabbar tab:selected,
+  notebook > header tab:checked, row.activatable:selected, gridview > child:selected, flowboxchild:selected {
+    animation: liquid-give 620ms ease-in-out;
+  }
+  entry:focus-within, spinbutton:focus-within { animation: liquid-focus 620ms ease-in-out; }
+
+  // Whatever opens pours its contents out.
+  popover.menu modelbutton { @include pour(liquid-pour); }
+  row.expander:checked list.nested > row { @include pour(liquid-pour); }
+  dialog .response-area button, messagedialog .response-area button { @include pour(liquid-rise, 4); }
+  toast { animation: liquid-rise 620ms ease-in-out; }
+
+  // What is pressed shoves the next one along.
+  button:active + button, tabbar tab:active + tab, notebook > header tab:active + tab, gridview > child:active + child,
+  flowboxchild:active + flowboxchild { transform: translateX(3px); }
+  row.activatable:active + row.activatable, modelbutton:active + modelbutton { transform: translateY(2px); }
+}
+
+// The same swing under another name, or switching would not start it anew.
+@keyframes liquid-stretch-on { @each $at, $off in $swing { #{$at} { transform: scale(1 + 0.3 * $off, 1 - 0.25 * $off); } } }

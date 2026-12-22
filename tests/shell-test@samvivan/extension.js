@@ -80,7 +80,7 @@ function addControls(quickSettings) {
 	indicator.quickSettingsItems.push(on, toggle('Off', false), slider);
 	quickSettings.addExternalIndicator(indicator, 2);
 
-	return on;
+	return { on, slider };
 }
 
 const sleepUntilStill = dock => async () => {
@@ -503,6 +503,16 @@ async function checkWindows() {
 }
 
 // The blur on every background, without anything else in the way.
+const drifts = actor => [Math.abs(actor.translation_x) + Math.abs(actor.translation_y), ...actor.get_children().map(drifts)]
+	.reduce((most, drift) => Math.max(most, drift), 0);
+
+/** Watches the contents of `surface` pour out for `duration`. */
+async function poured(surface, name, duration) {
+	const seen = await watch(() => drifts(surface), duration);
+
+	check(Math.max(...seen) > 4, `motion: ${name} does not pour out, ${Math.max(...seen)}`);
+}
+
 async function checkBlur() {
 	const glass = Main.extensionManager.lookup(GLASS).stateObj;
 	const { overviewGroup, panelBox } = Main.layoutManager;
@@ -569,14 +579,16 @@ async function checkBlur() {
 	dialog.contentLayout.add_child(new Dialog.MessageDialogContent({ title: 'Restart', description: 'Text on glass has to stay readable.' }));
 	dialog.setButtons([{ label: 'Cancel', action: () => {} }, { label: 'Restart', action: () => {} }]);
 	dialog.open();
-	await sleep(700);
+	await poured(dialog.dialogLayout, 'dialog', 900);
 	checkPane(dialog.dialogLayout._dialog, 'dialog');
 	await shoot('blur-dialog');
 	dialog.close();
 	await sleep(500);
 
+	const screenshot = poured(Main.screenshotUI._panel, 'screenshot', 1500);
+
 	await Main.screenshotUI.open();
-	await sleep(700);
+	await screenshot;
 	checkPane(Main.screenshotUI._panel, 'screenshot');
 	await shoot('blur-screenshot');
 	Main.screenshotUI.close(true);
@@ -638,7 +650,7 @@ async function run() {
 
 	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
 	const { box: quickBox } = quickSettings.menu;
-	const menuToggle = addControls(quickSettings);
+	const { on: menuToggle, slider: sliderItem } = addControls(quickSettings);
 
 	quickSettings.menu.open();
 	const heights = await watch(() => quickBox.scale_y, 1100);
@@ -646,11 +658,15 @@ async function run() {
 	settled(quickBox, 'motion: menu');
 	checkPane(quickBox, 'quick settings');
 	await shoot('quick-settings');
-	menuToggle.menu.open(true);
-	await sleep(900);
+	menuToggle.menu.open();
+	const { box: subBox } = menuToggle.menu;
+	const drops = await watch(() => subBox.translation_y, 1300);
+	check(Math.min(...drops) < -8 && Math.max(...drops) > 1, `motion: submenu went from ${Math.min(...drops)} to ${Math.max(...drops)}`);
+	settled(subBox, 'motion: submenu');
+	check(Math.abs(subBox.get_transformed_position()[0] - quickSettings.menu._grid.get_transformed_position()[0]) < 1, 'submenu: not in line with the panel');
 	await shoot('quick-settings-menu');
-	menuToggle.menu.close(false);
-	await sleep(600);
+	menuToggle.menu.close();
+	await sleep(1300);
 
 	// A button gives below the pointer, even inside a menu that grabs the input.
 	const toggle = find(quickBox, actor => actor instanceof St.Button && actor.reactive && actor.mapped);
@@ -672,6 +688,56 @@ async function run() {
 	check(Math.max(...await watch(() => toggle.scale_x, 900)) > 1.001, 'motion: button did not swing back');
 	settled(toggle, 'motion: button');
 
+	// A toggle with a menu moves as a whole, follows the pointer and shoves its neighbour.
+	const neighbour = menuToggle.get_next_sibling();
+	const [menuX, menuY] = menuToggle.get_transformed_position();
+
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), menuX + 60, menuY + 20);
+	await sleep(200);
+	press(Clutter.ButtonState.PRESSED);
+	const shoves = await watch(() => neighbour.translation_y, 500);
+	check(menuToggle.scale_x < 1 && menuToggle.scale_y < 0.99, `motion: pressed toggle at ${menuToggle.scale_x},${menuToggle.scale_y}`);
+	check(menuToggle.translation_x < -0.5, `motion: toggle does not lean, ${menuToggle.translation_x}`);
+	check(Math.max(...shoves) > 0.5, `motion: neighbour moved ${Math.max(...shoves)}`);
+	await shoot('motion-toggle');
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), 200, 500);
+	await sleep(100);
+	press(Clutter.ButtonState.RELEASED);
+	await sleep(1300);
+	settled(menuToggle, 'motion: toggle');
+	check(menuToggle.translation_x === 0 && neighbour.translation_y === 0, 'motion: toggles did not come home');
+
+	// The slider stretches while it is dragged and past its end, and still ends up where the pointer is.
+	const { slider } = sliderItem;
+	const [sliderX, sliderY] = slider.get_transformed_position();
+	const at = part => pointer.notify_absolute_motion(GLib.get_monotonic_time(), sliderX + slider.width * part, sliderY + slider.height / 2);
+	const stretches = [];
+
+	at(0.6);
+	await sleep(200);
+	press(Clutter.ButtonState.PRESSED);
+
+	for (let part = 60; part >= 20; part -= 2) {
+		at(part / 100);
+		await sleep(16);
+		stretches.push(sliderItem.scale_x);
+	}
+
+	check(Math.max(...stretches) > 1.003, `motion: slider stretched to ${Math.max(...stretches)}`);
+	await sleep(900);
+	at(0.2);
+	await sleep(100);
+	check(Math.abs(slider.value - 0.2) < 0.04, `slider: at ${slider.value} instead of 0.2`);
+	at(1.3);
+	await sleep(600);
+	check(slider.value === 1 && sliderItem.translation_x > 1, `motion: slider past its end at ${sliderItem.translation_x}`);
+	await shoot('motion-slider');
+	press(Clutter.ButtonState.RELEASED);
+	await sleep(1300);
+	settled(sliderItem, 'motion: slider');
+	slider.value = 0.6;
+	await sleep(1300);
+
 	// Reduced motion keeps everything still.
 	const interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 
@@ -687,7 +753,7 @@ async function run() {
 	await sleep(400);
 
 	dateMenu.menu.open();
-	await sleep(700);
+	await poured(dateMenu.menu.box, 'calendar', 900);
 	checkPane(dateMenu.menu.box, 'calendar');
 	await shoot('calendar');
 	dateMenu.menu.close();
@@ -697,7 +763,7 @@ async function run() {
 
 	Main.layoutManager.setDummyCursorGeometry(500, 400, 0, 0);
 	backgroundMenu.open();
-	await sleep(700);
+	await poured(backgroundMenu.box, 'menu', 1100);
 	checkPane(backgroundMenu.box, 'menu');
 	await shoot('menu');
 	backgroundMenu.close();
@@ -709,14 +775,16 @@ async function run() {
 	});
 
 	source.addNotification(notification);
-	await sleep(1200);
+	await poured(Main.messageTray._bannerBin, 'notification', 1200);
 	checkPane(Main.messageTray._banner, 'notification');
 	await shoot('notification');
 	notification.destroy();
 	await sleep(600);
 
 	Main.osdWindowManager.showAll(Gio.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.6, 1);
-	await sleep(500);
+	await poured(Main.osdWindowManager._osdWindows[0]._hbox, 'osd', 500);
+	Main.osdWindowManager.showAll(Gio.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.7, 1);
+	check(Math.max(...await watch(() => Main.osdWindowManager._osdWindows[0]._hbox.scale_x, 400)) > 1.003, 'motion: osd does not bounce');
 	checkPane(Main.osdWindowManager._osdWindows[0]._hbox, 'osd');
 	await shoot('osd');
 	await sleep(1800);
@@ -736,6 +804,21 @@ async function run() {
 	quickSettings.menu.close();
 	Main.overview.hide();
 	await sleep(1000);
+
+	// The app grid pours out as well, and everything is at rest afterwards.
+	const { appDisplay } = Main.overview._overview.controls;
+
+	Main.overview.showApps();
+	await poured(appDisplay._grid, 'app grid', 1800);
+	await shoot('app-grid');
+	Main.overview.hide();
+	await sleep(1200);
+
+	const { _jellies: jellies } = Main.extensionManager.lookup(GLASS).stateObj._motions[0];
+
+	check(jellies.size > 10, `motion: only ${jellies.size} controls moved`);
+	jellies.forEach((jelly, actor) => check(!jelly.moving && !actor.translation_x && !actor.translation_y && actor.scale_x === 1,
+		`motion: ${actor} is not at rest`));
 
 	// High Contrast drops the glass, turning it off brings the glass back.
 	const a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
@@ -794,6 +877,7 @@ async function run() {
 	Main.extensionManager.disableExtension(GLASS);
 	await sleep(150);
 	settled(quickBox, 'disabled');
+	check(quickSettings.menu._grid.get_children().every(item => item.translation_y === 0), 'disabled: controls left halfway');
 	quickSettings.menu.close();
 	await sleep(500);
 	check(!Main.layoutManager.uiGroup.get_children().includes(dockRoot), 'disabled: dock left behind');
