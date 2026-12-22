@@ -7,6 +7,9 @@ home="$(mktemp -d)"
 trap 'rm -rf "$home"' EXIT
 export HOME="$home" XDG_DATA_HOME="$home/.local/share" XDG_CONFIG_HOME="$home/.config"
 gtk4="$home/.config/gtk-4.0"
+# Without this, uninstall.sh turns the extension off in the session of whoever runs the test.
+mkdir -m 700 "$home/run"
+export XDG_RUNTIME_DIR="$home/run" DBUS_SESSION_BUS_ADDRESS="unix:path=$home/run/none"
 
 mkdir -p "$gtk4/assets"
 echo 'mine' > "$gtk4/gtk.css"
