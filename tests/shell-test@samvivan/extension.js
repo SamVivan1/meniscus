@@ -503,6 +503,31 @@ async function checkWindows() {
 }
 
 // The blur on every background, without anything else in the way.
+/** How long `act` takes to show, and until everything stands still again, in ms. */
+async function response(act, name) {
+	const { _jellies: jellies, _borrowed: borrowed } = Main.extensionManager.lookup(GLASS).stateObj._motions[0];
+	const moving = () => [...jellies.values(), ...borrowed]
+		.some(jelly => jelly._springs.some(spring => spring.velocity || spring.value !== spring.target));
+	const start = GLib.get_monotonic_time();
+	const since = () => (GLib.get_monotonic_time() - start) / 1000;
+	let first = 0;
+	let last = 0;
+
+	act();
+
+	while (since() < 1500) {
+		if (moving()) {
+			first ||= since();
+			last = since();
+		}
+
+		await sleep(4);
+	}
+
+	console.log(`RESPONSE ${name}: starts after ${first.toFixed()} ms, rests after ${last.toFixed()} ms`);
+	check(first && first < 100 && last < 900, `motion: ${name} starts after ${first} ms and rests after ${last} ms`);
+}
+
 const drifts = actor => [Math.abs(actor.translation_x) + Math.abs(actor.translation_y), ...actor.get_children().map(drifts)]
 	.reduce((most, drift) => Math.max(most, drift), 0);
 
@@ -706,6 +731,19 @@ async function run() {
 	await sleep(1300);
 	settled(menuToggle, 'motion: toggle');
 	check(menuToggle.translation_x === 0 && neighbour.translation_y === 0, 'motion: toggles did not come home');
+
+	quickSettings.menu.close();
+	await sleep(500);
+	await response(() => quickSettings.menu.open(), 'quick settings');
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), menuX + 60, menuY + 20);
+	await sleep(200);
+	await response(() => press(Clutter.ButtonState.PRESSED), 'press');
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), 200, 500);
+	await sleep(100);
+	await response(() => press(Clutter.ButtonState.RELEASED), 'release');
+	await response(() => menuToggle.menu.open(), 'submenu');
+	menuToggle.menu.close();
+	await sleep(900);
 
 	// The slider stretches while it is dragged and past its end, and still ends up where the pointer is.
 	const { slider } = sliderItem;

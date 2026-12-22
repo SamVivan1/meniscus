@@ -152,7 +152,7 @@ export class KineticMotion {
 			this._onceMapped(actor, () => {
 				const jelly = this.jelly(actor);
 
-				jelly?.tune(380 - 200 * depth, 0.5);
+				jelly?.tune(520 - 180 * depth, 0.62);
 				jelly?.throw(x * part, y * part);
 			});
 		});
@@ -191,8 +191,8 @@ export class KineticMotion {
 		jelly?.lean(0, 0);
 
 		if (!sliderOf(control)) {
-			jelly?.push(70 * this.scale, 55 * this.scale);
-			this.ripple(control, 110);
+			jelly?.push(45 * this.scale, 35 * this.scale);
+			this.ripple(control, 50);
 		}
 	}
 
@@ -231,26 +231,26 @@ export class KineticMotion {
 			const box = pointer.bin.get_child();
 
 			if (box?.has_style_class_name?.('popup-menu-content') && !this._quick?.owns(box)) {
-				this.flow(rowsOf(box), 0, -26);
+				this.flow(rowsOf(box), 0, -16);
 			}
 		});
 		this._after(PopupSubMenu.prototype, 'open', menu => {
-			this.flow(rowsOf(menu.box), 0, -22);
-			this.shoveBelow(menu.sourceActor, this._neighbours(menu.sourceActor), 260);
+			this.flow(rowsOf(menu.box), 0, -14);
+			this.shoveBelow(menu.sourceActor, this._neighbours(menu.sourceActor), 160);
 		});
 		this._after(ModalDialog.prototype, 'open', dialog =>
-			this.flow([...rowsOf(dialog.contentLayout), ...dialog.buttonLayout.get_children()], 0, 30));
+			this.flow([...rowsOf(dialog.contentLayout), ...dialog.buttonLayout.get_children()], 0, 18));
 		this._after(AppFolderDialog.prototype, 'popup', dialog => this._pourIcons(dialog._view._grid));
-		this._after(WindowPreview.prototype, 'showOverlay', preview => this.jelly(preview)?.push(70 * this.scale, 60 * this.scale));
+		this._after(WindowPreview.prototype, 'showOverlay', preview => this.jelly(preview)?.push(45 * this.scale, 40 * this.scale));
 		this._after(WorkspaceSwitcherPopup.prototype, 'display', (popup, _result, active) => {
 			for (const { _list: list } of popup) {
-				this.jelly(list.get_child_at_index(active))?.push(150 * this.scale, 90 * this.scale);
+				this.jelly(list.get_child_at_index(active))?.push(90 * this.scale, 60 * this.scale);
 			}
 		});
 
 		for (const { prototype } of [ListSearchResults, GridSearchResults]) {
 			this._after(prototype, '_createResultDisplay', (_results, display) =>
-				this._onceMapped(display, () => this.flow([display], 0, 24)));
+				this._onceMapped(display, () => this.flow([display], 0, 14)));
 		}
 
 		this._injections.overrideMethod(OsdWindow.prototype, 'show', original => function () {
@@ -259,11 +259,11 @@ export class KineticMotion {
 			original.call(this);
 
 			if (!shown) {
-				motion.flow([this._icon, this._vbox], 0, 18);
+				motion.flow([this._icon, this._vbox], 0, 12);
 			} else if (motionAllowed()) {
 				// Turned up or down while it shows.
-				motion.jelly(this._hbox)?.push(90 * motion.scale, -40 * motion.scale);
-				motion.jelly(this._icon)?.push(80 * motion.scale, 80 * motion.scale);
+				motion.jelly(this._hbox)?.push(60 * motion.scale, -25 * motion.scale);
+				motion.jelly(this._icon)?.push(50 * motion.scale, 50 * motion.scale);
 			}
 		});
 		this._injections.overrideMethod(SwitcherPopup.prototype, '_showImmediately', original => function () {
@@ -272,7 +272,7 @@ export class KineticMotion {
 			original.call(this);
 
 			if (waited) {
-				motion.flow(this._switcherList._items, 0, 30);
+				motion.flow(this._switcherList._items, 0, 16);
 			}
 		});
 		this._injections.overrideMethod(SwitcherList.prototype, 'highlight', original => function (index, ...args) {
@@ -282,8 +282,8 @@ export class KineticMotion {
 			original.call(this, index, ...args);
 
 			if (item?.mapped && index !== before) {
-				motion.jelly(item)?.push(110 * motion.scale, 90 * motion.scale);
-				motion.ripple(item, 130, this._items);
+				motion.jelly(item)?.push(70 * motion.scale, 55 * motion.scale);
+				motion.ripple(item, 60, this._items);
 			}
 		});
 		this._injections.overrideMethod(IconGrid.prototype, 'goToPage', original => function (page, animate = true) {
@@ -292,16 +292,16 @@ export class KineticMotion {
 			original.call(this, page, animate);
 
 			if (animate && this.mapped && this.currentPage !== before) {
-				motion.flow(motion._icons(this), 44 * Math.sign(this.currentPage - before), 0);
+				motion.flow(motion._icons(this), 26 * Math.sign(this.currentPage - before), 0);
 			}
 		});
 
 		this._appGrid = Main.overview._overview.controls.appDisplay._grid;
 		this._appGrid.connectObject('notify::mapped', grid => grid.mapped && this._pourIcons(grid), this);
-		Main.screenshotUI?._panel.connectObject('notify::mapped', panel => panel.mapped && this.flow(rowsOf(panel), 0, 26), this);
+		Main.screenshotUI?._panel.connectObject('notify::mapped', panel => panel.mapped && this.flow(rowsOf(panel), 0, 16), this);
 		Main.messageTray._bannerBin.connectObject('child-added', (_bin, banner) => {
 			if (!banner.has_style_class_name('glass-pane')) {
-				this._onceMapped(banner, () => this.flow(rowsOf(banner), 0, -16));
+				this._onceMapped(banner, () => this.flow(rowsOf(banner), 0, -10));
 			}
 		}, this);
 	}
@@ -311,7 +311,7 @@ export class KineticMotion {
 	}
 
 	_pourIcons(grid) {
-		this.flow(this._icons(grid), 0, 40);
+		this.flow(this._icons(grid), 0, 24);
 	}
 
 	shoveBelow(source, actors, force) {
@@ -379,9 +379,9 @@ export class KineticMotion {
 		}
 
 		this._pressed = control;
-		jelly.tune(340, 0.42);
+		jelly.tune(480, 0.55);
 		this._follow(event);
-		this.ripple(control, 150);
+		this.ripple(control, 80);
 	}
 
 	_follow(event) {
@@ -399,7 +399,7 @@ export class KineticMotion {
 			// Past its end the slider stretches like rubber, with the other end staying where it is.
 			const [left] = slider.get_transformed_position();
 			const over = x - Math.clamp(x, left, left + slider.width);
-			const pull = rubber(over, 14 * this.scale);
+			const pull = rubber(over, 10 * this.scale);
 
 			jelly?.hold(Math.abs(pull) / 2, Math.abs(pull) / -4);
 			jelly?.lean(pull / 2, 0);
@@ -408,7 +408,7 @@ export class KineticMotion {
 
 		const [centerX, centerY] = middle(control);
 		// Text that is being selected stays below the pointer.
-		const reach = control instanceof St.Entry ? 0 : 9 * this.scale;
+		const reach = control instanceof St.Entry ? 0 : 6 * this.scale;
 		const [right, down] = reach ? [rubber(x - centerX, reach), rubber(y - centerY, reach)] : [0, 0];
 
 		jelly?.hold(-Math.min(4 * this.scale, control.width * 0.06) + Math.abs(right) / 4,

@@ -8,5 +8,5 @@ button:active image, check:active, radio:active { -gtk-icon-transform: scale(0.8
 
 check:checked, check:indeterminate, radio:checked, button.toggle:checked image, stackswitcher > button:checked image,
 notebook > header tab:checked image {
-  animation: liquid-pop 620ms ease-in-out;
+  animation: liquid-pop 380ms ease-in-out;
 }

@@ -87,8 +87,8 @@ export class QuickMotion {
 			} else if (item instanceof St.Button) {
 				item.connectObject('notify::checked', () => {
 					if (item.mapped) {
-						this._motion.jelly(item)?.push(120 * this._scale, 90 * this._scale);
-						this._motion.ripple(item, 170, this.tiles());
+						this._motion.jelly(item)?.push(70 * this._scale, 55 * this._scale);
+						this._motion.ripple(item, 80, this.tiles());
 					}
 				}, this);
 			}
@@ -101,15 +101,15 @@ export class QuickMotion {
 
 	_flowIn() {
 		this._adopt();
-		this._motion.flow(this.tiles(), 0, -34);
+		this._motion.flow(this.tiles(), 0, -20);
 	}
 
 	/** A submenu drops out of its toggle and takes along what is below. */
 	_unfold(item, open) {
 		const { box } = item.menu;
 
-		this._motion.shoveBelow(item, this.tiles(), open ? 420 : -420);
-		this._motion.jelly(item)?.push(-60 * this._scale, 60 * this._scale);
+		this._motion.shoveBelow(item, this.tiles(), open ? 220 : -220);
+		this._motion.jelly(item)?.push(-35 * this._scale, 35 * this._scale);
 		box.disconnectObject(this);
 
 		if (open) {
@@ -117,9 +117,9 @@ export class QuickMotion {
 			box.connectObject('notify::opacity', () => {
 				if (box.opacity) {
 					box.disconnectObject(this);
-					this._motion.jelly(box)?.spring(-8 * this._scale, -12 * this._scale);
-					this._motion.flow([box], 0, -24);
-					this._motion.flow(rowsOf(box), 0, -20);
+					this._motion.jelly(box)?.spring(-5 * this._scale, -8 * this._scale);
+					this._motion.flow([box], 0, -14);
+					this._motion.flow(rowsOf(box), 0, -12);
 				}
 			}, this);
 		}

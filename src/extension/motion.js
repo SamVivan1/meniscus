@@ -12,8 +12,8 @@ const POPUPS = [Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.
 const WINDOWS = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
 const MOVES = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp.KEYBOARD_MOVING];
 
-const STIFFNESS = 340;
-const DAMPING = 0.42;
+const STIFFNESS = 420;
+const DAMPING = 0.55;
 
 // Actor -> its jelly, so that nobody gives an actor a second one.
 const jellies = new WeakMap();
