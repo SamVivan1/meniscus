@@ -31,5 +31,23 @@
       <default>true</default>
       <summary>Show the number of notifications on icons</summary>
     </key>
+    <key name="blur-overview" type="b">
+      <default>true</default>
+      <summary>Blur the wallpaper behind the overview</summary>
+    </key>
+    <key name="overview-blur" type="i">
+      <range min="0" max="100"/>
+      <default>30</default>
+      <summary>Strength of the blur behind the overview</summary>
+    </key>
+    <key name="overview-brightness" type="i">
+      <range min="20" max="100"/>
+      <default>60</default>
+      <summary>Brightness of the wallpaper behind the overview, in percent</summary>
+    </key>
+    <key name="blur-panel" type="b">
+      <default>true</default>
+      <summary>Blur what is behind the top bar</summary>
+    </key>
   </schema>
 </schemalist>

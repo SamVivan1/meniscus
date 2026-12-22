@@ -7,7 +7,10 @@ import Shell from 'gi://Shell';
 import St from 'gi://St';
 
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
+import * as Dialog from 'resource:///org/gnome/shell/ui/dialog.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 
 const GLASS = 'glass-surfaces@samvivan';
@@ -244,6 +247,35 @@ async function checkDock() {
 }
 
 // Opens real apps and looks at the glass behind their windows.
+// GPU time of the Shell itself, in percent of one second.
+const gpu = () => {
+	const clients = new Map();
+
+	for (const info of Gio.File.new_for_path('/proc/self/fdinfo').enumerate_children('standard::name', 0, null)) {
+		const name = info.get_name();
+		let text = '';
+
+		try {
+			text = new TextDecoder().decode(GLib.file_get_contents(`/proc/self/fdinfo/${name}`)[1]);
+		} catch {}
+
+		const time = text.match(/drm-engine-gfx:\s+(\d+)/)?.[1];
+
+		if (time) {
+			clients.set(text.match(/drm-client-id:\s+(\d+)/)[1], Number(time));
+		}
+	}
+
+	return [...clients.values()].reduce((sum, time) => sum + time, 0);
+};
+const measure = async work => {
+	const time = GLib.get_monotonic_time();
+	const before = gpu();
+
+	await work();
+	return ((gpu() - before) / 10 / (GLib.get_monotonic_time() - time)).toFixed(1);
+};
+
 async function checkWindows() {
 	const glass = () => Main.extensionManager.lookup(GLASS).stateObj._windows;
 	const windows = () => global.get_window_actors().filter(({ meta_window: window }) =>
@@ -359,34 +391,6 @@ async function checkWindows() {
 	await sleep(1500);
 	check(checkGlass(old, 'after high contrast')._lens.visible, 'glass did not come back after high contrast');
 
-	// GPU time of the Shell itself, in percent of one second.
-	const gpu = () => {
-		const clients = new Map();
-
-		for (const info of Gio.File.new_for_path('/proc/self/fdinfo').enumerate_children('standard::name', 0, null)) {
-			const name = info.get_name();
-			let text = '';
-
-			try {
-				text = new TextDecoder().decode(GLib.file_get_contents(`/proc/self/fdinfo/${name}`)[1]);
-			} catch {}
-
-			const time = text.match(/drm-engine-gfx:\s+(\d+)/)?.[1];
-
-			if (time) {
-				clients.set(text.match(/drm-client-id:\s+(\d+)/)[1], Number(time));
-			}
-		}
-
-		return [...clients.values()].reduce((sum, time) => sum + time, 0);
-	};
-	const measure = async work => {
-		const time = GLib.get_monotonic_time();
-		const before = gpu();
-
-		await work();
-		return ((gpu() - before) / 10 / (GLib.get_monotonic_time() - time)).toFixed(1);
-	};
 	const drag = async () => {
 		for (let i = 0; i < 240; i++) {
 			settings.meta_window.move_frame(true, 240 + i % 120, 180 + i % 60);
@@ -411,6 +415,112 @@ async function checkWindows() {
 	check(windows().every(actor => !glass()._panes.get(actor)), 'glass left behind closed windows');
 }
 
+// The blur on every background, without anything else in the way.
+async function checkBlur() {
+	const glass = Main.extensionManager.lookup(GLASS).stateObj;
+	const { overviewGroup, panelBox } = Main.layoutManager;
+	const { controls } = Main.overview._overview;
+
+	check(panelBox.get_first_child() === glass._panelBlur, 'panel: no blur');
+	check(glass._panelBlur.height === Main.panel.height && glass._panelBlur.width === Main.panel.width,
+		`panel: blur is ${glass._panelBlur.width}x${glass._panelBlur.height}`);
+	await shoot('blur-panel');
+
+	Main.overview.show();
+	await sleep(1200);
+	check(overviewGroup.get_first_child() === glass._wallpaper, 'overview: no blur');
+	check(glass._wallpaper.get_n_children() === Main.layoutManager.monitors.length, 'overview: a monitor without blur');
+	check(glass._panelBlur.opacity === 0, 'overview: panel is blurred twice');
+	await shoot('blur-overview');
+
+	Main.overview.dash.showAppsButton.checked = true;
+	await sleep(1200);
+	await shoot('blur-app-grid');
+
+	const [folder] = controls.appDisplay._folderIcons;
+
+	folder.open();
+	await sleep(1000);
+	await shoot('blur-folder');
+	checkPane(folder._dialog._viewBox, 'folder');
+	check(folder._dialog.background_color.alpha === 0, 'folder: the rest of the screen went dark');
+	folder._dialog.popdown();
+	await sleep(800);
+
+	Main.overview.searchEntry.set_text('set');
+	await sleep(1800);
+	await shoot('blur-search');
+	Main.overview.searchEntry.set_text('');
+	Main.overview.hide();
+	await sleep(1000);
+	check(glass._panelBlur.opacity === 255, 'panel: blur did not come back');
+
+	// Between two workspaces.
+	const animation = Main.wm._workspaceAnimation;
+
+	animation._prepareWorkspaceSwitch();
+	animation._switchData.monitors.forEach(group => (group.progress = 0.5));
+	await sleep(400);
+	check(glass._switchWallpaper?.mapped, 'workspace switch: no blur');
+	await shoot('blur-workspaces');
+	animation._finishWorkspaceSwitch(animation._switchData);
+	check(!glass._switchWallpaper, 'workspace switch: blur left behind');
+
+	const popup = new AltTab.AppSwitcherPopup();
+
+	if (popup.show(false, 'switch-applications', 0)) {
+		await sleep(700);
+		checkPane(popup._switcherList, 'switcher');
+		await shoot('blur-switcher');
+	}
+
+	popup.destroy();
+	await sleep(300);
+
+	const dialog = new ModalDialog.ModalDialog();
+
+	dialog.contentLayout.add_child(new Dialog.MessageDialogContent({ title: 'Restart', description: 'Text on glass has to stay readable.' }));
+	dialog.setButtons([{ label: 'Cancel', action: () => {} }, { label: 'Restart', action: () => {} }]);
+	dialog.open();
+	await sleep(700);
+	checkPane(dialog.dialogLayout._dialog, 'dialog');
+	await shoot('blur-dialog');
+	dialog.close();
+	await sleep(500);
+
+	await Main.screenshotUI.open();
+	await sleep(700);
+	checkPane(Main.screenshotUI._panel, 'screenshot');
+	await shoot('blur-screenshot');
+	Main.screenshotUI.close(true);
+	await sleep(400);
+
+	const settings = glass._settings;
+	const idle = () => sleep(3000);
+	const toggle = async () => {
+		for (let i = 0; i < 4; i++) {
+			Main.overview.toggle();
+			await sleep(700);
+		}
+	};
+
+	console.log(`GPU with blur: idle ${await measure(idle)}%, overview ${await measure(toggle)}%`);
+	settings.set_boolean('blur-overview', false);
+	settings.set_boolean('blur-panel', false);
+	await sleep(300);
+	check(!glass._wallpaper && !glass._panelBlur, 'settings: blur still on');
+	console.log(`GPU without blur: idle ${await measure(idle)}%, overview ${await measure(toggle)}%`);
+	Main.overview.show();
+	await sleep(1200);
+	checkPane(Main.overview.dash._background, 'dash without blur');
+	Main.overview.hide();
+	await sleep(800);
+	settings.reset('blur-overview');
+	settings.reset('blur-panel');
+	await sleep(300);
+	console.log('TEST blur done');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -429,6 +539,11 @@ async function run() {
 
 	if (GLib.getenv('GLASS_TEST_WINDOWS')) {
 		await checkWindows();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_BLUR')) {
+		await checkBlur();
 		return;
 	}
 
@@ -500,6 +615,7 @@ async function run() {
 	await sleep(500);
 	check(St.Settings.get().high_contrast, 'high contrast did not turn on');
 	check(panes.size === 0, 'high contrast: panes left');
+	check(!Main.extensionManager.lookup(GLASS).stateObj._wallpaper, 'high contrast: still blurred');
 	quickSettings.menu.open();
 	await sleep(700);
 	check(!quickSettings.menu.box.has_style_class_name('glass-surface'), 'high contrast: still glass');

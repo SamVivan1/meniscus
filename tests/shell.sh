@@ -3,7 +3,7 @@
 # Usage: tests/shell.sh [Dark|Light] [output dir]
 # Run ./build.sh first: this tests what is in build/.
 # GLASS_TEST_MONITORS=2 adds a monitor. GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
-# GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own.
+# GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own, GLASS_TEST_BLUR=1 the blurred backgrounds.
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -47,6 +47,10 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   timeout 120 dbus-run-session -- bash -c '
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
     gsettings set org.gnome.desktop.interface gtk-theme "SamvivanGlass-$VARIANT"
+    gsettings set org.gnome.desktop.app-folders folder-children "[\"Test\"]"
+    folder=org.gnome.desktop.app-folders.folder:/org/gnome/desktop/app-folders/folders/Test/
+    gsettings set $folder name Test
+    gsettings set $folder apps "[\"org.gnome.Calculator.desktop\", \"org.gnome.TextEditor.desktop\", \"org.gnome.Settings.desktop\"]"
     gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
     # The virtual pointer starts out in the hot corner.
     gsettings set org.gnome.desktop.interface enable-hot-corners false

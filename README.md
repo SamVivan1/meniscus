@@ -11,6 +11,11 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 
 - **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid.
 
+![The overview over a blurred wallpaper, dark and light](docs/overview.png)
+
+- **Blurred backgrounds**, in place of Blur my Shell: the overview, the app grid, search and the gap between sliding workspaces show the blurred wallpaper of each monitor instead of grey, and the top bar blurs what is behind it. Strength, brightness and both switches are in the settings of the extension.
+- **Glass** also behind open app folders, the Alt+Tab switcher, dialogs and the screenshot panel.
+
 
 ![The dock below the pointer, and rising from the screen edge](docs/dock.png)
 
@@ -54,7 +59,7 @@ Run `./snap.sh install` again after installing a new Snap or changing the theme.
 - The theme leaves app windows see-through and counts on the extension to blur what is behind them. With only the theme, they are hard to read.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. In-app dialogs and GTK 3 popovers are nearly solid, because nothing can blur inside a window.
 - Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
-- Popup and application blur from Blur my Shell stack with this one: turn them off.
+- Do not run Blur my Shell next to this: the effects stack. The lock screen keeps the blur that GNOME itself puts there.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.
 
 ## Development
@@ -66,6 +71,7 @@ tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
+GLASS_TEST_BLUR=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # blurred backgrounds, folders, switcher, dialogs
 GLASS_TEST_WINDOWS=1 tests/shell.sh Dark              # glass behind real app windows, and its GPU time
 ```
 

@@ -1,13 +1,23 @@
+import Cogl from 'gi://Cogl';
 import St from 'gi://St';
 
+import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
+import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
+import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
+import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
+import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { LiquidDock } from './dock.js';
 import { GlassPane } from './pane.js';
 import { WindowGlass } from './windows.js';
+
+// Icons behind an open folder must not compete with the ones in it.
+const FOLDER_BLUR = 40;
 
 export default class GlassSurfacesExtension extends Extension {
 	enable() {
@@ -46,6 +56,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 		// High Contrast keeps the solid surfaces of the theme.
 		if (!St.Settings.get().high_contrast) {
+			this._blurBackgrounds();
 			this._attachAll();
 		}
 
@@ -57,14 +68,57 @@ export default class GlassSurfacesExtension extends Extension {
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());
+		this._panelBlur?.destroy();
+		this._panelBlur = null;
+		this._switchWallpaper?.destroy();
+		this._switchWallpaper = null;
+		this._wallpaper?.destroy();
+		this._wallpaper = null;
+		Main.uiGroup.remove_style_class_name('blurred-workspaces');
 		this._windows?.destroy();
 		this._windows = null;
 		this._dock?.remove();
 		this._dock = null;
 	}
 
+	/** Blurred wallpaper instead of plain grey, wherever the Shell shows what is behind the workspaces. */
+	_blurBackgrounds() {
+		if (this._settings.get_boolean('blur-overview')) {
+			const look = [this._settings.get_int('overview-blur'), this._settings.get_int('overview-brightness') / 100];
+			const extension = this;
+
+			this._wallpaper = new BlurredWallpaper(...look);
+			Main.layoutManager.overviewGroup.insert_child_at_index(this._wallpaper, 0);
+
+			// Between two workspaces that slide by. Only there during the switch.
+			Main.uiGroup.add_style_class_name('blurred-workspaces');
+			this._injections.overrideMethod(WorkspaceAnimationController.prototype, '_prepareWorkspaceSwitch',
+				original => function (...args) {
+					original.apply(this, args);
+
+					if (!extension._switchWallpaper) {
+						extension._switchWallpaper = new BlurredWallpaper(...look);
+						Main.uiGroup.insert_child_above(extension._switchWallpaper, global.window_group);
+					}
+				});
+			this._injections.overrideMethod(WorkspaceAnimationController.prototype, '_finishWorkspaceSwitch',
+				original => function (...args) {
+					original.apply(this, args);
+					extension._switchWallpaper?.destroy();
+					extension._switchWallpaper = null;
+				});
+		}
+
+		if (this._settings.get_boolean('blur-panel')) {
+			this._panelBlur = new PanelBlur();
+			Main.layoutManager.panelBox.insert_child_at_index(this._panelBlur, 0);
+		}
+	}
+
 	_attachAll() {
 		const extension = this;
+		const attachChild = (target, options) =>
+			this._attach(target, pane => target.insert_child_at_index(pane, 0), options);
 
 		// Menus and OSDs are created at any time, so they get their glass when first shown.
 		this._injections.overrideMethod(BoxPointer.BoxPointer.prototype, 'open',
@@ -77,6 +131,38 @@ export default class GlassSurfacesExtension extends Extension {
 				extension._attach(this._hbox, pane => this.insert_child_below(pane, this._hbox));
 				original.apply(this, args);
 			});
+
+		this._injections.overrideMethod(ModalDialog.prototype, 'open',
+			original => function (...args) {
+				attachChild(this.dialogLayout._dialog);
+				return original.apply(this, args);
+			});
+		this._injections.overrideMethod(ScreenshotUI.prototype, 'open',
+			original => function (...args) {
+				attachChild(this._panel);
+				return original.apply(this, args);
+			});
+		this._injections.overrideMethod(SwitcherList.prototype, 'addItem',
+			original => function (...args) {
+				attachChild(this);
+				return original.apply(this, args);
+			});
+		// Clones of the overview itself would contain the folder.
+		this._injections.overrideMethod(AppDisplay.AppFolderDialog.prototype, 'popup',
+			original => function (...args) {
+				attachChild(this._viewBox, { behind: extension._overviewLayers(true), blur: FOLDER_BLUR });
+				return original.apply(this, args);
+			});
+
+		// The Shell darkens everything around an open folder; the glass sets it apart already.
+		for (const method of ['_zoomAndFadeIn', '_setLighterBackground']) {
+			this._injections.overrideMethod(AppDisplay.AppFolderDialog.prototype, method,
+				original => function (...args) {
+					original.apply(this, args);
+					this.remove_transition('background-color');
+					this.background_color = new Cogl.Color();
+				});
+		}
 
 		const bannerBin = Main.messageTray._bannerBin;
 
@@ -99,11 +185,17 @@ export default class GlassSurfacesExtension extends Extension {
 		}
 	}
 
+	_overviewLayers(withContent) {
+		const { _backgroundGroup: background } = Main.layoutManager;
+
+		return [this._wallpaper ?? background, ...withContent ? [Main.overview._overview] : []];
+	}
+
 	_attachDash() {
 		const { _background: background } = Main.overview.dash;
 
 		this._attach(background,
-			pane => background.insert_child_at_index(pane, 0), {wallpaperOnly: true});
+			pane => background.insert_child_at_index(pane, 0), {behind: this._overviewLayers(false)});
 	}
 
 	_attachMenu(boxPointer) {
@@ -124,13 +216,13 @@ export default class GlassSurfacesExtension extends Extension {
 			Main.messageTray._bannerBin.insert_child_below(pane, banner));
 	}
 
-	_attach(target, insert, { wallpaperOnly, margin } = {}) {
+	_attach(target, insert, options) {
 		if (this._panes.has(target)) {
 			return;
 		}
 
 		try {
-			const pane = new GlassPane(target, wallpaperOnly, margin);
+			const pane = new GlassPane(target, options);
 
 			this._panes.set(target, pane);
 			pane.connect('destroy', () => this._panes?.delete(target));

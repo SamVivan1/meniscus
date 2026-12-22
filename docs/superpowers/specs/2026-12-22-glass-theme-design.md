@@ -28,3 +28,10 @@
 - The backdrop holds clones of the wallpaper and of the surfaces of overlapped windows. Never of whole windows: those bring their own glass, and the cost would double with each window.
 - Glass that a window above covers, and glass of fullscreen windows, is not drawn.
 - Under High Contrast the glass becomes a plain backing, because GTK does not tell the theme about the extension.
+
+## Blurred backgrounds (2026-12-23)
+
+- `blur.js` holds what Blur my Shell did: `BlurredWallpaper` (one blurred copy per monitor, first child of the overview, and between sliding workspaces) and `PanelBlur`.
+- The defaults, blur 30 at 60% brightness, were matched against those of Blur my Shell in the same test session.
+- Glass inside the overview looks through to that wallpaper. An open folder also sees the app grid, but never a clone of the whole overview, which contains the folder itself.
+- The Shell's dark shade around an open folder is dropped.

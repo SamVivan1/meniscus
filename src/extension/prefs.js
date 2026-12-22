@@ -39,6 +39,14 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(items, 'show-drives', 'Mounted drives', 'Right click to eject');
 		addSwitch(items, 'show-trash', 'Trash');
 
+		const blur = new Adw.PreferencesGroup({ title: 'Blur' });
+
+		addSwitch(blur, 'blur-overview', 'Overview', 'Blurred wallpaper instead of grey');
+		addNumber(blur, 'overview-blur', 'Overview blur', '', 0, 100, 5);
+		addNumber(blur, 'overview-brightness', 'Overview brightness', 'In percent', 20, 100, 5);
+		addSwitch(blur, 'blur-panel', 'Top bar');
+
+		page.add(blur);
 		page.add(dock);
 		page.add(items);
 		window.add(page);

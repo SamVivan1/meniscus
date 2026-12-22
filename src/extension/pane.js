@@ -3,7 +3,6 @@ import GObject from 'gi://GObject';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
-import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { LensEffect } from './lens.js';
@@ -90,11 +89,14 @@ export const GlassPane = GObject.registerClass(
 	class GlassSurfacesPane extends GlassSheet {
 		/**
 		 * @param {St.Widget} target surface to put glass behind
-		 * @param {boolean} wallpaperOnly look through to the wallpaper, for surfaces inside the overview
-		 * @param {number} margin room around the target for glass that changes shape, see setShape()
+		 * @param {object} options
+		 * @param {Clutter.Actor[]} options.behind what to look through to, for surfaces inside the overview;
+		 *   by default the windows, or the overview when it is open
+		 * @param {number} options.margin room around the target for glass that changes shape, see setShape()
+		 * @param {number} options.blur
 		 */
-		_init(target, wallpaperOnly = false, margin = LENS_MARGIN) {
-			super._init(margin, BLUR_RADIUS, {style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
+		_init(target, { behind = null, margin = LENS_MARGIN, blur = BLUR_RADIUS } = {}) {
+			super._init(margin, blur, {style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
 
 			this._target = target;
 			this._shape = {};
@@ -104,8 +106,8 @@ export const GlassPane = GObject.registerClass(
 
 			target.bind_property('visible', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
 
-			if (wallpaperOnly) {
-				this._addWallpaper();
+			if (behind) {
+				behind.forEach(source => this._addClone(source));
 			} else {
 				this._addWindows();
 			}
@@ -139,36 +141,32 @@ export const GlassPane = GObject.registerClass(
 		_follow() {
 			this._box = this._target.allocation;
 
-			// Siblings may be laid out before the target; children always come after it.
-			if (this.get_parent() && this.get_parent() !== this._target) {
+			// Siblings may be laid out before the target, and some targets lay out only the children they know.
+			if (this.get_parent()) {
 				this.allocate(this._box);
 			}
 		}
 
-		_addWallpaper() {
-			this._background = new Background.BackgroundManager({
-				container: this._backdrop,
-				monitorIndex: Main.layoutManager.primaryIndex,
-				controlPosition: true,
+		// Sized by hand: a clone scales its source to fit, and overviewGroup asks for no size of its own.
+		_addClone(source) {
+			const clone = new Clutter.Clone({
+				source, width: global.screen_width, height: global.screen_height,
 			});
+
+			this._backdrop.add_child(clone);
+			return clone;
 		}
 
 		_addWindows() {
 			const { overviewGroup } = Main.layoutManager;
-			// Sized by hand: a clone scales its source to fit, and overviewGroup asks for no size of its own.
-			const clone = source => new Clutter.Clone({
-				source, width: global.screen_width, height: global.screen_height,
-			});
-			const windows = clone(global.window_group);
-			const overview = clone(overviewGroup);
+			const windows = this._addClone(global.window_group);
+			const overview = this._addClone(overviewGroup);
 			const sync = () => {
 				// Opacity, because hiding would queue a relayout while the menu itself is hidden.
 				overview.opacity = overviewGroup.visible ? 255 : 0;
 				windows.opacity = overviewGroup.visible ? 0 : 255;
 			};
 
-			this._backdrop.add_child(windows);
-			this._backdrop.add_child(overview);
 			overviewGroup.connectObject('notify::visible', sync, this);
 			sync();
 		}
@@ -245,8 +243,6 @@ export const GlassPane = GObject.registerClass(
 			Main.layoutManager.overviewGroup.disconnectObject(this);
 			this._target.disconnectObject(this);
 			this._target.remove_style_class_name('glass-surface');
-			this._background?.destroy();
-			this._background = null;
 		}
 	}
 );
