@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Builds and installs the themes, the glass extension and the libadwaita styling for the current user.
+# Usage: ./install.sh [dark|light]   (default: follows the system color scheme)
+set -euo pipefail
+
+root="$(dirname "$(readlink -f "$0")")"
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+backup="$gtk4/samvivan-glass-backup"
+uuid='glass-surfaces@samvivan'
+
+case "${1:-}" in
+  dark) variant=Dark ;;
+  light) variant=Light ;;
+  '')
+    variant=Light
+    [[ "$(gsettings get org.gnome.desktop.interface color-scheme)" == *dark* ]] && variant=Dark
+    ;;
+  *) echo "Usage: $0 [dark|light]" >&2; exit 2 ;;
+esac
+
+if [[ "$(gnome-shell --version | grep -oE '[0-9]+' | head -n 1)" != 51 ]]; then
+  echo "This theme targets GNOME 51; the glass extension will not load on other versions." >&2
+fi
+
+"$root/build.sh"
+
+for name in SamvivanGlass-Dark SamvivanGlass-Light; do
+  rm -rf "$HOME/.themes/$name"
+  mkdir -p "$HOME/.themes"
+  cp -r "$root/build/themes/$name" "$HOME/.themes/"
+done
+
+rm -rf "$data/gnome-shell/extensions/$uuid"
+mkdir -p "$data/gnome-shell/extensions"
+cp -r "$root/src/extension" "$data/gnome-shell/extensions/$uuid"
+
+# libadwaita ignores themes and only reads this folder. Whatever was here first is kept
+# once, so that installing twice never overwrites it with our own files.
+mkdir -p "$gtk4"
+if [[ ! -d "$backup" ]]; then
+  mkdir "$backup"
+  for item in gtk.css assets windows-assets; do
+    if [[ -e "$gtk4/$item" || -L "$gtk4/$item" ]]; then
+      mv "$gtk4/$item" "$backup/"
+    fi
+  done
+fi
+rm -rf "$gtk4/gtk.css" "$gtk4/assets" "$gtk4/windows-assets"
+cp -r "$root/build/themes/SamvivanGlass-$variant/gtk-4.0/"{gtk.css,assets,windows-assets} "$gtk4/"
+
+cat <<DONE
+
+Installed. Log out and back in so the Shell finds the extension, then turn everything on:
+
+  gsettings set org.gnome.desktop.interface gtk-theme SamvivanGlass-$variant
+  dconf write /org/gnome/shell/extensions/user-theme/name "'SamvivanGlass-$variant'"
+  gnome-extensions enable $uuid
+
+If you use Blur my Shell, turn off its popup blur or the two effects stack:
+
+  dconf write /org/gnome/shell/extensions/blur-my-shell/popup/blur false
+DONE

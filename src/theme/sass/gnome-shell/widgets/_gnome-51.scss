@@ -1,0 +1,87 @@
+// Classes added between GNOME 48 and 51 that MacTahoe never styled. Anything missing here
+// falls back to the stock stylesheet, so only what clashes with the theme is listed.
+
+%glass_control {
+  color: $fg_color;
+  background-color: $divider_color;
+  border: none;
+  box-shadow: none;
+
+  &:hover, &:focus { color: $fg_color; background-color: $track_color; }
+  &:active, &:checked { color: $fg_color; background-color: $active_color; }
+  &:insensitive { color: $disabled_fg_color; background-color: $fill_color; }
+}
+
+// Calendar
+.calendar .calendar-month-header {
+  .calendar-month-label {
+    color: $fg_color !important;
+    background-color: transparent;
+    border-radius: $circular_radius;
+  }
+
+  .pager-button {
+    color: $fg_color;
+    background-color: transparent;
+    border: none;
+
+    &:hover, &:focus { background-color: $divider_color; }
+    &:active { background-color: $track_color; }
+  }
+}
+
+.events-button .events-box .events-list .event-box {
+  border-radius: $base_border_radius;
+
+  .event-summary { color: $fg_color; }
+  .event-time { color: $alt_fg_color; }
+}
+
+.weather-button .weather-box .weather-header-box .weather-header.no-location { color: $fg_color; }
+
+// Notification list
+.message-list-controls .message-list-clear-button {
+  @extend %glass_control;
+  border-radius: $circular_radius;
+}
+
+// Scrollbars
+StScrollBar > .vhandle, StScrollBar > .hhandle {
+  border-radius: $circular_radius;
+  background-color: $track_color;
+
+  &:hover, &:active { background-color: $active_color; }
+}
+
+// Workspace switcher and break countdown
+.ws-switcher-indicator {
+  background-color: rgba(white, 0.4);
+  &:active { background-color: white; }
+}
+
+.osd-break-countdown-label { border-radius: $po_radius; }
+
+// Login and unlock dialogs: always over a dark backdrop
+.login-dialog-button {
+  &.next-button, &.a11y-button, &.cancel-button, &.switch-user-button,
+  &.login-dialog-auth-menu-button, &.login-dialog-session-list-button {
+    color: white;
+    background-color: rgba(white, 0.15);
+    border: none;
+
+    &:hover, &:focus { background-color: rgba(white, 0.25); }
+    &:active, &:checked { background-color: rgba(white, 0.35); }
+    &:insensitive { color: rgba(white, 0.45); background-color: rgba(white, 0.08); }
+  }
+}
+
+.login-dialog, .unlock-dialog {
+  .login-dialog-auth-list-item, .login-button, .web-login-prompt-button {
+    color: white;
+    background-color: rgba(white, 0.12);
+    border-radius: $po_radius;
+
+    &:hover, &:focus { background-color: rgba(white, 0.2); }
+    &:active { background-color: rgba(white, 0.28); }
+  }
+}

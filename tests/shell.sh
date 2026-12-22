@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+# Runs the built theme and extension in a headless Shell with its own home, away from your session.
+# Usage: tests/shell.sh [Dark|Light] [output dir]
+# GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
+set -euo pipefail
+
+root="$(dirname "$(dirname "$(readlink -f "$0")")")"
+variant="${1:-Dark}"
+out="$(readlink -m "${2:-$root/build/test-$variant}")"
+home="$(mktemp -d)"
+trap 'rm -rf "$home"' EXIT
+
+mkdir -p "$out" "$home/run" "$home/.themes" "$home/.local/share/gnome-shell/extensions"
+chmod 700 "$home/run"
+rm -f "$out"/*.png "$out/result.txt"
+cp -r "$root/build/themes/"* "$home/.themes/"
+extensions="$home/.local/share/gnome-shell/extensions"
+mkdir -p "$home/.config/gtk-4.0"
+cp -r "$root/build/themes/SamvivanGlass-$variant/gtk-4.0/." "$home/.config/gtk-4.0/"
+cp -r "$root/src/extension" "$extensions/glass-surfaces@samvivan"
+cp -r "$root/tests/shell-test@samvivan" "$extensions/"
+
+# The User Themes extension loads the Shell theme.
+themes='user-theme@gnome-shell-extensions.gcampax.github.com'
+for dir in "$HOME/.local/share" /usr/share; do
+  if [[ -d "$dir/gnome-shell/extensions/$themes" ]]; then
+    cp -r "$dir/gnome-shell/extensions/$themes" "$extensions/"
+    break
+  fi
+done
+
+# Any detailed picture shows the refraction better than the plain default colour.
+wallpaper="${GLASS_TEST_WALLPAPER:-$(find -L /usr/share/backgrounds -type f -name '*.[jp][pn]g' | sort | head -n 1)}"
+scheme='default'
+[[ "$variant" == Dark ]] && scheme='prefer-dark'
+
+env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
+  HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/.config" \
+  XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
+  GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
+  timeout 120 dbus-run-session -- bash -c '
+    gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
+    gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
+    gsettings set org.gnome.shell enabled-extensions "[\"$THEMES\", \"glass-surfaces@samvivan\", \"shell-test@samvivan\"]"
+    gsettings set org.gnome.desktop.background picture-uri "file://$WALLPAPER"
+    gsettings set org.gnome.desktop.background picture-uri-dark "file://$WALLPAPER"
+    dconf write /org/gnome/shell/extensions/user-theme/name "\"SamvivanGlass-$VARIANT\""
+    [[ -n "${GLASS_TEST_APP:-}" ]] && (sleep 4; WAYLAND_DISPLAY=glass-test $GLASS_TEST_APP) &
+    [[ -n "${GLASS_TEST_SCALE:-}" ]] && (
+      sleep 2
+      display=(gdbus call --session -d org.gnome.Mutter.DisplayConfig -o /org/gnome/Mutter/DisplayConfig -m)
+      state="$("${display[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState)"
+      serial="$(grep -oE "uint32 [0-9]+" <<< "$state" | head -n 1)"
+      mode="$(grep -oE "1600x1000@[0-9.]+" <<< "$state" | head -n 1)"
+      "${display[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
+        "[(0, 0, $GLASS_TEST_SCALE, 0, true, [(\"Meta-0\", \"$mode\", {})])]" {}
+    ) &
+    exec gnome-shell --headless --no-x11 --wayland-display glass-test --virtual-monitor 1600x1000
+  ' > "$out/shell.log" 2>&1 || true
+
+cat "$out/result.txt" 2>/dev/null || { echo "FAIL: the Shell stopped early, see $out/shell.log"; exit 1; }
+grep -E "JS ERROR|no glass for|GlassSurfacesPane" "$out/shell.log" && exit 1
+grep -qx PASS "$out/result.txt"

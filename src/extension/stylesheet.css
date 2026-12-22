@@ -1,0 +1,22 @@
+/* The lens paints the surface and its lit rim, so the theme's own background steps aside. */
+.glass-surface,
+.glass-surface:hover,
+.glass-surface:focus {
+  background-color: transparent !important;
+  background-gradient-direction: none !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.glass-pane {
+  background-color: rgba(30, 31, 38, 0.72);
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.3);
+}
+
+/* Glass has no beak. */
+.popup-menu-boxpointer {
+  -arrow-rise: 0 !important;
+  -arrow-border-width: 0 !important;
+  -arrow-background-color: transparent !important;
+  -arrow-border-color: transparent !important;
+}
