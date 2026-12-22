@@ -4,5 +4,5 @@
   "description": "Blurred overview and top bar, and liquid glass behind app windows, menus, quick settings, the calendar, notifications, OSDs and the dash, plus a liquid glass dock. Companion of the Samvivan Glass theme.",
   "settings-schema": "org.gnome.shell.extensions.glass-surfaces",
   "shell-version": ["51"],
-  "version-name": "0.5.0"
+  "version-name": "0.6.0"
 }

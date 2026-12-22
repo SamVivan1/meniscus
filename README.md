@@ -9,7 +9,8 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 
 ![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
 
-- **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid.
+- **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid and outlines the controls.
+- **Glass inside the windows**: title bars, path bars, sidebars, cards, lists, buttons and entries have a sheen and a lit rim. Dialogs inside a window blur what is below them, with GTK 4.22 or later.
 
 ![The overview over a blurred wallpaper, dark and light](docs/overview.png)
 
@@ -57,7 +58,7 @@ Run `./snap.sh install` again after installing a new Snap or changing the theme.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
 - The theme leaves app windows see-through and counts on the extension to blur what is behind them. With only the theme, they are hard to read.
-- Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. In-app dialogs and GTK 3 popovers are nearly solid, because nothing can blur inside a window.
+- Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
 - Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
 - Do not run Blur my Shell next to this: the effects stack. The lock screen keeps the blur that GNOME itself puts there.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.

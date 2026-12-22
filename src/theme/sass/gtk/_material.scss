@@ -1,0 +1,22 @@
+// Glass for the parts inside a window: a sheen from above, a lit rim and a soft shadow.
+$glass_edge: inset 0 1px 0 0 rgba(white, if($variant == 'light', 1, 0.32)), inset 0 0 0 1px rgba(white, if($variant == 'light', 0.6, 0.11));
+$glass_lift: 0 0 0 1px rgba(black, if($variant == 'light', 0.06, 0.12)), 0 2px 8px rgba(black, if($variant == 'light', 0.08, 0.2));
+$glass_sheen: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.7, 0.15)), rgba(white, if($variant == 'light', 0.38, 0.05)));
+$glass_sheen_hover: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.95, 0.24)), rgba(white, if($variant == 'light', 0.65, 0.12)));
+
+// Buttons, entries and the path bar in the title bar draw with these.
+$header_button_image: $glass_sheen;
+$header_button_hover_image: $glass_sheen_hover;
+$button_shadow: $glass_edge, $glass_lift;
+$button_hover_shadow: $glass_edge, $glass_lift;
+
+// A bar along the top of a window: brightest at the upper edge, with a lit line where it ends.
+@mixin glass_bar {
+  background-image: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.5, 0.13)), rgba(white, if($variant == 'light', 0.15, 0.03)));
+  box-shadow: inset 0 -1px 0 0 rgba(white, if($variant == 'light', 0.7, 0.12)), 0 1px 0 0 rgba(black, if($variant == 'light', 0.06, 0.18));
+}
+
+@mixin glass_surface {
+  background-image: $glass_sheen;
+  box-shadow: $glass_edge, $glass_lift;
+}

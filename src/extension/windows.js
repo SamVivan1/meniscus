@@ -270,7 +270,9 @@ export class WindowGlass {
 
 		// Some apps map their window first and fill it later.
 		if (WINDOWS.includes(window.window_type)) {
-			this._later(1200, () => this._panes.has(actor) && !this._panes.get(actor) && this._probe(actor));
+			for (const delay of [1200, 5000]) {
+				this._later(delay, () => this._panes.has(actor) && !this._panes.get(actor) && this._probe(actor));
+			}
 		}
 	}
 

@@ -35,3 +35,9 @@
 - The defaults, blur 30 at 60% brightness, were matched against those of Blur my Shell in the same test session.
 - Glass inside the overview looks through to that wallpaper. An open folder also sees the app grid, but never a clone of the whole overview, which contains the folder itself.
 - The Shell's dark shade around an open folder is dropped.
+
+## Glass inside windows (2026-12-23)
+
+- `sass/gtk/_material.scss` defines the glass of parts inside a window once, for GTK 3 and 4: sheen, lit rim, soft shadow. It loads before the drawing mixins, which use it for buttons and entries.
+- These parts lie on the window's own glass, so they need no blur. Only what covers other content does: dialogs use `backdrop-filter` (GTK 4.22). It does not work for toasts, which libadwaita draws in a layer of their own.
+- GTK has no `@supports`, so dialogs keep a tint that stays readable without the blur.

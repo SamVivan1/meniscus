@@ -368,6 +368,22 @@ async function checkWindows() {
 	checkGlass(old, 'GTK 3');
 	await shoot('window-gtk3');
 
+	const adwaita = await start(`python3 ${GLib.getenv('GLASS_TEST_ROOT')}/tests/adw-app.py`);
+
+	await place(adwaita, 520, 160, 560, 620);
+	checkGlass(adwaita, 'Adwaita');
+	await shoot('window-cards');
+	await sleep(3500);
+	await shoot('window-dialog');
+	adwaita.meta_window.delete(global.get_current_time());
+	await sleep(800);
+
+	// An open dialog may keep its window.
+	if (windows().includes(adwaita)) {
+		adwaita.meta_window.kill();
+		await sleep(500);
+	}
+
 	settings.meta_window.maximize();
 	await sleep(1000);
 	check(!glass()._panes.get(files).visible, 'glass left behind a window that covers it');

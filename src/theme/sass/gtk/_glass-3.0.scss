@@ -8,7 +8,10 @@ $glass_popover: if($variant == 'light', 0.34, 0.38);
 
   // GTK 3 draws the title bar next to the window background, not on top of it.
   headerbar.titlebar, .titlebar:not(headerbar) {
-    &, &:backdrop { background-color: rgba($base_color, $glass_window); }
+    &, &:backdrop {
+      background-color: rgba($base_color, $glass_window);
+      @include glass_bar;
+    }
   }
 
   .titlebar headerbar, headerbar:not(.titlebar), .sidebar, placessidebar, menubar, searchbar > revealer > box, notebook > header, stack {

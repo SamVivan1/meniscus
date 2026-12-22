@@ -1,6 +1,7 @@
 // See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
 $glass_window: if($variant == 'light', 30%, 34%);
 $glass_content: if($variant == 'light', 36%, 34%); // on top of the window
+$glass_sheet: if($variant == 'light', 62%, 66%); // blurred by the app itself, or not at all before GTK 4.22
 $glass_popover: if($variant == 'light', 34%, 38%);
 
 @function glass($color, $opacity) {
@@ -18,8 +19,50 @@ window.csd.background:not(.popup) {
     &, &:backdrop { background-color: glass(view_bg_color, $glass_content); }
   }
 
+  headerbar.titlebar, toolbarview > .top-bar {
+    &, &:backdrop { @include glass_bar; }
+  }
+
+  // Sidebars are one piece of glass, and bars inside bars or pages inside pages need no second one.
+  .sidebar-pane toolbarview > .top-bar, .top-bar .top-bar, toolbarview toolbarview > .top-bar {
+    &, &:backdrop {
+      background-image: none;
+      box-shadow: none;
+    }
+  }
+
+  // Panes, cards and lists. The app names are for theirs, which draw a solid frame.
+  .sidebar-pane {
+    &:dir(ltr), &:dir(rtl) {
+      &, &:backdrop { @include glass_surface; }
+    }
+
+    .sidebar-pane, banner > revealer > widget {
+      &:dir(ltr), &:dir(rtl) {
+        &, &:backdrop {
+          background-image: none;
+          box-shadow: none;
+        }
+      }
+    }
+  }
+
+  .card:not(button), list.boxed-list, list.boxed-list-separate > row, listview.content, list.content {
+    @include glass_surface;
+    background-color: transparent;
+    border-color: transparent;
+  }
+
+  list.boxed-list-separate {
+    background: none;
+    box-shadow: none;
+    border-color: transparent;
+  }
+
+  button.card { box-shadow: $glass_edge, $glass_lift; }
+
   // One layer is enough where these are nested.
-  textview > text, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet) {
+  textview > text, row .view, dropdown .view, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet) {
     &, &:backdrop { background-color: transparent; }
   }
 
@@ -37,5 +80,34 @@ window.csd.background:not(.popup) {
 popover:not(.osd) {
   > arrow, > contents, &.menu > arrow, &.menu.background > contents {
     background-color: glass(popover_bg_color, $glass_popover);
+  }
+}
+
+// These lie over the contents of their own window, so the app has to blur what is below them.
+floating-sheet > sheet.background, bottom-sheet > sheet.background {
+  background-color: glass(dialog_bg_color, $glass_sheet);
+  backdrop-filter: blur(28px);
+}
+
+// Blur does not reach through the overlay these are in, so they have to be nearly solid.
+toast, .floating-bar { background-image: linear-gradient(to bottom, rgba(white, 0.14), rgba(white, 0.03)); }
+toast {
+  background-color: rgba($osd_bg_color, 0.92);
+
+  button { color: $osd_fg_color; }
+}
+.floating-bar { background-color: glass(accent_bg_color, 88%); }
+
+// A lit rim is no outline.
+@media (prefers-contrast: more) {
+  window.csd.background:not(.popup) {
+    .sidebar-pane, .card, list.boxed-list, list.boxed-list-separate > row, list.content, listview.content, .nautilus-pathbar, entry, spinbutton,
+    button:not(.flat):not(.close):not(.maximize):not(.minimize) {
+      &, &:backdrop, &:dir(ltr), &:dir(rtl) { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 50%, transparent); }
+    }
+
+    .sidebar-pane .sidebar-pane, .nautilus-pathbar button, .sidebar-pane headerbar button {
+      &, &:backdrop, &:dir(ltr), &:dir(rtl) { box-shadow: none; }
+    }
   }
 }
