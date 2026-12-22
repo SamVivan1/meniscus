@@ -1,54 +1,149 @@
 # Samvivan Glass
 
-A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vinceliuice/MacTahoe-gtk-theme) and matching [samvivan-gnome-widget](https://github.com/SamVivan1/samvivan-gnome-widget).
+A liquid glass theme for GNOME 51: see-through windows, menus and controls that bend the light behind them, a dock that flows, and motion on springs.
 
-![The calendar in dark and light style](docs/preview.png)
+![The panel of the clock with an open stack of notifications, dark and light](docs/preview.png)
 
-- **Theme**: GNOME Shell, GTK 2, GTK 3 and GTK 4/libadwaita, light and dark, in Flatpaks and Snaps too. Uses the system accent color.
-- **Glass Surfaces extension**: blur, light-bending edges and a lit rim behind quick settings, the calendar, menus, notifications, OSDs and the dash. CSS alone cannot do this. Without the extension, and under High Contrast, these surfaces are solid.
+```bash
+git clone https://github.com/SamVivan1/samvivan-glass-theme.git
+cd samvivan-glass-theme
+./install.sh
+```
+
+Then log out and back in. That is all; the rest of this page is for when you want to know more.
+
+[Highlights](#highlights) · [Install](#install) · [Using it](#using-it) · [Settings](#settings) · [Update and remove](#update-and-remove) · [Troubleshooting](#troubleshooting) · [Limits](#limits) · [Development](#development)
+
+## Highlights
+
+| | |
+| --- | --- |
+| **Glass everywhere** | Quick Settings, the panel of the clock, notifications, menus, dialogs, app folders, the Alt+Tab switcher and app windows blur and refract what is behind them |
+| **Liquid dock** | Rises from the screen edge as a drop, and a drop of glass follows your pointer |
+| **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
+| **Motion on springs** | What you press gives and swings back. Lists come in one by one, like a waterfall |
+| **Depth** | Open an app folder and everything behind it draws back and out of focus |
+| **Blurred backgrounds** | The overview, the app grid and the top bar, in place of Blur my Shell |
+| **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
+| **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations |
 
 ![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
 
-- **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid and outlines the controls.
-- **Glass Quick Settings**: every toggle, round button, slider and submenu is a pane of its own; what is on is accent-colored glass.
-- **Glass inside the windows**: title bars, path bars, sidebars, cards, lists, buttons and entries have a sheen and a lit rim. Dialogs inside a window blur what is below them, with GTK 4.22 or later.
-- **Liquid motion** everywhere: menus, notifications, OSDs and dialogs swell open and their glass bulges, windows stretch while dragged and bounce when they arrive. Every control of the Shell is on springs: what is pressed gives, leans after the pointer and shoves its neighbours, sliders stretch, and menus, submenus, dialogs, search results and the app grid pour their contents out. Inside apps, buttons, switches, sliders, checks, cards, tabs, rows and menus do the same; GTK 3 can only move the icons in them. Lists come in one by one, like a waterfall. Minimized windows are poured into their icon in the dock like out of a magic lamp. Off with Reduced Motion or without animations.
-
 ![The overview over a blurred wallpaper, dark and light](docs/overview.png)
-
-- **Blurred backgrounds**, in place of Blur my Shell: the overview, the app grid, search and the gap between sliding workspaces show the blurred wallpaper of each monitor instead of grey, and the top bar blurs what is behind it. Strength, brightness and both switches are in the settings of the extension.
-- **Glass** also behind open app folders, the Alt+Tab switcher, dialogs and the screenshot panel.
-
 
 ![The dock below the pointer, and rising from the screen edge](docs/dock.png)
 
-- **Liquid dock**: the Shell's own dash (favorites, running apps, app menus, drag and drop) floating on the desktop, plus Downloads, mounted drives, Trash and the app grid.
-  - It rises from the screen edge as one drop, then spreads out while the icons well up.
-  - A drop of glass follows the pointer, stretches with its speed and melts into the dock. Icons grow around it on springs.
-  - It leaves when a window needs the space. Rest the pointer on the bottom edge to bring it back.
-  - Icons show the number of notifications. Downloads lists the latest files, and a right click ejects a drive.
-  - Icon size, magnification and each of these can be changed in the extension's settings.
-  - With Reduced Motion or animations off, it simply appears and stays still.
+![A window going into the dock, and coming out of it](docs/lamp.png)
 
 ## Install
 
-Needs `sassc`, `zip`, `python3`, `glib-compile-schemas` and the User Themes extension.
+You need GNOME 51, a few build tools and the User Themes extension. On Ubuntu:
 
 ```bash
-./wizard.py
+sudo apt install sassc zip python3 dconf-cli libglib2.0-bin libglib2.0-dev-bin gnome-shell-extension-user-theme
 ```
 
-The wizard checks what is missing, shows the style you pick, saves your settings, installs and turns everything on. Run it again to update or remove the theme; removing brings your old settings back. Afterwards, log out and back in. It works with the keyboard and the mouse, and stays still when animations are off.
-
-Without questions:
+Now start the installer in a terminal, as yourself and without `sudo`:
 
 ```bash
 ./install.sh
 ```
 
-It follows the system color scheme; pass `dark` or `light` to choose. Then log out and back in, and run the commands it prints. `./uninstall.sh` removes everything and restores the GTK 4 files that were there before.
+![The installer checks the computer and lets you pick a style](docs/wizard.png)
 
-To try it in another account first, run `./trial.sh USER` while that account is logged out. `./trial.sh USER off` puts its settings back.
+1. **Is everything ready?** It checks your computer, and names the command for whatever is missing.
+2. **Pick a style**: dark or light. The installer shows it right away.
+3. **What should it do?**
+   - *Turn it on right away* saves your current settings first, so that removing the theme brings them back.
+   - *Replace other docks and blurs* turns off Ubuntu Dock, Dash to Dock, Dash2Dock Lite and Blur my Shell. Leave it on, or you get two docks and blur on top of blur.
+   - *Snap apps too* asks for your password, because Snaps are shared by the whole computer.
+4. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
+5. **Log out and back in.** The Shell only finds new extensions when it starts.
+
+Move with the arrow keys or the mouse, choose with Enter, go back with Esc and leave with `q`.
+
+### Without questions
+
+```bash
+./install.sh dark
+```
+
+Or `light`. This copies the files and prints the commands that turn everything on.
+
+### In another account first
+
+```bash
+./trial.sh USER
+```
+
+Log that account out before. Yours stays as it is, and `./trial.sh USER off` takes everything back.
+
+## Using it
+
+### Dock
+
+| To | Do this |
+| --- | --- |
+| Open an app, or bring its windows back | Click its icon |
+| Open another window of it | Middle-click its icon |
+| See its windows and actions | Right-click its icon |
+| Rearrange the apps | Drag an icon along the dock |
+| Pin an app | Drag it from the app grid to the dock |
+| Bring the dock back when a window covers its place | Rest the pointer on the bottom edge of the screen |
+| Open one of your latest downloads | Click Downloads |
+| Eject a drive | Right-click it |
+| See all apps | Click the grid at the end |
+
+A number on an icon counts the notifications of that app.
+
+### Notifications
+
+Click the clock. Notifications of one app lie in a stack: click it to deal them out, and use the button next to the name of the app to fold them again.
+
+### Dark and light
+
+Switch with *Dark Style* in Quick Settings. libadwaita apps follow at once. For the Shell and older apps, run `./install.sh` again and pick the other style.
+
+### Less motion
+
+*Settings → Accessibility → Seeing → Reduced Motion* stops the springs, the waterfall, the magic lamp and the drawing back behind folders. High Contrast, in the same place, makes everything solid.
+
+## Settings
+
+```bash
+gnome-extensions prefs glass-surfaces@samvivan
+```
+
+| Group | What you can change |
+| --- | --- |
+| **Blur** | Blur behind the overview, its strength and brightness, and blur behind the top bar |
+| **Dock** | The dock itself, icon size, growth below the pointer, notification badges |
+| **Items** | Downloads, mounted drives and Trash |
+
+Changes show at once.
+
+## Update and remove
+
+To update, get the latest version and install it over the old one. Your settings stay.
+
+```bash
+git pull
+./install.sh
+```
+
+To remove, run `./install.sh` and choose *Remove*. It brings back the theme, extensions and dock you had before. `./uninstall.sh` removes the files without asking, but leaves your settings alone.
+
+## Troubleshooting
+
+| What you see | What helps |
+| --- | --- |
+| Windows are see-through but not blurred, and hard to read | The extension is not running. Log out and back in, then `gnome-extensions enable glass-surfaces@samvivan` |
+| Nothing changed after an update | Log out and back in. The Shell keeps the old extension until then |
+| Two docks, or too much blur | Turn off the other extension, or run `./install.sh` with *Replace other docks and blurs* on |
+| The Shell kept its old look | The User Themes extension is missing or off |
+| A Snap kept its old look | Run `./snap.sh install`, then restart the app. Needed again after every new Snap and every update of the theme |
+| One app stays solid | It draws its own interface. See [what reaches which app](#what-reaches-which-app) |
+| The installer stopped | Its log is in `~/.cache/samvivan-glass-wizard.log` |
 
 ### What reaches which app
 
@@ -61,18 +156,17 @@ To try it in another account first, run `./trial.sh USER` while that account is 
 | Snap, GTK 3 | A theme Snap packed on your computer: `./snap.sh install`. It asks for your password |
 | Qt | Only the colors, fonts and dialogs that Qt's own GTK platform plugin passes on |
 
-Run `./snap.sh install` again after installing a new Snap or changing the theme. `./snap.sh remove` takes it away.
+`./snap.sh remove` takes the theme for Snaps away.
 
 ## Limits
 
 - The dock sits at the bottom of the primary monitor, and always makes way for windows.
-- Other dock extensions do not get the glass. Turn them off, or there will be two docks.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
 - The theme leaves app windows see-through and counts on the extension to blur what is behind them. With only the theme, they are hard to read.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
 - Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
-- Do not run Blur my Shell next to this: the effects stack. The lock screen keeps the blur that GNOME itself puts there.
+- The lock screen keeps the blur that GNOME itself puts there.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.
 
 ## Development
@@ -82,6 +176,7 @@ node --test tests/liquid.test.mjs   # motion of the dock
 ./build.sh              # compile into build/
 tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/trial.sh          # the same for a trial in another account
+tests/wizard.py         # the same by pressing the keys of the wizard
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen

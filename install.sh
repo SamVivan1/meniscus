@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds and installs the themes, the glass extension and the libadwaita styling for the current user,
+# Opens the wizard, which installs, updates and removes the theme. With a style, or without a terminal, it asks nothing:
+# it builds and installs the themes, the glass extension and the libadwaita styling for the current user,
 # and lets Flatpak apps read them. Snaps need root: see snap.sh.
-# Usage: ./install.sh [dark|light]   (default: follows the system color scheme)
+# Usage: ./install.sh [dark|light]   (without a terminal and a style: follows the system color scheme)
 set -euo pipefail
 
 root="$(dirname "$(readlink -f "$0")")"
@@ -10,6 +11,11 @@ gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
 backup="$gtk4/samvivan-glass-backup"
 flatpak_added="$data/samvivan-glass-flatpak"
 uuid='glass-surfaces@samvivan'
+
+if [[ $# == 0 && -t 0 && -t 1 ]]; then
+  command -v python3 >/dev/null || { echo 'The installer needs python3.' >&2; exit 1; }
+  exec python3 "$root/tools/wizard.py"
+fi
 
 case "${1:-}" in
   dark) variant=Dark ;;

@@ -14,6 +14,7 @@ import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
 import { BlurredWallpaper, PanelBlur } from './blur.js';
+import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
 import { MagicLamp } from './lamp.js';
@@ -81,6 +82,10 @@ export default class GlassSurfacesExtension extends Extension {
 
 		this._windows = new WindowGlass(St.Settings.get().high_contrast);
 		this._motions = [new KineticMotion(), new WindowMotion(), new MagicLamp()];
+
+		if (!St.Settings.get().high_contrast) {
+			this._motions.push(new FolderDepth());
+		}
 	}
 
 	_clear() {

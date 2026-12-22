@@ -161,11 +161,12 @@ async function checkDockInput(dock, tiles, window, move, press) {
 	const icon = calculator().get_transformed_position()[0];
 
 	window.minimize();
-	await sleep(180);
+	await sleep(100);
+	check(actor.get_effects().length === 1, 'lamp: does not run');
+	await sleep(80);
 	await shoot('lamp-minimize');
 	const [found, target] = window.get_icon_geometry();
 	check(found && Math.abs(target.x - icon) < 2, `lamp: goes to ${target.x} instead of ${icon}`);
-	check(actor.get_effects().length === 1, 'lamp: does not run');
 	await sleep(700);
 	check(!actor.visible && !actor.get_effects().length && actor.opacity === 255, 'lamp: window still there');
 	move(...spot(calculator()));
@@ -581,13 +582,29 @@ async function checkBlur() {
 
 	const [folder] = controls.appDisplay._folderIcons;
 
+	// Everything else draws back and out of focus.
+	const blur = () => Main.overview._overview.get_effects().find(effect => effect instanceof Shell.BlurEffect);
+	const sharp = () => controls.scale_x === 1 && !blur().enabled;
+
+	check(sharp(), 'folder: blur without a folder');
 	folder.open();
 	await sleep(1000);
+	check(Math.abs(controls.scale_x - 0.9) < 0.01 && blur().enabled && blur().radius > 20,
+		`folder: no depth, ${controls.scale_x} and ${blur().radius}`);
 	await shoot('blur-folder');
 	checkPane(folder._dialog._viewBox, 'folder');
 	check(folder._dialog.background_color.alpha === 0, 'folder: the rest of the screen went dark');
 	folder._dialog.popdown();
-	await sleep(800);
+	await sleep(1000);
+	check(sharp(), 'folder: the rest did not come back');
+	folder.open();
+	await sleep(400);
+	Main.overview.hide();
+	await sleep(1200);
+	check(sharp(), 'folder: still blurred after the overview closed');
+	Main.overview.show();
+	await sleep(1000);
+	check(sharp(), 'folder: blurred in the next overview');
 
 	Main.overview.searchEntry.set_text('set');
 	await sleep(1800);

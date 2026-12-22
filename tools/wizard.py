@@ -13,7 +13,7 @@ import termios
 import time
 import tty
 
-ROOT = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 DATA = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
 CACHE = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
 LOG = f'{CACHE}/samvivan-glass-wizard.log'
@@ -727,9 +727,9 @@ def tilde(path):
 
 def main():
     if len(sys.argv) > 1:
-        sys.exit(__doc__ + '\nUsage: ./wizard.py\nWithout questions: ./install.sh and ./uninstall.sh')
+        sys.exit(__doc__ + '\nUsage: ./install.sh\nWithout questions: ./install.sh dark|light and ./uninstall.sh')
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        sys.exit('The wizard needs a terminal. Without one: ./install.sh or ./uninstall.sh')
+        sys.exit('The wizard needs a terminal. Without one: ./install.sh dark|light or ./uninstall.sh')
     if os.geteuid() == 0:
         sys.exit('Run this as yourself, not as root: the theme goes into your own account.')
 

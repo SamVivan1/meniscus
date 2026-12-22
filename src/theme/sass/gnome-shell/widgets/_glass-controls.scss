@@ -107,7 +107,7 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
 
 // The panel of the clock: notifications, events, clocks and weather are panes too.
 .datemenu-popover.glass-surface {
-  .message, .events-button, .world-clocks-button, .weather-button, .datemenu-today-button, .message-list-clear-button,
+  .message, .events-button, .world-clocks-button, .weather-button, .message-list-clear-button,
   .notification-button { @include pane_states; }
 
   .message:second-in-stack, .message:lower-in-stack { @include pane_normal; }

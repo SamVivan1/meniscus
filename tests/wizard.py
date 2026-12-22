@@ -21,7 +21,7 @@ def drive(keys):
     """Presses the keys, then q until it lets go: it must not stop halfway."""
     pid, screen = pty.fork()
     if not pid:
-        os.execv(f'{os.environ["HOME"]}/theme/wizard.py', ['wizard.py'])
+        os.execv(f'{os.environ["HOME"]}/theme/install.sh', ['install.sh'])
     fcntl.ioctl(screen, termios.TIOCSWINSZ, struct.pack('HHHH', 30, 100, 0, 0))
     shown, end, turn = b'', time.monotonic() + 90, 0
     keys = list(keys)
