@@ -12,6 +12,7 @@ import * as Dialog from 'resource:///org/gnome/shell/ui/dialog.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
+import { QuickMenuToggle, QuickSlider, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
 
 const GLASS = 'glass-surfaces@samvivan';
 const out = GLib.getenv('GLASS_TEST_OUT');
@@ -62,6 +63,24 @@ async function watch(read, ms) {
 
 function find(actor, matches) {
 	return matches(actor) ? actor : actor.get_children().reduce((found, child) => found ?? find(child, matches), null);
+}
+
+/** Controls that need hardware, which the test Shell cannot reach. They switch nothing. */
+function addControls(quickSettings) {
+	const indicator = new SystemIndicator();
+	const toggle = (title, checked) => new QuickMenuToggle({
+		title, subtitle: 'Test', iconName: 'network-wireless-symbolic', toggleMode: true, checked,
+	});
+	const on = toggle('On', true);
+	const slider = new QuickSlider({ iconName: 'audio-volume-high-symbolic', iconReactive: true, menuEnabled: true });
+
+	on.menu.setHeader('network-wireless-symbolic', 'Networks', 'Test');
+	['One', 'Two'].forEach(name => on.menu.addAction(name, () => {}));
+	slider.slider.value = 0.6;
+	indicator.quickSettingsItems.push(on, toggle('Off', false), slider);
+	quickSettings.addExternalIndicator(indicator, 2);
+
+	return on;
 }
 
 const sleepUntilStill = dock => async () => {
@@ -619,6 +638,7 @@ async function run() {
 
 	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
 	const { box: quickBox } = quickSettings.menu;
+	const menuToggle = addControls(quickSettings);
 
 	quickSettings.menu.open();
 	const heights = await watch(() => quickBox.scale_y, 1100);
@@ -626,6 +646,11 @@ async function run() {
 	settled(quickBox, 'motion: menu');
 	checkPane(quickBox, 'quick settings');
 	await shoot('quick-settings');
+	menuToggle.menu.open(true);
+	await sleep(900);
+	await shoot('quick-settings-menu');
+	menuToggle.menu.close(false);
+	await sleep(600);
 
 	// A button gives below the pointer, even inside a menu that grabs the input.
 	const toggle = find(quickBox, actor => actor instanceof St.Button && actor.reactive && actor.mapped);

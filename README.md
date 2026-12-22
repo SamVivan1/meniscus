@@ -10,6 +10,7 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 ![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
 
 - **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid and outlines the controls.
+- **Glass Quick Settings**: every toggle, round button, slider and submenu is a pane of its own; what is on is accent-colored glass.
 - **Glass inside the windows**: title bars, path bars, sidebars, cards, lists, buttons and entries have a sheen and a lit rim. Dialogs inside a window blur what is below them, with GTK 4.22 or later.
 - **Liquid motion** everywhere: menus, notifications, OSDs and dialogs swell open and their glass bulges, buttons give when pressed and swing back, windows stretch while dragged and bounce when they arrive. Inside apps, buttons, switches, sliders, checks, cards, tabs and rows do the same; GTK 3 can only move the icons in them. Off with Reduced Motion or without animations.
 

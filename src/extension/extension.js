@@ -79,6 +79,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._wallpaper?.destroy();
 		this._wallpaper = null;
 		Main.uiGroup.remove_style_class_name('blurred-workspaces');
+		Main.uiGroup.remove_style_class_name('glass-menus');
 		this._windows?.destroy();
 		this._windows = null;
 		this._dock?.remove();
@@ -123,6 +124,8 @@ export default class GlassSurfacesExtension extends Extension {
 		const extension = this;
 		const attachChild = (target, options) =>
 			this._attach(target, pane => target.insert_child_at_index(pane, 0), options);
+
+		Main.uiGroup.add_style_class_name('glass-menus');
 
 		// Menus and OSDs are created at any time, so they get their glass when first shown.
 		this._injections.overrideMethod(BoxPointer.BoxPointer.prototype, 'open',

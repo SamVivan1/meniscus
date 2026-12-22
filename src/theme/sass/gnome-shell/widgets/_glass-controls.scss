@@ -1,0 +1,114 @@
+// Quick Settings on glass: every control is a pane of its own, with a sheen from above and a lit rim.
+// Only where the extension puts glass, so High Contrast keeps the solid controls.
+// The light panes are shaded: white ones would vanish on bright glass.
+$pane_rim: if($variant == 'light', rgba(black, 0.09), rgba(white, 0.2));
+$pane_light: rgba(white, if($variant == 'light', 1, 0.42));
+
+@mixin pane($from, $to) {
+  background-color: transparent !important;
+  background-gradient-direction: vertical !important;
+  background-gradient-start: $from !important;
+  background-gradient-end: $to !important;
+}
+
+@mixin pane_rim {
+  border: 1px solid $pane_rim !important;
+  box-shadow: inset 0 1px 1px 0 $pane_light !important;
+}
+
+@mixin pane_normal { @include pane(if($variant == 'light', rgba(black, 0.02), rgba(white, 0.24)), if($variant == 'light', rgba(black, 0.09), rgba(white, 0.08))); }
+@mixin pane_hover { @include pane(if($variant == 'light', rgba(black, 0.05), rgba(white, 0.34)), if($variant == 'light', rgba(black, 0.14), rgba(white, 0.16))); }
+@mixin pane_active { @include pane(if($variant == 'light', rgba(black, 0.18), rgba(white, 0.14)), if($variant == 'light', rgba(black, 0.08), rgba(white, 0.3))); }
+
+// Accent-colored glass, dense enough for white text.
+@mixin pane_checked($clear: 0) {
+  @include pane(st-transparentize($primary_color, 0.14 + $clear), st-transparentize($primary_color, 0.38 + $clear));
+  color: white !important;
+}
+
+@mixin pane_states {
+  @include pane_normal;
+  @include pane_rim;
+  &:hover { @include pane_hover; }
+  &:focus { border-color: $primary_color !important; }
+  &:active { @include pane_active; }
+}
+
+@mixin pane_none {
+  background-gradient-direction: none !important;
+  background-color: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.quick-settings.glass-surface {
+  .quick-toggle, .quick-toggle-has-menu, .quick-slider, .quick-settings-system-item .icon-button { @include pane_states; }
+
+  .quick-toggle:checked {
+    @include pane_checked;
+    &:hover { @include pane_checked(-0.08); }
+    &:active { @include pane_checked(0.12); }
+  }
+
+  // The two halves of a toggle with a menu lie on the pane of the whole.
+  .quick-toggle-has-menu {
+    .quick-toggle {
+      &, &:hover, &:active, &:checked, &:checked:hover, &:checked:active {
+        @include pane_none;
+        color: $fg_color !important;
+      }
+
+      .quick-toggle-icon {
+        @include pane_normal;
+        @include pane_rim;
+      }
+
+      &:hover .quick-toggle-icon { @include pane_hover; }
+      &:active .quick-toggle-icon { @include pane_active; }
+      &:checked .quick-toggle-icon { @include pane_checked; }
+    }
+
+    .quick-toggle-menu-button {
+      @include pane_none;
+      &:hover, &:focus, &:active { @include pane_hover; }
+    }
+  }
+
+  .quick-slider .icon-button {
+    @include pane_none;
+    &:hover, &:focus { @include pane_hover; }
+    &:active, &:checked { @include pane_active; }
+  }
+
+  .power-item:insensitive { @include pane_normal; }
+}
+
+// Menus of the toggles lie beside the glass of the panel, not in it. Denser, as the panel below gets dimmed.
+.glass-menus {
+  .quick-toggle-menu {
+    @include pane(if($variant == 'light', rgba(white, 0.86), rgba(white, 0.2)), if($variant == 'light', rgba(white, 0.7), rgba(white, 0.09)));
+    @include pane_rim;
+
+    .popup-menu-item {
+      &:hover, &:focus, &:selected { @include pane_hover; }
+      &:active { @include pane_active; }
+    }
+
+    .header .icon {
+      @include pane_normal;
+      @include pane_rim;
+      &.active { @include pane_checked; }
+    }
+
+    .icon-button, .button { @include pane_states; }
+    .button:checked { @include pane_checked; }
+  }
+}
+
+// The white slider gets lost on light surfaces, glass or not.
+@if $variant == 'light' {
+  .quick-slider .slider {
+    -barlevel-background-color: rgba(black, 0.12);
+    -barlevel-active-background-color: $primary_color;
+  }
+}
