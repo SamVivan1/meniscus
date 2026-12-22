@@ -17,6 +17,8 @@ uniform float glass_dark;
 uniform float glass_shift;
 uniform float glass_grow;
 uniform float glass_shadow;
+uniform float glass_bulge_x;
+uniform float glass_bulge_y;
 uniform float drop_x;
 uniform float drop_y;
 uniform float drop_radius;
@@ -35,6 +37,12 @@ vec2 glass_normal(vec2 point, vec2 half_size) {
 	return direction * sign(point);
 }
 
+// The sides swell in the middle, while the corners stay.
+vec2 bulged(vec2 point, vec2 half_size) {
+	vec2 along = clamp(point / half_size, -1.0, 1.0);
+	return half_size + vec2(glass_bulge_x * (1.0 - along.y * along.y), glass_bulge_y * (1.0 - along.x * along.x));
+}
+
 // Seen from the drop, which gets longer and flatter the faster it moves.
 vec2 drop_point(vec2 point) {
 	return (point - vec2(drop_x, drop_y)) / vec2(1.0 + drop_stretch, 1.0 - 0.5 * drop_stretch);
@@ -42,6 +50,7 @@ vec2 drop_point(vec2 point) {
 
 // The drop melts into the pane instead of crossing it with a crease.
 float liquid_distance(vec2 point, vec2 half_size) {
+	half_size = bulged(point, half_size);
 	float pane = glass_distance(point - vec2(glass_shift, 0.0), half_size + vec2(glass_grow, 0.0));
 	if (drop_radius < 1.0) {
 		return pane;
@@ -54,7 +63,7 @@ float liquid_distance(vec2 point, vec2 half_size) {
 
 vec2 liquid_normal(vec2 point, vec2 half_size) {
 	if (drop_radius < 1.0) {
-		return glass_normal(point - vec2(glass_shift, 0.0), half_size + vec2(glass_grow, 0.0));
+		return glass_normal(point - vec2(glass_shift, 0.0), bulged(point, half_size) + vec2(glass_grow, 0.0));
 	}
 	vec2 slope = vec2(
 		liquid_distance(point + vec2(1.0, 0.0), half_size) - liquid_distance(point - vec2(1.0, 0.0), half_size),

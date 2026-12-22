@@ -13,6 +13,7 @@ import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/wor
 
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { LiquidDock } from './dock.js';
+import { PressMotion, WindowMotion } from './motion.js';
 import { GlassPane } from './pane.js';
 import { WindowGlass } from './windows.js';
 
@@ -61,10 +62,13 @@ export default class GlassSurfacesExtension extends Extension {
 		}
 
 		this._windows = new WindowGlass(St.Settings.get().high_contrast);
+		this._motions = [new PressMotion(), new WindowMotion()];
 	}
 
 	_clear() {
 		this._injections.clear();
+		this._motions?.forEach(motion => motion.destroy());
+		this._motions = null;
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());

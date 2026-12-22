@@ -45,6 +45,12 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   SECOND="$([[ "${GLASS_TEST_MONITORS:-1}" == 2 ]] && echo "--virtual-monitor 1280x800")" \
   GLASS_TEST_ROOT="$root" GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
   timeout 120 dbus-run-session -- bash -c '
+    # Quick Settings would switch the real Wi-Fi, Bluetooth and power profile. This bus has none of them.
+    export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
+    if gdbus call --system -d org.freedesktop.NetworkManager -o / -m org.freedesktop.DBus.Peer.Ping; then
+      echo "FAIL: the test can reach the real system" > "$GLASS_TEST_OUT/result.txt"
+      exit
+    fi
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
     gsettings set org.gnome.desktop.interface gtk-theme "SamvivanGlass-$VARIANT"
     gsettings set org.gnome.desktop.app-folders folder-children "[\"Test\"]"

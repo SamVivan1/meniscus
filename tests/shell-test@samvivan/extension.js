@@ -48,6 +48,22 @@ function checkPane(target, name) {
 	check(pane.width === target.width && pane.height === target.height, `${name}: pane has another size`);
 }
 
+/** Values over time, one per frame or so. */
+async function watch(read, ms) {
+	const values = [];
+
+	for (const end = GLib.get_monotonic_time() + ms * 1000; GLib.get_monotonic_time() < end;) {
+		values.push(read());
+		await sleep(12);
+	}
+
+	return values;
+}
+
+function find(actor, matches) {
+	return matches(actor) ? actor : actor.get_children().reduce((found, child) => found ?? find(child, matches), null);
+}
+
 const sleepUntilStill = dock => async () => {
 	for (let i = 0; i < 40 && (i < 3 || dock._timeline.is_playing()); i++) {
 		await sleep(100);
@@ -327,10 +343,46 @@ async function checkWindows() {
 	check(pane._clones.size === 1, `editor: sees ${pane._clones.size} windows behind it`);
 	await shoot('window-editor');
 
-	// Its menu is a window of its own.
 	const keyboard = global.stage.context.get_backend().get_default_seat()
 		.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+	const hold = state => keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Super_L, state);
 
+	// Dragged with Super.
+	const pointer = global.stage.context.get_backend().get_default_seat()
+		.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+	const point = (x, y) => pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+	const press = state => pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
+	const startFrame = editor.meta_window.get_frame_rect();
+	const [grabX, grabY] = [startFrame.x + startFrame.width / 2, startFrame.y + 24];
+
+	point(grabX, grabY);
+	await sleep(300);
+	hold(Clutter.KeyState.PRESSED);
+	await sleep(50);
+	press(Clutter.ButtonState.PRESSED);
+	await sleep(150);
+
+	const widths = [];
+
+	for (let part = 0; part <= 30; part++) {
+		point(grabX - part * 12, grabY);
+		await sleep(16);
+		widths.push(editor.scale_x);
+
+		if (part === 20) {
+			await shoot('motion-drag');
+		}
+	}
+
+	press(Clutter.ButtonState.RELEASED);
+	hold(Clutter.KeyState.RELEASED);
+	check(editor.meta_window.get_frame_rect().x < startFrame.x - 200, 'motion: the window was not dragged');
+	check(Math.max(...widths) > 1.005 && Math.max(...widths) < 1.06, `motion: dragged window stretched to ${Math.max(...widths)}`);
+	await sleep(1200);
+	check(editor.scale_x === 1 && editor.scale_y === 1, `motion: window stayed at ${editor.scale_x},${editor.scale_y}`);
+	await place(editor, 700, 300, 800, 560);
+
+	// Its menu is a window of its own.
 	editor.meta_window.activate(global.get_current_time());
 	await sleep(300);
 
@@ -565,10 +617,47 @@ async function run() {
 
 	await checkDock();
 
+	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
+	const { box: quickBox } = quickSettings.menu;
+
 	quickSettings.menu.open();
-	await sleep(700);
-	checkPane(quickSettings.menu.box, 'quick settings');
+	const heights = await watch(() => quickBox.scale_y, 1100);
+	check(Math.min(...heights) < 0.99 && Math.max(...heights) > 1.002, `motion: menu went from ${Math.min(...heights)} to ${Math.max(...heights)}`);
+	settled(quickBox, 'motion: menu');
+	checkPane(quickBox, 'quick settings');
 	await shoot('quick-settings');
+
+	// A button gives below the pointer, even inside a menu that grabs the input.
+	const toggle = find(quickBox, actor => actor instanceof St.Button && actor.reactive && actor.mapped);
+	const pointer = global.stage.context.get_backend().get_default_seat()
+		.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+	const [toggleX, toggleY] = toggle.get_transformed_position();
+	const press = state => pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, state);
+
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), toggleX + 20, toggleY + 20);
+	await sleep(200);
+	press(Clutter.ButtonState.PRESSED);
+	await sleep(500);
+	check(toggle.scale_x < 0.99, `motion: pressed button at ${toggle.scale_x}`);
+	await shoot('motion-pressed');
+	// Let go beside it, so that nothing gets switched.
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), 200, 500);
+	await sleep(100);
+	press(Clutter.ButtonState.RELEASED);
+	check(Math.max(...await watch(() => toggle.scale_x, 900)) > 1.001, 'motion: button did not swing back');
+	settled(toggle, 'motion: button');
+
+	// Reduced motion keeps everything still.
+	const interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+
+	quickSettings.menu.close();
+	await sleep(400);
+	interfaceSettings.set_boolean('enable-animations', false);
+	await sleep(200);
+	quickSettings.menu.open();
+	check((await watch(() => quickBox.scale_y, 300)).every(scale => scale === 1), 'motion: not still without animations');
+	interfaceSettings.reset('enable-animations');
+	await sleep(200);
 	quickSettings.menu.close();
 	await sleep(400);
 
@@ -673,8 +762,14 @@ async function run() {
 
 	const { _root: dockRoot } = Main.extensionManager.lookup(GLASS).stateObj._dock;
 
-	// Disabling leaves nothing behind.
+	// Disabling leaves nothing behind, not even in the middle of a swing.
+	quickSettings.menu.open();
+	await sleep(60);
+	check(quickBox.scale_y !== 1, 'motion: nothing to interrupt');
 	Main.extensionManager.disableExtension(GLASS);
+	await sleep(150);
+	settled(quickBox, 'disabled');
+	quickSettings.menu.close();
 	await sleep(500);
 	check(!Main.layoutManager.uiGroup.get_children().includes(dockRoot), 'disabled: dock left behind');
 	quickSettings.menu.open();

@@ -6,6 +6,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { LensEffect } from './lens.js';
+import { Jelly } from './motion.js';
 
 // Same frost as samvivan-gnome-widget: a heavier one would smear away the distortion at the rim.
 const BLUR_RADIUS = 9;
@@ -102,6 +103,8 @@ export const GlassPane = GObject.registerClass(
 			this._shape = {};
 			this._offsetY = 0;
 			this._ancestors = [];
+			this._jelly = margin > LENS_MARGIN ? null
+				: new Jelly(target, 10 * this._scale, (x, y) => this._drawJelly(x, y));
 			this._box = target.has_allocation() ? target.allocation : new Clutter.ActorBox();
 
 			target.bind_property('visible', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
@@ -118,7 +121,13 @@ export const GlassPane = GObject.registerClass(
 				'style-changed', () => this._syncStyle(),
 				'destroy', () => this.destroy(),
 				this);
-			this.connect('notify::mapped', () => this._watchAncestors());
+			this.connect('notify::mapped', () => {
+				this._watchAncestors();
+
+				if (this.mapped) {
+					this._jelly?.spring(-6 * this._scale, -10 * this._scale);
+				}
+			});
 			this.connect('destroy', () => this._onDestroy());
 			this._watchAncestors();
 			this._syncStyle();
@@ -139,7 +148,17 @@ export const GlassPane = GObject.registerClass(
 		}
 
 		_follow() {
-			this._box = this._target.allocation;
+			const { allocation } = this._target;
+			const grown = [allocation.get_width() - this._box.get_width(), allocation.get_height() - this._box.get_height()];
+
+			// Resized while in view, such as a menu that unfolds: the glass runs a little further and comes back.
+			if (this._jelly && this._target.mapped && this._box.get_width() && grown.some(size => Math.abs(size) >= 1)) {
+				const [x, y] = grown.map(size => Math.clamp(size * 4, -40 * this._scale, 40 * this._scale));
+
+				this._jelly.push(x - y / 2, y - x / 2);
+			}
+
+			this._box = allocation;
 
 			// Siblings may be laid out before the target, and some targets lay out only the children they know.
 			if (this.get_parent()) {
@@ -214,6 +233,16 @@ export const GlassPane = GObject.registerClass(
 			this._syncGeometry();
 		}
 
+		_drawJelly(x, y) {
+			// As a child it moves along with the target.
+			if (this.get_parent() !== this._target) {
+				this.pivot_point = this._target.pivot_point;
+				this.set_scale(this._target.scale_x, this._target.scale_y);
+			}
+
+			this.setShape({ glass_bulge_x: x * 0.7, glass_bulge_y: y * 0.7 }, this._offsetY);
+		}
+
 		_syncGeometry() {
 			if (!this.has_allocation() || this._radius === undefined) {
 				return;
@@ -238,6 +267,8 @@ export const GlassPane = GObject.registerClass(
 		}
 
 		_onDestroy() {
+			this._jelly?.destroy();
+			this._jelly = null;
 			this._ancestors.forEach(actor => actor.disconnectObject(this._backdrop));
 			this._ancestors = [];
 			Main.layoutManager.overviewGroup.disconnectObject(this);

@@ -1,0 +1,25 @@
+// Liquid motion inside windows: what is pressed gives, and swings back when let go.
+switch > slider { transition: $longer_transition, margin 0, $liquid_transition; }
+check, radio { transition: $button_transition; }
+scale > trough > slider { transition: background 160ms $ease-out-quad, border 160ms $ease-out-quad, $liquid_transition; }
+expander, expander-widget > box > title > expander, row.expander image.expander-row-arrow { transition: -gtk-icon-transform 420ms $liquid_curve; }
+
+row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, notebook > header tab, modelbutton {
+  transition: $button_transition;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button:active, modelbutton:active, tabbar tab:active, notebook > header tab:active { transform: scale(0.96); }
+  button.image-button:active, button.circular:active, button.toggle:active { transform: scale(0.88); }
+  row.activatable:active, .card.activatable:active, button.card:active, flowboxchild:active { transform: scale(0.985); }
+  gridview > child:active { transform: scale(0.95); }
+  check:active, radio:active, checkbutton:active > check, checkbutton:active > radio { transform: scale(0.75); }
+
+  // A drop that gets longer and flatter.
+  switch:active > slider { transform: scale(1.12, 0.88); }
+
+  scale > trough > slider {
+    &:hover { transform: scale(1.08); }
+    &:active { transform: scale(1.22, 1.1); }
+  }
+}

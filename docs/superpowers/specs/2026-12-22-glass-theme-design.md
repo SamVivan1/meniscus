@@ -41,3 +41,10 @@
 - `sass/gtk/_material.scss` defines the glass of parts inside a window once, for GTK 3 and 4: sheen, lit rim, soft shadow. It loads before the drawing mixins, which use it for buttons and entries.
 - These parts lie on the window's own glass, so they need no blur. Only what covers other content does: dialogs use `backdrop-filter` (GTK 4.22). It does not work for toasts, which libadwaita draws in a layer of their own.
 - GTK has no `@supports`, so dialogs keep a tint that stays readable without the blur.
+
+## Liquid motion (2026-12-23)
+
+- `motion.js` puts one spring-driven `Jelly` on every glass pane, window and pressed button. It scales the actor and lets the lens bulge, runs only while something moves, and gives way to any animation that already scales the actor.
+- Presses are read with a Clutter event filter, because open menus grab the input.
+- GTK has no springs, so `_motion-4.0.scss` uses a curve that overshoots. GTK 3 has no `transform`; only icons move there.
+- The test Shell uses its session bus as system bus. Before that, pressing a Quick Settings toggle in it switched the real one.

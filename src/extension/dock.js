@@ -12,6 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { DownloadsItem, DriveItem, TrashItem, sharpIcon } from './dockItems.js';
 import { Spring, bell, wave } from './liquid.js';
+import { motionAllowed } from './motion.js';
 
 const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
 const MAX_WIDTH = 0.9; // of the monitor
@@ -436,8 +437,7 @@ export const LiquidDock = GObject.registerClass(
 				return;
 			}
 
-			const settings = St.Settings.get();
-			const still = !settings.enable_animations || settings.reduced_motion === St.ReducedMotion.REDUCE;
+			const still = !motionAllowed();
 			const liquid = this._pane && !still;
 			const { shown, focus, dropX, dropRise, dropSize } = this._springs;
 			const follows = liquid && this._wanted && !this._dragging && (this.hover || this._menuOpen);
