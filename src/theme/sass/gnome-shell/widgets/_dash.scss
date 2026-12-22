@@ -97,3 +97,15 @@ $dash_spacing: $base_margin * 0.5;
 .dash-label {
   -y-offset: $base_margin * 2; // distance from the dash edge
 }
+
+// The dock of Glass Surfaces floats on the desktop, where glass follows the variant.
+.liquid-dock #dash {
+  .dash-background {
+    color: $fg_color;
+    @if $variant == 'light' { background-color: $popover_bg_color; }
+    @else { background-color: rgba($popover_bg_color, 0.95); }
+  }
+
+  .app-grid-running-dot { background-color: $fg_color; }
+  .dash-separator { background-color: rgba($fg_color, 0.2); }
+}

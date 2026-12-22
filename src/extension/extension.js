@@ -5,6 +5,7 @@ import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensi
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 
+import { DOCK_MARGIN, LiquidDock } from './dock.js';
 import { GlassPane } from './pane.js';
 
 export default class GlassSurfacesExtension extends Extension {
@@ -34,6 +35,10 @@ export default class GlassSurfacesExtension extends Extension {
 	_sync() {
 		this._clear();
 
+		if (Main.layoutManager.primaryMonitor) {
+			this._dock = new LiquidDock();
+		}
+
 		// High Contrast keeps the solid surfaces of the theme.
 		if (!St.Settings.get().high_contrast) {
 			this._attachAll();
@@ -43,7 +48,10 @@ export default class GlassSurfacesExtension extends Extension {
 	_clear() {
 		this._injections.clear();
 		Main.messageTray._bannerBin.disconnectObject(this);
+		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());
+		this._dock?.remove();
+		this._dock = null;
 	}
 
 	_attachAll() {
@@ -66,10 +74,27 @@ export default class GlassSurfacesExtension extends Extension {
 		bannerBin.connectObject('child-added', (_bin, child) => this._attachBanner(child), this);
 		bannerBin.get_children().forEach(child => this._attachBanner(child));
 
-		const { dash } = Main.overview;
+		// A closed overview does no layout, so its dash waits until it is needed.
+		Main.overview.connectObject('showing', () => this._attachDash(), this);
 
-		this._attach(dash._background,
-			pane => dash.insert_child_below(pane, dash._background), true);
+		if (Main.overview.visible) {
+			this._attachDash();
+		}
+
+		if (this._dock) {
+			const { _background: background } = this._dock;
+
+			this._attach(background,
+				pane => background.insert_child_at_index(pane, 0), {margin: DOCK_MARGIN});
+			this._dock.setPane(this._panes.get(background) ?? null);
+		}
+	}
+
+	_attachDash() {
+		const { _background: background } = Main.overview.dash;
+
+		this._attach(background,
+			pane => background.insert_child_at_index(pane, 0), {wallpaperOnly: true});
 	}
 
 	_attachMenu(boxPointer) {
@@ -90,13 +115,13 @@ export default class GlassSurfacesExtension extends Extension {
 			Main.messageTray._bannerBin.insert_child_below(pane, banner));
 	}
 
-	_attach(target, insert, wallpaperOnly = false) {
+	_attach(target, insert, { wallpaperOnly, margin } = {}) {
 		if (this._panes.has(target)) {
 			return;
 		}
 
 		try {
-			const pane = new GlassPane(target, wallpaperOnly);
+			const pane = new GlassPane(target, wallpaperOnly, margin);
 
 			this._panes.set(target, pane);
 			pane.connect('destroy', () => this._panes?.delete(target));

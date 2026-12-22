@@ -29,13 +29,16 @@ export const GlassPane = GObject.registerClass(
 		/**
 		 * @param {St.Widget} target surface to put glass behind
 		 * @param {boolean} wallpaperOnly look through to the wallpaper, for surfaces inside the overview
+		 * @param {number} margin room around the target for glass that changes shape, see setShape()
 		 */
-		_init(target, wallpaperOnly = false) {
-			super._init({reactive: false, style_class: 'glass-pane'});
+		_init(target, wallpaperOnly = false, margin = LENS_MARGIN) {
+			super._init({reactive: false, style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
 
 			this._target = target;
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-			this._margin = LENS_MARGIN * this._scale;
+			this._margin = margin * this._scale;
+			this._shape = {};
+			this._offsetY = 0;
 			this._ancestors = [];
 			this._box = target.has_allocation() ? target.allocation : new Clutter.ActorBox();
 
@@ -178,6 +181,16 @@ export const GlassPane = GObject.registerClass(
 			this._syncGeometry();
 		}
 
+		/**
+		 * @param {object} shape liquid uniforms of the lens
+		 * @param {number} offsetY how far an ancestor is translated, which allocations do not show
+		 */
+		setShape(shape, offsetY) {
+			this._shape = shape;
+			this._offsetY = offsetY;
+			this._syncGeometry();
+		}
+
 		_syncGeometry() {
 			if (!this.has_allocation() || this._radius === undefined) {
 				return;
@@ -201,13 +214,14 @@ export const GlassPane = GObject.registerClass(
 
 			// Translation, not position: this runs while the stage is being laid out.
 			this._backdrop.translation_x = this._margin - x;
-			this._backdrop.translation_y = this._margin - y;
+			this._backdrop.translation_y = this._margin - y - this._offsetY;
 			this._lensEffect.setUniforms({
 				lens_width: width + this._margin * 2,
 				lens_height: height + this._margin * 2,
 				glass_margin: this._margin,
 				glass_radius: radius,
 				glass_dark: this._dark ? 1 : 0,
+				...this._shape,
 			});
 		}
 

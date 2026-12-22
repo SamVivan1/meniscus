@@ -41,6 +41,8 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   timeout 120 dbus-run-session -- bash -c '
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
     gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
+    # The virtual pointer starts out in the hot corner.
+    gsettings set org.gnome.desktop.interface enable-hot-corners false
     gsettings set org.gnome.shell enabled-extensions "[\"$THEMES\", \"glass-surfaces@samvivan\", \"shell-test@samvivan\"]"
     gsettings set org.gnome.desktop.background picture-uri "file://$WALLPAPER"
     gsettings set org.gnome.desktop.background picture-uri-dark "file://$WALLPAPER"

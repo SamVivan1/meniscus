@@ -1,4 +1,5 @@
 // Lens shader, taken from lib/glass.js of samvivan-gnome-widget: keep the two in step.
+// The liquid part (sideways growth, the drop and the shadow) is only here, and off while its uniforms are 0.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
@@ -13,6 +14,13 @@ uniform float lens_height;
 uniform float glass_margin;
 uniform float glass_radius;
 uniform float glass_dark;
+uniform float glass_shift;
+uniform float glass_grow;
+uniform float glass_shadow;
+uniform float drop_x;
+uniform float drop_y;
+uniform float drop_radius;
+uniform float drop_stretch;
 
 float glass_distance(vec2 point, vec2 half_size) {
 	vec2 q = abs(point) - half_size + glass_radius;
@@ -27,6 +35,33 @@ vec2 glass_normal(vec2 point, vec2 half_size) {
 	return direction * sign(point);
 }
 
+// Seen from the drop, which gets longer and flatter the faster it moves.
+vec2 drop_point(vec2 point) {
+	return (point - vec2(drop_x, drop_y)) / vec2(1.0 + drop_stretch, 1.0 - 0.5 * drop_stretch);
+}
+
+// The drop melts into the pane instead of crossing it with a crease.
+float liquid_distance(vec2 point, vec2 half_size) {
+	float pane = glass_distance(point - vec2(glass_shift, 0.0), half_size + vec2(glass_grow, 0.0));
+	if (drop_radius < 1.0) {
+		return pane;
+	}
+	float drop = length(drop_point(point)) - drop_radius;
+	float blend = drop_radius * 0.6;
+	float part = clamp(0.5 + 0.5 * (pane - drop) / blend, 0.0, 1.0);
+	return mix(pane, drop, part) - blend * part * (1.0 - part);
+}
+
+vec2 liquid_normal(vec2 point, vec2 half_size) {
+	if (drop_radius < 1.0) {
+		return glass_normal(point - vec2(glass_shift, 0.0), half_size + vec2(glass_grow, 0.0));
+	}
+	vec2 slope = vec2(
+		liquid_distance(point + vec2(1.0, 0.0), half_size) - liquid_distance(point - vec2(1.0, 0.0), half_size),
+		liquid_distance(point + vec2(0.0, 1.0), half_size) - liquid_distance(point - vec2(0.0, 1.0), half_size));
+	return slope / max(length(slope), 0.001);
+}
+
 float glass_noise(vec2 point) {
 	return fract(52.9829189 * fract(dot(point, vec2(0.06711056, 0.00583715)))) - 0.5;
 }
@@ -38,14 +73,21 @@ vec2 position = cogl_tex_coord_in[0].xy * texture_size - ${TEXTURE_ORIGIN}.0;
 vec2 center = vec2(lens_width, lens_height) * 0.5;
 vec2 point = position - center;
 vec2 half_size = center - glass_margin;
-float dist = glass_distance(point, half_size);
-vec2 normal = glass_normal(point, half_size);
+float dist = liquid_distance(point, half_size);
+vec2 normal = liquid_normal(point, half_size);
 
 // The bezel is as wide as the corner radius and bends the wallpaper inward: hard at the
 // rim, where the image folds back on itself, and not at all in the middle. Each channel bends by a slightly
 // different amount, which splits the light into the coloured fringes of thick glass.
 float bezel = clamp(1.0 + dist / glass_radius, 0.0, 1.0);
 vec2 bend = -normal * bezel * bezel * glass_radius * 2.0;
+
+// The drop is a lens of its own inside the pane.
+float bead = drop_radius < 1.0 ? 2.0 : length(drop_point(point)) / drop_radius;
+if (bead < 1.0) {
+	bend -= (point - vec2(drop_x, drop_y)) * bead * bead * bead * 0.7;
+}
+
 vec2 origin = position + ${TEXTURE_ORIGIN}.0;
 vec3 color = vec3(
 	texture2D(cogl_sampler0, (origin + bend) / texture_size).r,
@@ -68,10 +110,16 @@ float glow = bezel * bezel * bezel;
 float strength = mix(0.95, 0.62, glass_dark);
 color += (1.0 - color) * lit * (rim * strength + glow * 0.13);
 color += (1.0 - color) * 0.05 * (1.0 - smoothstep(-half_size.y, half_size.y * 0.2, point.y));
+if (bead < 1.0) {
+	float ring = smoothstep(1.0 - 3.0 / drop_radius, 1.0 - 1.0 / drop_radius, bead);
+	color += (1.0 - color) * (0.08 + 0.22 * ring) * smoothstep(1.0, 1.0 - 1.0 / drop_radius, bead);
+}
 color += glass_noise(position) / 128.0;
 
 float coverage = 1.0 - smoothstep(-0.5, 0.5, dist);
-cogl_color_out = vec4(clamp(color, 0.0, 1.0), 1.0) * coverage * cogl_color_in.a;
+float below = max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
+float shadow = glass_shadow * exp(-below * below / 110.0) * (1.0 - coverage);
+cogl_color_out = (vec4(clamp(color, 0.0, 1.0), 1.0) * coverage + vec4(0.0, 0.0, 0.0, shadow)) * cogl_color_in.a;
 `;
 
 // A snippet on the offscreen pipeline avoids the Clutter.ShaderEffect API, which keeps changing.

@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import { Spring, bell, wave } from '../src/extension/liquid.js';
+
+const row = scales => scales.map((scale, index) => ({ center: 30 + index * 60, width: 60, scale }));
+
+test('a soft spring overshoots, then rests on its target', () => {
+	const spring = new Spring(0, 300, 0.5);
+	let highest = 0;
+
+	spring.target = 1;
+
+	for (let frame = 0; frame < 120; frame++) {
+		spring.step(1 / 60);
+		highest = Math.max(highest, spring.value);
+	}
+
+	assert.ok(highest > 1.05 && highest < 1.5);
+	assert.ok(spring.rests(0.001));
+	assert.equal(spring.value, 1);
+});
+
+test('a dropped frame does not blow the spring up', () => {
+	const spring = new Spring(0, 600, 0.6);
+
+	spring.target = 1;
+	spring.step(5);
+	assert.ok(Math.abs(spring.value) < 2);
+});
+
+test('only icons within reach grow', () => {
+	assert.equal(bell(0, 100), 1);
+	assert.equal(bell(100, 100), 0);
+	assert.equal(bell(-300, 100), 0);
+});
+
+test('growing icons keep touching, and the glass grows by as much', () => {
+	const items = row([1, 1.2, 1.5, 1.2, 1]);
+	const { offsets, left, right } = wave(items, 150, 1);
+
+	for (let i = 1; i < items.length; i++) {
+		const gap = (items[i].center + offsets[i] - items[i].width * items[i].scale / 2) -
+			(items[i - 1].center + offsets[i - 1] + items[i - 1].width * items[i - 1].scale / 2);
+
+		assert.ok(Math.abs(gap) < 1e-9);
+	}
+
+	assert.ok(Math.abs(left + right - 60 * 0.9) < 1e-9);
+});
+
+test('the icon below the pointer stays there', () => {
+	const { offsets } = wave(row([1.5, 1.2, 1, 1]), 30, 1);
+
+	assert.ok(Math.abs(offsets[0]) < 1e-9);
+});
+
+test('an empty dock is fine', () => {
+	assert.deepEqual(wave([], 10, 1), { offsets: [], left: 0, right: 0 });
+});

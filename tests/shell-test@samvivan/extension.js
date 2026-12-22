@@ -2,6 +2,7 @@
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -16,6 +17,7 @@ const sleep = ms => new Promise(resolve =>
 	GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, ms, resolve));
 
 async function shoot(name) {
+	console.log(`TEST ${name}`);
 	const stream = Gio.File.new_for_path(`${out}/${name}.png`)
 		.replace(null, false, Gio.FileCreateFlags.NONE, null);
 
@@ -43,6 +45,82 @@ function checkPane(target, name) {
 	check(pane.width === target.width && pane.height === target.height, `${name}: pane has another size`);
 }
 
+async function checkDock() {
+	const { _dock: dock } = Main.extensionManager.lookup(GLASS).stateObj;
+	const pointer = global.stage.context.get_backend().get_default_seat()
+		.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+	const { primaryMonitor: monitor } = Main.layoutManager;
+	const move = (x, y) => pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+	const tiles = () => dock._row().filter(({ item }) => item.child);
+	const scales = () => tiles().map(({ item }) => item.child.scale_x);
+	const centerX = monitor.x + monitor.width / 2;
+	const bottom = monitor.y + monitor.height;
+	const window = global.get_window_actors().map(actor => actor.meta_window)
+		.find(candidate => candidate.window_type === Meta.WindowType.NORMAL);
+
+	// On a small screen the app starts out over the dock.
+	window?.move_frame(true, Math.round(centerX - window.get_frame_rect().width / 2), monitor.y + 40);
+	await sleep(1500);
+
+	check(dock.visible && dock.translation_y === 0, 'dock: not shown on an empty desktop');
+	check(!dock._timeline.is_playing(), 'dock: still animating at rest');
+	checkPane(dock._background, 'dock');
+	check(tiles().length > 3 && scales().every(scale => scale === 1), `dock: icons at ${scales()}`);
+	await shoot('dock');
+
+	const target = tiles()[1];
+	const x = dock.get_transformed_position()[0] + target.center;
+
+	move(x, bottom - 45);
+	await sleep(120);
+	await shoot('dock-moving');
+	await sleep(1500);
+	check(dock.hover, 'dock: pointer not noticed');
+	check(target.item.child.scale_x > 1.3, `dock: icon below the pointer at ${target.item.child.scale_x}`);
+	check(Math.abs(target.item.translation_x) < 2, `dock: icon slid ${target.item.translation_x} away from the pointer`);
+	check(target.item.label.visible, 'dock: no label');
+	check(!dock._timeline.is_playing(), 'dock: still animating below a resting pointer');
+	await shoot('dock-hover');
+
+	tiles()[1].item.child.popupMenu?.();
+	await sleep(700);
+	move(centerX, 200);
+	await sleep(700);
+	check(dock.visible && dock._menuOpen, 'dock: left while its menu was open');
+	await shoot('dock-menu');
+	tiles()[1].item.child._menu?.close();
+	await sleep(1500);
+	check(scales().every(scale => scale === 1), `dock: icons stayed at ${scales()}`);
+
+	// A window over the dock sends it away, the screen edge brings it back.
+	if (window) {
+		const frame = window.get_frame_rect();
+
+		window.move_frame(true, Math.round(centerX - frame.width / 2), bottom - frame.height);
+		await sleep(1800);
+		check(!dock.visible, 'dock: still there below a window');
+		move(centerX, bottom - 1);
+		await sleep(330);
+		await shoot('dock-rising');
+		await sleep(1500);
+		check(dock.visible && dock.translation_y === 0, 'dock: the screen edge did not bring it back');
+		await shoot('dock-over-window');
+		move(centerX, 200);
+		await sleep(1800);
+		check(!dock.visible, 'dock: did not leave again');
+		window.move_frame(true, frame.x, frame.y);
+		await sleep(1500);
+		check(dock.visible, 'dock: did not return to the free desktop');
+	}
+
+	Main.overview.show();
+	await sleep(1500);
+	check(!dock.visible, 'dock: still there in the overview');
+	Main.overview.hide();
+	await sleep(1800);
+	check(dock.visible, 'dock: gone after the overview');
+}
+
 async function run() {
 	const { quickSettings, dateMenu } = Main.panel.statusArea;
 
@@ -50,6 +128,8 @@ async function run() {
 	await sleep(1500);
 
 	check(Main.extensionManager.lookup(GLASS)?.stateObj?._panes, `${GLASS} did not start`);
+	await sleep(1500);
+	await checkDock();
 
 	quickSettings.menu.open();
 	await sleep(700);
@@ -92,6 +172,10 @@ async function run() {
 	checkPane(Main.osdWindowManager._osdWindows[0]._hbox, 'osd');
 	await shoot('osd');
 	await sleep(1800);
+	Main.osdWindowManager.showAll(Gio.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.8, 1);
+	await sleep(500);
+	checkPane(Main.osdWindowManager._osdWindows[0]._hbox, 'reopened osd');
+	await sleep(1800);
 
 	Main.overview.show();
 	await sleep(1500);
@@ -122,9 +206,19 @@ async function run() {
 	await sleep(500);
 	check(panes.size > 0, 'glass did not come back after high contrast');
 
+	Main.overview.show();
+	await sleep(1200);
+	checkPane(Main.overview.dash._background, 'dash after high contrast');
+	Main.overview.hide();
+	await sleep(1500);
+	check(Main.extensionManager.lookup(GLASS).stateObj._dock.visible, 'dock: gone after high contrast');
+
+	const { _root: dockRoot } = Main.extensionManager.lookup(GLASS).stateObj._dock;
+
 	// Disabling leaves nothing behind.
 	Main.extensionManager.disableExtension(GLASS);
 	await sleep(500);
+	check(!Main.layoutManager.uiGroup.get_children().includes(dockRoot), 'disabled: dock left behind');
 	quickSettings.menu.open();
 	await sleep(700);
 	check(!quickSettings.menu.box.has_style_class_name('glass-surface'), 'disabled: still glass');

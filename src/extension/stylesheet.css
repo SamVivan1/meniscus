@@ -20,3 +20,14 @@
   -arrow-background-color: transparent !important;
   -arrow-border-color: transparent !important;
 }
+
+/* The drop below the pointer is the highlight; keyboard focus keeps its own. */
+.liquid-dock .overview-tile:hover .overview-icon,
+.liquid-dock .show-apps:hover .overview-icon {
+  background-color: transparent !important;
+}
+
+/* Clear of the dock. */
+.osd-window {
+  margin-bottom: 110px !important;
+}
