@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Turns a trial on twice and off again in a throwaway home: the settings from before must come back.
+set -euo pipefail
+
+root="$(dirname "$(dirname "$(readlink -f "$0")")")"
+home="$(mktemp -d)"
+trap 'rm -rf "$home"' EXIT
+themes='user-theme@gnome-shell-extensions.gcampax.github.com'
+mkdir -p "$home/run" "$home/theme/$themes"
+chmod 700 "$home/run"
+cp -r "$root/"{src,tools,build.sh,install.sh,uninstall.sh,snap.sh,trial.sh} "$home/theme/"
+echo '{}' > "$home/theme/$themes/metadata.json"
+
+env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" dbus-run-session -- bash -c '
+  set -euo pipefail
+  dconf write /org/gnome/shell/enabled-extensions "[\"mine@example.org\", \"blur-my-shell@aunetx\"]"
+  dconf write /org/gnome/desktop/interface/gtk-theme "\"Yaru\""
+  before="$(dconf dump /)"
+  "$HOME/theme/trial.sh" --as-user on
+  "$HOME/theme/trial.sh" --as-user on
+  enabled="$(gsettings get org.gnome.shell enabled-extensions)"
+  [[ "$enabled" == "['\''mine@example.org'\'', '\''$1'\'', '\''glass-surfaces@samvivan'\'']" ]]
+  [[ "$(gsettings get org.gnome.shell disabled-extensions)" == *ubuntu-dock@ubuntu.com* ]]
+  [[ "$(gsettings get org.gnome.desktop.interface gtk-theme)" == "'\''SamvivanGlass-Dark'\''" ]]
+  [[ -d "$HOME/.themes/SamvivanGlass-Dark" && -d "$HOME/.local/share/gnome-shell/extensions/$1" ]]
+  "$HOME/theme/trial.sh" --as-user off
+  [[ "$(dconf dump /)" == "$before" ]]
+  [[ ! -e "$HOME/.themes/SamvivanGlass-Dark" && ! -e "$HOME/.local/share/gnome-shell/extensions/$1" ]]
+  if "$HOME/theme/trial.sh" --as-user off 2>/dev/null; then exit 1; fi
+' bash "$themes"
+echo PASS

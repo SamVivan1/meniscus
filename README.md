@@ -40,6 +40,8 @@ Needs `sassc`, `zip`, `python3`, `glib-compile-schemas` and the User Themes exte
 
 It follows the system color scheme; pass `dark` or `light` to choose. Then log out and back in, and run the commands it prints. `./uninstall.sh` removes everything and restores the GTK 4 files that were there before.
 
+To try it in another account first, run `./trial.sh USER` while that account is logged out. `./trial.sh USER off` puts its settings back.
+
 ### What reaches which app
 
 | Apps | How they get the theme |
@@ -71,6 +73,7 @@ Run `./snap.sh install` again after installing a new Snap or changing the theme.
 node --test tests/liquid.test.mjs   # motion of the dock
 ./build.sh              # compile into build/
 tests/install.sh        # install, reinstall and uninstall in a throwaway home
+tests/trial.sh          # the same for a trial in another account
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
