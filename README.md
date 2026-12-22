@@ -7,6 +7,11 @@ A liquid glass theme for GNOME 51, based on [MacTahoe](https://github.com/vincel
 - **Theme**: GNOME Shell, GTK 2, GTK 3 and GTK 4/libadwaita, light and dark, in Flatpaks and Snaps too. Uses the system accent color.
 - **Glass Surfaces extension**: blur, light-bending edges and a lit rim behind quick settings, the calendar, menus, notifications, OSDs and the dash. CSS alone cannot do this. Without the extension, and under High Contrast, these surfaces are solid.
 
+![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
+
+- **Glass app windows**: the same glass behind GTK 3, GTK 4 and libadwaita windows and their menus, with the wallpaper and the windows below showing through. The part you read stays denser than the sidebar and the title bar. High Contrast makes them solid.
+
+
 ![The dock below the pointer, and rising from the screen edge](docs/dock.png)
 
 - **Liquid dock**: the Shell's own dash (favorites, running apps, app menus, drag and drop) floating on the desktop, plus Downloads, mounted drives, Trash and the app grid.
@@ -46,8 +51,10 @@ Run `./snap.sh install` again after installing a new Snap or changing the theme.
 - Other dock extensions do not get the glass. Turn them off, or there will be two docks.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
-- App windows get the colors and the lit outline, but no refraction.
-- Popup blur from Blur my Shell stacks with this one: turn one of them off.
+- The theme leaves app windows see-through and counts on the extension to blur what is behind them. With only the theme, they are hard to read.
+- Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. In-app dialogs and GTK 3 popovers are nearly solid, because nothing can blur inside a window.
+- Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
+- Popup and application blur from Blur my Shell stack with this one: turn them off.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.
 
 ## Development
@@ -59,6 +66,7 @@ tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
+GLASS_TEST_WINDOWS=1 tests/shell.sh Dark              # glass behind real app windows, and its GPU time
 ```
 
 ## Credits

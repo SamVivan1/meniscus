@@ -7,6 +7,7 @@ import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 
 import { LiquidDock } from './dock.js';
 import { GlassPane } from './pane.js';
+import { WindowGlass } from './windows.js';
 
 export default class GlassSurfacesExtension extends Extension {
 	enable() {
@@ -47,6 +48,8 @@ export default class GlassSurfacesExtension extends Extension {
 		if (!St.Settings.get().high_contrast) {
 			this._attachAll();
 		}
+
+		this._windows = new WindowGlass(St.Settings.get().high_contrast);
 	}
 
 	_clear() {
@@ -54,6 +57,8 @@ export default class GlassSurfacesExtension extends Extension {
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());
+		this._windows?.destroy();
+		this._windows = null;
 		this._dock?.remove();
 		this._dock = null;
 	}

@@ -12,37 +12,20 @@ import { LensEffect } from './lens.js';
 const BLUR_RADIUS = 9;
 
 // Backdrop kept around the pane so the blur and the lens never sample past its edge.
-const LENS_MARGIN = 24;
+export const LENS_MARGIN = 24;
 
 function bind(source, coordinate, offset = 0) {
 	return new Clutter.BindConstraint({source, coordinate, offset});
 }
 
-/**
- * Pane of glass that fills `target`, added either as its sibling below or as its first child.
- *
- * Unlike the desktop widgets, shell surfaces float above windows, so the pane looks
- * through a live clone of what is behind them. Clones never contain the pane itself.
- */
-export const GlassPane = GObject.registerClass(
-	class GlassSurfacesPane extends St.Widget {
-		/**
-		 * @param {St.Widget} target surface to put glass behind
-		 * @param {boolean} wallpaperOnly look through to the wallpaper, for surfaces inside the overview
-		 * @param {number} margin room around the target for glass that changes shape, see setShape()
-		 */
-		_init(target, wallpaperOnly = false, margin = LENS_MARGIN) {
-			super._init({reactive: false, style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
+/** Blur and lens over a backdrop, without any idea of where it is or what is behind it. */
+export const GlassSheet = GObject.registerClass(
+	class GlassSurfacesSheet extends St.Widget {
+		_init(margin, blur, params) {
+			super._init({reactive: false, ...params});
 
-			this._target = target;
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 			this._margin = margin * this._scale;
-			this._shape = {};
-			this._offsetY = 0;
-			this._ancestors = [];
-			this._box = target.has_allocation() ? target.allocation : new Clutter.ActorBox();
-
-			target.bind_property('visible', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
 
 			const size = () => [
 				bind(this, Clutter.BindCoordinate.WIDTH, this._margin * 2),
@@ -58,7 +41,7 @@ export const GlassPane = GObject.registerClass(
 			size().forEach(constraint => this._frost.add_constraint(constraint));
 			this._frost.add_effect(new Shell.BlurEffect({
 				mode: Shell.BlurMode.ACTOR,
-				radius: BLUR_RADIUS * this._scale,
+				radius: blur * this._scale,
 				brightness: 1,
 			}));
 
@@ -69,6 +52,57 @@ export const GlassPane = GObject.registerClass(
 			this._frost.add_child(this._backdrop);
 			this._lens.add_child(this._frost);
 			this.add_child(this._lens);
+		}
+
+		// Never makes the shared parent any bigger.
+		vfunc_get_preferred_width() {
+			return [0, 0];
+		}
+
+		vfunc_get_preferred_height() {
+			return [0, 0];
+		}
+
+		/** Looks through to stage position x, y. */
+		_look(x, y, width, height, shape) {
+			// Translation, not position: this runs while the stage is being laid out.
+			this._backdrop.translation_x = this._margin - x;
+			this._backdrop.translation_y = this._margin - y;
+			this._lensEffect.setUniforms({
+				lens_width: width + this._margin * 2,
+				lens_height: height + this._margin * 2,
+				glass_margin: this._margin,
+				glass_radius: Math.max(1, Math.min(this._radius, width / 2, height / 2)),
+				glass_dark: this._dark ? 1 : 0,
+				...shape,
+			});
+		}
+	}
+);
+
+/**
+ * Pane of glass that fills `target`, added either as its sibling below or as its first child.
+ *
+ * Unlike the desktop widgets, shell surfaces float above windows, so the pane looks
+ * through a live clone of what is behind them. Clones never contain the pane itself.
+ */
+export const GlassPane = GObject.registerClass(
+	class GlassSurfacesPane extends GlassSheet {
+		/**
+		 * @param {St.Widget} target surface to put glass behind
+		 * @param {boolean} wallpaperOnly look through to the wallpaper, for surfaces inside the overview
+		 * @param {number} margin room around the target for glass that changes shape, see setShape()
+		 */
+		_init(target, wallpaperOnly = false, margin = LENS_MARGIN) {
+			super._init(margin, BLUR_RADIUS, {style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
+
+			this._target = target;
+			this._shape = {};
+			this._offsetY = 0;
+			this._ancestors = [];
+			this._box = target.has_allocation() ? target.allocation : new Clutter.ActorBox();
+
+			target.bind_property('visible', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
 
 			if (wallpaperOnly) {
 				this._addWallpaper();
@@ -86,15 +120,6 @@ export const GlassPane = GObject.registerClass(
 			this.connect('destroy', () => this._onDestroy());
 			this._watchAncestors();
 			this._syncStyle();
-		}
-
-		// Never makes the shared parent any bigger.
-		vfunc_get_preferred_width() {
-			return [0, 0];
-		}
-
-		vfunc_get_preferred_height() {
-			return [0, 0];
 		}
 
 		// Always the target's box, whatever slot the parent hands out.
@@ -203,7 +228,6 @@ export const GlassPane = GObject.registerClass(
 				return;
 			}
 
-			const radius = Math.max(1, Math.min(this._radius, width / 2, height / 2));
 			let x = 0;
 			let y = 0;
 
@@ -212,17 +236,7 @@ export const GlassPane = GObject.registerClass(
 				y += actor.allocation.y1;
 			}
 
-			// Translation, not position: this runs while the stage is being laid out.
-			this._backdrop.translation_x = this._margin - x;
-			this._backdrop.translation_y = this._margin - y - this._offsetY;
-			this._lensEffect.setUniforms({
-				lens_width: width + this._margin * 2,
-				lens_height: height + this._margin * 2,
-				glass_margin: this._margin,
-				glass_radius: radius,
-				glass_dark: this._dark ? 1 : 0,
-				...this._shape,
-			});
+			this._look(x, y + this._offsetY, width, height, this._shape);
 		}
 
 		_onDestroy() {

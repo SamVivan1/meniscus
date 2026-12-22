@@ -70,9 +70,10 @@ Installed. Log out and back in so the Shell finds the extension, then turn every
   dconf write /org/gnome/shell/extensions/user-theme/name "'SamvivanGlass-$variant'"
   gnome-extensions enable $uuid
 
-If you use Blur my Shell, turn off its popup blur or the two effects stack:
+If you use Blur my Shell, turn off its popup and application blur or the effects stack:
 
   dconf write /org/gnome/shell/extensions/blur-my-shell/popup/blur false
+  dconf write /org/gnome/shell/extensions/blur-my-shell/applications/blur false
 
 The extension brings its own dock. Turn off any other one, for example Dash2Dock Lite:
 

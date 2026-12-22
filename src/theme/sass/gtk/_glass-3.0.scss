@@ -1,0 +1,28 @@
+// See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
+$glass_window: if($variant == 'light', 0.3, 0.34);
+$glass_content: if($variant == 'light', 0.36, 0.34); // on top of the window
+$glass_popover: if($variant == 'light', 0.34, 0.38);
+
+.background.csd:not(.popup) {
+  &, &:backdrop { background-color: rgba($base_color, $glass_window); }
+
+  // GTK 3 draws the title bar next to the window background, not on top of it.
+  headerbar.titlebar, .titlebar:not(headerbar) {
+    &, &:backdrop { background-color: rgba($base_color, $glass_window); }
+  }
+
+  .titlebar headerbar, headerbar:not(.titlebar), .sidebar, placessidebar, menubar, searchbar > revealer > box, notebook > header, stack {
+    &, &:backdrop { background-color: transparent; }
+  }
+
+  .view:not(:selected):not(:hover), textview {
+    &, &:backdrop { background-color: rgba($base_color, $glass_content); }
+  }
+
+  textview text { &, &:backdrop { background-color: transparent; } }
+}
+
+// Not popovers: in GTK 3 they are part of their window, where nothing can blur what is below them.
+.background.csd > menu, .background.popup > menu {
+  &, &:backdrop { background-color: rgba($bg_color, $glass_popover); }
+}

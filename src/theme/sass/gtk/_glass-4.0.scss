@@ -1,0 +1,41 @@
+// See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
+$glass_window: if($variant == 'light', 30%, 34%);
+$glass_content: if($variant == 'light', 36%, 34%); // on top of the window
+$glass_popover: if($variant == 'light', 34%, 38%);
+
+@function glass($color, $opacity) {
+  @return color-mix(in srgb, gtkcolor($color) $opacity, transparent);
+}
+
+window.csd.background:not(.popup) {
+  &, &:backdrop { background-color: glass(window_bg_color, $glass_window); }
+
+  headerbar:not(.selection-mode), .titlebar, searchbar > revealer > box, menubar, .sidebar, actionbar > revealer > box, tabbar {
+    &, &:backdrop { background-color: transparent; }
+  }
+
+  .view, textview, .content-pane {
+    &, &:backdrop { background-color: glass(view_bg_color, $glass_content); }
+  }
+
+  // One layer is enough where these are nested.
+  textview > text, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet) {
+    &, &:backdrop { background-color: transparent; }
+  }
+
+  // Bars that only float over the content in fullscreen.
+  &:not(.fullscreen) fullscreenbox toolbarview {
+    > .top-bar, > .top-bar.raised, > .bottom-bar, > .bottom-bar.raised { background-color: transparent; }
+  }
+
+  // Drawings of windows in Settings.
+  background-preview .background {
+    &, &:backdrop { background-color: var(--window-bg-color); }
+  }
+}
+
+popover:not(.osd) {
+  > arrow, > contents, &.menu > arrow, &.menu.background > contents {
+    background-color: glass(popover_bg_color, $glass_popover);
+  }
+}

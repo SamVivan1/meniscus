@@ -20,3 +20,11 @@
 - Pane radius comes from the theme (38px on the large panels, as in the widget). Dark or light glass follows the text color.
 - The extension does not run on the lock screen: its backdrop would show the open windows there.
 - Stock styles fill in any class the theme does not cover; `widgets/_gnome-51.scss` holds what clashed.
+
+## App windows (2026-12-23)
+
+- The GTK themes leave windows see-through (`sass/gtk/_glass-*.scss`, loaded last); `windows.js` puts the lens behind them, as the first child of the window actor.
+- Only windows whose own pixels are see-through get glass, so solid apps cost nothing. The same pixels decide between dark and light glass, and show how much of a popover is its arrow.
+- The backdrop holds clones of the wallpaper and of the surfaces of overlapped windows. Never of whole windows: those bring their own glass, and the cost would double with each window.
+- Glass that a window above covers, and glass of fullscreen windows, is not drawn.
+- Under High Contrast the glass becomes a plain backing, because GTK does not tell the theme about the extension.

@@ -3,6 +3,7 @@
 # Usage: tests/shell.sh [Dark|Light] [output dir]
 # Run ./build.sh first: this tests what is in build/.
 # GLASS_TEST_MONITORS=2 adds a monitor. GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
+# GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own.
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -20,7 +21,7 @@ mkdir -p "$home/.config/gtk-4.0" "$home/Downloads"
 echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > "$home/.config/user-dirs.dirs"
 touch -d "2 days ago" "$home/Downloads/old notes.txt"
 touch "$home/Downloads/a report with quite a long name that has to be shortened somewhere.pdf"
-cp -r "$root/build/themes/SamvivanGlass-$variant/gtk-4.0/." "$home/.config/gtk-4.0/"
+cp "$root/build/libadwaita/gtk-$variant.css" "$home/.config/gtk-4.0/gtk.css"
 cp -r "$root/build/extension" "$extensions/glass-surfaces@samvivan"
 cp -r "$root/tests/shell-test@samvivan" "$extensions/"
 
@@ -42,9 +43,10 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/.config" \
   XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
   SECOND="$([[ "${GLASS_TEST_MONITORS:-1}" == 2 ]] && echo "--virtual-monitor 1280x800")" \
-  GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
+  GLASS_TEST_ROOT="$root" GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
   timeout 120 dbus-run-session -- bash -c '
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
+    gsettings set org.gnome.desktop.interface gtk-theme "SamvivanGlass-$VARIANT"
     gsettings set org.gnome.shell welcome-dialog-last-shown-version 999
     # The virtual pointer starts out in the hot corner.
     gsettings set org.gnome.desktop.interface enable-hot-corners false
@@ -66,5 +68,5 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   ' > "$out/shell.log" 2>&1 || true
 
 cat "$out/result.txt" 2>/dev/null || { echo "FAIL: the Shell stopped early, see $out/shell.log"; exit 1; }
-grep -E "JS ERROR|no glass for|GlassSurfacesPane" "$out/shell.log" && exit 1
+grep -E "JS ERROR|no glass for|GlassSurfaces(Window)?Pane" "$out/shell.log" && exit 1
 grep -qx PASS "$out/result.txt"

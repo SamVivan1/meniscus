@@ -243,6 +243,174 @@ async function checkDock() {
 	check(dock.visible, 'dock: gone after the overview');
 }
 
+// Opens real apps and looks at the glass behind their windows.
+async function checkWindows() {
+	const glass = () => Main.extensionManager.lookup(GLASS).stateObj._windows;
+	const windows = () => global.get_window_actors().filter(({ meta_window: window }) =>
+		[Meta.WindowType.NORMAL, Meta.WindowType.DIALOG].includes(window.window_type));
+	const start = async command => {
+		const before = windows();
+
+		GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland ${command}`);
+
+		for (let i = 0; i < 100; i++) {
+			await sleep(100);
+
+			const actor = windows().find(candidate => !before.includes(candidate));
+
+			if (actor) {
+				await sleep(1800);
+				return actor;
+			}
+		}
+
+		throw new Error(`${command} did not open a window`);
+	};
+	const place = async (actor, x, y, width, height) => {
+		actor.meta_window.move_resize_frame(true, x, y, width, height);
+		await sleep(700);
+	};
+	const checkGlass = (actor, name) => {
+		const pane = glass()._panes.get(actor);
+		const frame = actor.meta_window.get_frame_rect();
+
+		check(pane?.visible, `${name}: no glass`);
+
+		const [x, y] = pane.get_transformed_position();
+
+		check(Math.abs(x - frame.x) < 1 && Math.abs(y - frame.y) < 1, `${name}: glass at ${x},${y}, window at ${frame.x},${frame.y}`);
+		check(pane.width === frame.width && pane.height === frame.height, `${name}: glass has another size`);
+		return pane;
+	};
+
+	Main.overview.hide();
+	const files = await start('nautilus --new-window /usr/share');
+	await place(files, 60, 60, 900, 600);
+	checkGlass(files, 'files');
+	await shoot('window-files');
+
+	const editor = await start('gnome-text-editor /usr/share/common-licenses/MIT /etc/os-release');
+	await place(editor, 700, 300, 800, 560);
+	const pane = checkGlass(editor, 'editor');
+	check(pane._clones.size === 1, `editor: sees ${pane._clones.size} windows behind it`);
+	await shoot('window-editor');
+
+	// Its menu is a window of its own.
+	const keyboard = global.stage.context.get_backend().get_default_seat()
+		.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
+
+	editor.meta_window.activate(global.get_current_time());
+	await sleep(300);
+
+	for (const state of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED]) {
+		keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_F10, state);
+	}
+
+	await sleep(1000);
+
+	const popup = global.get_window_actors().find(({ meta_window: window }) => window.window_type === Meta.WindowType.POPUP_MENU
+		|| window.window_type === Meta.WindowType.DROPDOWN_MENU);
+
+	await shoot('window-popover');
+	check(popup, 'editor: no menu window');
+	const { _insets: insets } = glass()._panes.get(popup) ?? {};
+
+	// The arrow takes 12 pixels, give or take the outline.
+	check(insets && Math.abs(insets.top - 12) < 2 && Math.max(insets.left, insets.right, insets.bottom) < 2, `popover: glass inset by ${JSON.stringify(insets)}`);
+
+	for (const state of [Clutter.KeyState.PRESSED, Clutter.KeyState.RELEASED]) {
+		keyboard.notify_keyval(GLib.get_monotonic_time(), Clutter.KEY_Escape, state);
+	}
+
+	await sleep(500);
+	await place(editor, 980, 300, 600, 560);
+	check(pane._clones.size === 0, 'editor: still sees a window it no longer overlaps');
+
+	const settings = await start('gnome-control-center background');
+	await place(settings, 240, 180, 980, 640);
+	await shoot('window-settings');
+	checkGlass(settings, 'settings app');
+
+	const old = await start(`python3 ${GLib.getenv('GLASS_TEST_ROOT')}/tests/gtk3-app.py`);
+	await place(old, 1080, 120, 420, 460);
+	checkGlass(old, 'GTK 3');
+	await shoot('window-gtk3');
+
+	settings.meta_window.maximize();
+	await sleep(1000);
+	check(!glass()._panes.get(files).visible, 'glass left behind a window that covers it');
+	check(checkGlass(settings, 'maximized')._radius === 0, 'maximized: round corners');
+	await shoot('window-maximized');
+	settings.meta_window.unmaximize();
+	await sleep(800);
+	Main.overview.show();
+	await sleep(1500);
+	await shoot('window-overview');
+	Main.overview.hide();
+	await sleep(1000);
+
+	const a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
+
+	a11y.set_boolean('high-contrast', true);
+	await sleep(1500);
+	check(!checkGlass(old, 'high contrast')._lens.visible, 'high contrast: still glass');
+	await shoot('window-high-contrast');
+	a11y.set_boolean('high-contrast', false);
+	await sleep(1500);
+	check(checkGlass(old, 'after high contrast')._lens.visible, 'glass did not come back after high contrast');
+
+	// GPU time of the Shell itself, in percent of one second.
+	const gpu = () => {
+		const clients = new Map();
+
+		for (const info of Gio.File.new_for_path('/proc/self/fdinfo').enumerate_children('standard::name', 0, null)) {
+			const name = info.get_name();
+			let text = '';
+
+			try {
+				text = new TextDecoder().decode(GLib.file_get_contents(`/proc/self/fdinfo/${name}`)[1]);
+			} catch {}
+
+			const time = text.match(/drm-engine-gfx:\s+(\d+)/)?.[1];
+
+			if (time) {
+				clients.set(text.match(/drm-client-id:\s+(\d+)/)[1], Number(time));
+			}
+		}
+
+		return [...clients.values()].reduce((sum, time) => sum + time, 0);
+	};
+	const measure = async work => {
+		const time = GLib.get_monotonic_time();
+		const before = gpu();
+
+		await work();
+		return ((gpu() - before) / 10 / (GLib.get_monotonic_time() - time)).toFixed(1);
+	};
+	const drag = async () => {
+		for (let i = 0; i < 240; i++) {
+			settings.meta_window.move_frame(true, 240 + i % 120, 180 + i % 60);
+			await sleep(16);
+		}
+	};
+	const idle = () => sleep(3000);
+
+	console.log(`GPU with glass: idle ${await measure(idle)}%, dragging ${await measure(drag)}%`);
+	Main.extensionManager.lookup(GLASS).stateObj._windows.destroy();
+	await sleep(500);
+	console.log(`GPU without glass: idle ${await measure(idle)}%, dragging ${await measure(drag)}%`);
+	Main.extensionManager.lookup(GLASS).stateObj._windows = null;
+	Main.extensionManager.lookup(GLASS).stateObj._sync();
+	await sleep(1500);
+
+	for (const actor of windows()) {
+		actor.meta_window.delete(global.get_current_time());
+	}
+
+	await sleep(1200);
+	check(windows().every(actor => !glass()._panes.get(actor)), 'glass left behind closed windows');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -258,6 +426,12 @@ async function run() {
 
 	check(Main.extensionManager.lookup(GLASS)?.stateObj?._panes, `${GLASS} did not start`);
 	await sleep(1500);
+
+	if (GLib.getenv('GLASS_TEST_WINDOWS')) {
+		await checkWindows();
+		return;
+	}
+
 	await checkDock();
 
 	quickSettings.menu.open();
