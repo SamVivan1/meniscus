@@ -37,7 +37,7 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 
 ## Install
 
-You need GNOME 51, a few build tools and the User Themes extension. On Ubuntu:
+You need GNOME 51, a few build tools and the User Themes extension. On any other GNOME version the installer stops before it changes anything. On Ubuntu:
 
 ```bash
 sudo apt install sassc zip python3 dconf-cli libglib2.0-bin libglib2.0-dev-bin gnome-shell-extension-user-theme
@@ -151,6 +151,7 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 | A Snap kept its old look | Run `./snap.sh install`, then restart the app. Needed again after every new Snap and every update of the theme |
 | One app stays solid | It draws its own interface. See [what reaches which app](#what-reaches-which-app) |
 | The installer stopped | Its log is in `~/.cache/samvivan-glass-wizard.log` |
+| The installer says it needs GNOME 51 | The glass does not load on other versions. After an upgrade of GNOME you can still remove the theme, with `./install.sh` or `./uninstall.sh` |
 
 ### What reaches which app
 

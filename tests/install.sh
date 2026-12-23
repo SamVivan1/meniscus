@@ -24,6 +24,26 @@ before="$(cd "$gtk4" && find . -type f -exec sha256sum {} + | sort)"
 data="$home/.local/share/samvivan-glass"
 css="$root/build/libadwaita"
 
+# On another GNOME, or without one, nothing may be built or changed.
+bin="$home/bin"
+mkdir "$bin"
+ln -s /usr/bin/* "$bin/"
+rm -f "$bin/gnome-shell"
+files() { find "$home" "$root" -name .git -prune -o -printf '%p %T@\n' | sort; }
+refuses() {
+  local there said
+  there="$(files)"
+  if said="$(PATH="$bin" "$root/install.sh" dark 2>&1)"; then echo "Installed anyway: $1" >&2; exit 1; fi
+  [[ "$said" == *"$1"* ]] || { echo "Said '$said' instead of '$1'" >&2; exit 1; }
+  [[ "$there" == "$(files)" ]] || { echo "Changed something: $1" >&2; exit 1; }
+}
+refuses 'GNOME Shell was not found'
+for version in 50.2 52.0; do
+  printf '#!/bin/sh\necho GNOME Shell %s\n' "$version" > "$bin/gnome-shell"
+  chmod +x "$bin/gnome-shell"
+  refuses "found GNOME Shell $version"
+done
+
 # Installed, but not turned on.
 "$root/install.sh" dark >/dev/null
 [[ "$before" == "$(cd "$gtk4" && find . -type f -exec sha256sum {} + | sort)" ]]
@@ -58,8 +78,9 @@ echo '/* mine */' > "$gtk4/gtk.css"
 bash -c "$login"
 [[ "$(cat "$gtk4/gtk.css")" == '/* mine */' ]]
 
-"$root/uninstall.sh" >/dev/null
-"$root/uninstall.sh" >/dev/null
+# It has to come off on any GNOME: this is still the wrong one.
+PATH="$bin" "$root/uninstall.sh" >/dev/null
+PATH="$bin" "$root/uninstall.sh" >/dev/null
 [[ "$before" == "$(cd "$gtk4" && find . -type f -exec sha256sum {} + | sort)" ]]
 [[ -z "$(ls "$home/.themes")" ]]
 [[ ! -e "$data" && -z "$(find "$home/.config/systemd" -name '*samvivan*')" ]]

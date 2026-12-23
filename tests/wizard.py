@@ -47,6 +47,27 @@ def read(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
 
 
+def shell(version):
+    """Puts another GNOME Shell first in the PATH, or takes it away again."""
+    path = f'{os.environ["HOME"]}/bin/gnome-shell'
+    if version:
+        with open(path, 'w') as file:
+            file.write(f'#!/bin/sh\necho "{version}"\n')
+        os.chmod(path, 0o755)
+    else:
+        os.remove(path)
+
+
+def check_page():
+    sys.path.insert(0, f'{os.environ["HOME"]}/theme/tools')
+    import wizard
+
+    page = wizard.Wizard(wizard.System())
+    page.open('check')
+    _, summary, rows, buttons = page.describe()
+    return summary, rows[0][1], rows[0][3], [title for title, _ in buttons]
+
+
 def inside():
     home = os.environ['HOME']
     ours = [f'{home}/.themes/SamvivanGlass-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
@@ -68,8 +89,19 @@ def inside():
     assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
     assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
 
+    # Another GNOME cannot install, and says why. Removing still works there.
+    summary, _, _, buttons = check_page()
+    assert summary == 'This computer can run it.' and 'Continue' in buttons, (summary, buttons)
+    for version, reason in (('GNOME Shell 50.2', 'Found 50.'), ('GNOME Shell 52.0', 'Found 52.'), ('', 'Not found.')):
+        shell(version or 'nothing')
+        summary, state, detail, buttons = check_page()
+        assert summary == 'This theme needs GNOME 51.' and state is False and 'Continue' not in buttons, (version, summary, state, buttons)
+        assert detail.startswith(reason), detail
+    shell('GNOME Shell 52.0')
+
     # Remove starts on Keep it.
     drive([DOWN, ENTER, DOWN, ENTER])
+    shell(None)
     assert not any(map(os.path.exists, ours))
     assert read('dconf', 'dump', '/') == before
 

@@ -29,8 +29,11 @@ case "${1:-}" in
   *) echo "Usage: $0 [dark|light]" >&2; exit 2 ;;
 esac
 
-if [[ "$(gnome-shell --version | grep -oE '[0-9]+' | head -n 1)" != 51 ]]; then
-  echo "This theme targets GNOME 51; the glass extension will not load on other versions." >&2
+found="$(gnome-shell --version 2>/dev/null || true)"
+if [[ ! "$found" =~ ^GNOME\ Shell\ 51(\.|$) ]]; then
+  found="${found:+found $found}"
+  echo "This theme needs GNOME 51, but ${found:-GNOME Shell was not found}. Nothing was changed." >&2
+  exit 1
 fi
 
 "$root/build.sh"

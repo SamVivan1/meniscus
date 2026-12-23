@@ -359,8 +359,8 @@ class System:
         found = any(os.path.isdir(f'{data}/gnome-shell/extensions/{themes}') for data in (DATA, '/usr/share'))
         free = shutil.disk_usage(os.path.expanduser('~')).free // 2 ** 20
         return [
-            ('GNOME Shell 51', f'Version {shell} is running' if shell == '51'
-                else f'Found {shell or "none"}. The glass extension only loads on 51', shell == '51' or None),
+            ('GNOME Shell 51', f'Version {shell} is here' if shell == '51'
+                else f'{f"Found {shell}" if shell else "Not found"}. The glass only works on 51', shell == '51'),
             ('Build tools', f'sudo apt install {" ".join(missing)}' if missing else 'Everything is here', not missing),
             ('User Themes extension', 'Gives the Shell its new look' if found
                 else 'Missing: get it from extensions.gnome.org first, or the Shell keeps its look', found or None),
@@ -413,7 +413,8 @@ class Wizard:
         blocked = any(state is False for *_, state in self.checks)
         rows = [('state', state, title, detail, None) for title, detail, state in self.checks]
         buttons = [('Back', self.back), ('Check again', self.look)] if blocked else [('Back', self.back), ('Continue', lambda: self.open('style'))]
-        return 'Is everything ready?', 'Something is missing.' if blocked else 'This computer can run it.', rows, buttons
+        summary = 'This computer can run it.' if not blocked else 'Something is missing.' if self.checks[0][2] else 'This theme needs GNOME 51.'
+        return 'Is everything ready?', summary, rows, buttons
 
     def _style(self):
         rows = [('pick', self.dark, 'Dark', 'Smoky glass with light text', lambda: self.pick(True)),
