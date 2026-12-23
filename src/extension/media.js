@@ -15,6 +15,7 @@ import { UnlockDialog } from 'resource:///org/gnome/shell/ui/unlockDialog.js';
 import { Capsule } from './capsule.js';
 import { Cover, loadCover } from './cover.js';
 import { Fold } from './fold.js';
+import { Listener } from './listener.js';
 import { clock, lineAt } from './lrc.js';
 import { findLyrics } from './lyrics.js';
 import { motionAllowed } from './motion.js';
@@ -22,8 +23,7 @@ import { GlassPane } from './pane.js';
 import { Players } from './players.js';
 
 const TICK = 500;
-// Steps instead of a smooth curve: this runs for as long as the music does, and every step draws the top bar.
-const BEAT = 130;
+const REST = 200;
 const UNFOLD = 260;
 
 const FAINT = 'glass-faint';
@@ -79,7 +79,7 @@ class Transport {
 	}
 }
 
-/** Bars that dance while something plays. */
+/** Bars that dance to what is heard. */
 const Equalizer = GObject.registerClass(
 	class GlassSurfacesEqualizer extends St.BoxLayout {
 		_init() {
@@ -102,18 +102,31 @@ const Equalizer = GObject.registerClass(
 
 		_sync() {
 			if (this._playing && this.mapped && motionAllowed()) {
-				this._timer ??= repeat(BEAT, () => this._bars.forEach(bar => (bar.scale_y = 0.25 + 0.75 * Math.random())));
+				this._listen();
 			} else {
 				this._stop();
-				this._bars.forEach(bar => (bar.scale_y = 0.25));
+				this._move([0, 0, 0, 0], REST);
 			}
 		}
 
-		_stop() {
-			if (this._timer) {
-				GLib.source_remove(this._timer);
-				this._timer = null;
+		_listen() {
+			try {
+				this._listener ??= new Listener(levels => this._move(levels, 0));
+			} catch (error) {
+				console.warn(`glass-surfaces: no pw-record, so the bars stay still: ${error.message}`);
 			}
+		}
+
+		// Without a curve in between: every frame draws the top bar, and that costs far more than listening does.
+		_move(levels, duration) {
+			this._bars.forEach((bar, i) => bar.ease({
+				scale_y: 0.25 + 0.75 * levels[i], duration: motionAllowed() ? duration : 0, mode: Clutter.AnimationMode.LINEAR,
+			}));
+		}
+
+		_stop() {
+			this._listener?.stop();
+			this._listener = null;
 		}
 	}
 );

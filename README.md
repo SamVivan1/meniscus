@@ -120,7 +120,7 @@ Once you use one of them, the button with the workspaces makes way. The Super ke
 
 | Part | What it does |
 | --- | --- |
-| **Now playing** | Previous, play and next appear below the pointer, and scrolling changes the volume. The card has the position, shuffle, repeat, the output and lyrics. It is on the lock screen too, and takes the place of the players in the panel of the clock |
+| **Now playing** | The bars follow what the computer plays, with `pw-record` of PipeWire: never the microphone, and only while they are on screen. Previous, play and next appear below the pointer, and scrolling changes the volume. The card has the position, shuffle, repeat, the output and lyrics. It is on the lock screen too, and takes the place of the players in the panel of the clock |
 | **Background apps** | Click an icon to open its app, right-click for its menu. In the card, drag icons to sort them, or to the top to keep them in the top bar |
 | **Vitals** | Processor, graphics, memory, temperature, fans, network, storage, battery, voltage and system. Click a tile for all of its sensors, and a sensor to pin it to the top bar |
 | **Logo menu** | Settings, recent files, force quit and power. Your logo stays on the lock screen |
@@ -235,7 +235,7 @@ GLASS_TEST_BAR=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # the top
 GLASS_TEST_MEDIA=1 tests/shell.sh Dark                # what is playing, also on the lock screen
 GLASS_TEST_TRAY=1 tests/shell.sh Dark                 # icons of background apps
 GLASS_TEST_VITALS=1 GLASS_TEST_SIZE=1920x1200 GLASS_TEST_SCALE=1.25 tests/shell.sh Dark   # sensors, and a crowded top bar
-GLASS_TEST_TOGETHER=1 tests/shell.sh Dark             # every part of the top bar at once, and the settings
+GLASS_TEST_TOGETHER=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # every part of the top bar at once, also below a fullscreen window, and the settings
 GLASS_TEST_SIDES=1 GLASS_TEST_MONITORS=2 tests/shell.sh Dark   # the dock at the other edges and on every monitor
 ```
 

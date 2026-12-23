@@ -51,13 +51,29 @@ for dir in "$HOME/.local/share" /usr/share; do
   fi
 done
 
+# Stands in for the sound of the computer: a beat, as there is no sound server in here.
+mkdir "$home/bin"
+cat > "$home/bin/pw-record" <<'BEAT'
+#!/usr/bin/env python3
+import array, math, sys, time
+start = time.monotonic()
+for turn in range(10 ** 6):
+    volume = 20000 if turn % 12 < 4 else 3000
+    tones = (80, 300, 1200, 8000)
+    sys.stdout.buffer.write(array.array('h', (int(volume / 4 * sum(math.sin(math.tau * hertz * i / 48000) for hertz in tones))
+                                              for i in range(2048))).tobytes())
+    sys.stdout.buffer.flush()
+    time.sleep(max(0, start + turn * 2048 / 48000 - time.monotonic()))
+BEAT
+chmod +x "$home/bin/pw-record"
+
 # Any detailed picture shows the refraction better than the plain default colour.
 wallpaper="${GLASS_TEST_WALLPAPER:-$(find -L /usr/share/backgrounds -type f -name '*.[jp][pn]g' | sort | head -n 1)}"
 scheme='default'
 [[ "$variant" == Dark ]] && scheme='prefer-dark'
 
 env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
-  HOME="$home" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/.config" \
+  HOME="$home" PATH="$home/bin:$PATH" XDG_RUNTIME_DIR="$home/run" XDG_CONFIG_HOME="$home/.config" \
   XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
   SECOND="$([[ "${GLASS_TEST_MONITORS:-1}" == 2 ]] && echo "--virtual-monitor 1280x800")" \
   GLASS_TEST_ROOT="$root" GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
