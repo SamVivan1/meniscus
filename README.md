@@ -1,8 +1,8 @@
 # Samvivan Glass
 
-A liquid glass theme for GNOME 51: see-through windows, menus and controls that bend the light behind them, a dock that flows, and motion on springs.
+A liquid glass theme for GNOME 51: see-through windows, menus and controls that bend the light behind them, a dock that flows, a top bar that opens like a drop, and motion on springs.
 
-![The panel of the clock with an open stack of notifications, dark and light](docs/preview.png)
+![The top bar in pills of glass, with the cards of the music and the vitals, dark and light](docs/topbar.png)
 
 ```bash
 git clone https://github.com/SamVivan1/samvivan-glass-theme.git
@@ -20,12 +20,15 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | --- | --- |
 | **Glass everywhere** | Quick Settings, the panel of the clock, notifications, menus, dialogs, app folders, the Alt+Tab switcher and app windows blur and refract what is behind them |
 | **Liquid dock** | Rises from the bottom, left or right edge as a drop, on one monitor or on all, and a drop of glass follows your pointer |
+| **Top bar, if you want it** | What is playing with its lyrics, the icons of background apps, the vitals of your computer and a logo menu, in one glass style. When it gets crowded they shrink, so your battery stays readable |
 | **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
-| **Motion on springs** | What you press gives and swings back. Lists come in one by one, like a waterfall |
+| **Motion on springs** | Windows open and close on a spring. What you press gives and swings back. Lists come in one by one, like a waterfall, and one highlight glides over them, also in the sidebars and menus of GTK 4 apps |
 | **Depth** | Open an app folder and everything behind it draws back and out of focus |
-| **Blurred backgrounds** | The overview, the app grid and the top bar, in place of Blur my Shell |
+| **Blurred backgrounds** | The overview, the app grid and, if you like, a strip behind the top bar, in place of Blur my Shell |
 | **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
 | **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations, and easier on the graphics card when on battery |
+
+![The panel of the clock with an open stack of notifications, dark and light](docs/preview.png)
 
 ![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
 
@@ -53,13 +56,19 @@ Now start the installer in a terminal, as yourself and without `sudo`:
 
 1. **Is everything ready?** It checks your computer, and names the command for whatever is missing.
 2. **Pick a style**: dark or light. The installer shows it right away.
-3. **What should it do?**
+3. **How much do you want?** What you leave out is not loaded and costs nothing, and you can change it later in the settings.
+   - *Just glass*: glass, blur and motion, next to the dock you have.
+   - *Essentials*: also the dock, what is playing, and a tray for apps in the background.
+   - *Everything*: also vitals, the logo menu and *Keep Awake*.
+   - *Let me pick*: a switch for each of them.
+   - *Keep what I have*, when you update: nothing new appears.
+4. **What should it do?**
    - *Turn it on right away* saves your current settings first, so that removing the theme brings them back. Without it the files are only copied, and your apps look the same as before.
      It also makes SF Pro Display the font of the system, in the size you had, if that font is installed. The theme does not include it: it belongs to Apple, whose license does not allow passing it on. Without it your font stays.
-   - *Replace other docks and blurs* turns off Ubuntu Dock, Dash to Dock, Dash2Dock Lite and Blur my Shell. Leave it on, or you get two docks and blur on top of blur.
+   - *Turn off what does the same* turns off the extensions that your choice replaces, and names them. Leave it on, or you get two docks and blur on top of blur. Some of what you chose in Vitals, Media Controller, Status Tray and Logo Menu is copied once. The extensions themselves stay installed, and come back when you remove the theme.
    - *Snap apps too* asks for your password, because Snaps are shared by the whole computer.
-4. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
-5. **Log out and back in.** The Shell only finds new extensions when it starts. Until then app windows are solid, and turn to glass with the next login.
+5. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
+6. **Log out and back in.** The Shell only finds new extensions when it starts. Until then app windows are solid, and turn to glass with the next login.
 
 Move with the arrow keys or the mouse, choose with Enter, go back with Esc and leave with `q`.
 
@@ -75,7 +84,7 @@ Or `light`. This only copies the files; your apps look the same as before. To sa
 ./settings.py on dark
 ```
 
-Add `--keep-others` to leave other docks and Blur my Shell on, and `--font` for SF Pro Display. Then log out and back in.
+Add `--parts essentials` to choose how much you want (`glass`, `everything`, or a list such as `dock,media,vitals`), `--keep-others` to leave extensions on that do the same, and `--font` for SF Pro Display. Then log out and back in.
 
 ### In another account first
 
@@ -83,7 +92,7 @@ Add `--keep-others` to leave other docks and Blur my Shell on, and `--font` for 
 ./trial.sh USER
 ```
 
-Log that account out before. Yours stays as it is, and `./trial.sh USER off` takes everything back.
+Add `on everything` for every part of the top bar as well. Log that account out before. Yours stays as it is, and `./trial.sh USER off` takes everything back.
 
 ## Using it
 
@@ -102,6 +111,22 @@ Log that account out before. Yours stays as it is, and `./trial.sh USER off` tak
 | See all apps | Click the grid at the end |
 
 A number on an icon counts the notifications of that app.
+
+### Top bar
+
+Everything in the top bar sits in a pill of glass. The parts below are off until you choose them, in the installer or in the settings. A click on any of them opens its card.
+
+Once you use one of them, the button with the workspaces makes way. The Super key still opens the overview, and *Hide the workspace button* in the settings brings it back.
+
+| Part | What it does |
+| --- | --- |
+| **Now playing** | Previous, play and next appear below the pointer, and scrolling changes the volume. The card has the position, shuffle, repeat, the output and lyrics. It is on the lock screen too, and takes the place of the players in the panel of the clock |
+| **Background apps** | Click an icon to open its app, right-click for its menu. In the card, drag icons to sort them, or to the top to keep them in the top bar |
+| **Vitals** | Processor, graphics, memory, temperature, fans, network, storage, battery, voltage and system. Click a tile for all of its sensors, and a sensor to pin it to the top bar |
+| **Logo menu** | Settings, recent files, force quit and power. Your logo stays on the lock screen |
+| **Keep Awake** | A button in Quick Settings that keeps the screen on. A cup in the top bar reminds you |
+
+Two things ask the internet, and both are off until you turn them on: *Lyrics from the internet* sends the title, artist, album and length to lrclib.net, and *Public address* asks api.ipify.org. Lyrics that come with the player or lie next to the file as `.lrc` need neither.
 
 ### Notifications
 
@@ -125,13 +150,14 @@ Without a charger, windows show the blurred wallpaper through their glass and no
 gnome-extensions prefs glass-surfaces@samvivan
 ```
 
-| Group | What you can change |
+| Page | What you can change |
 | --- | --- |
-| **General** | Follow Dark Style, and when to save power |
-| **Blur** | Blur behind the overview, its strength and brightness, and blur behind the top bar |
-| **Dock** | The dock itself, its edge of the screen, one on every monitor, icon size, growth below the pointer, notification badges |
-| **Items** | Downloads, mounted drives and Trash |
-| **Motion** | How far the springs swing, and whether there is a waterfall, a magic lamp and depth behind folders |
+| **Glass: General** | Follow Dark Style, and when to save power |
+| **Glass: Blur** | Blur behind the overview, its strength and brightness, and a blurred strip behind all of the top bar |
+| **Dock: Dock** | The dock itself, its edge of the screen, one on every monitor, icon size, growth below the pointer, notification badges |
+| **Dock: Items** | Downloads, mounted drives and Trash |
+| **Glass: Motion** | How far the springs swing, and whether there is a waterfall, a window pop, a magic lamp and depth behind folders |
+| **Top bar** | Glass pills, the workspace button, and a switch for each part. Click its row for the rest: the picture of the logo, lyrics, and the units, sensors and colors of vitals |
 
 Changes show at once.
 
@@ -155,7 +181,8 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 | Windows are solid, without glass | The extension is not running. Log out and back in, then `gnome-extensions enable glass-surfaces@samvivan` and restart the app |
 | Windows are see-through but not blurred, and hard to read | The extension stopped while these apps were open. Restart them |
 | Nothing changed after an update | Log out and back in. The Shell keeps the old extension until then |
-| Two docks, or too much blur | Turn off the other extension, or run `./install.sh` with *Replace other docks and blurs* on |
+| Two docks, or too much blur | Turn off the other extension, or run `./install.sh` with *Turn off what does the same* on |
+| The tray stays empty | Only one extension can hold the icons of apps. Turn off AppIndicator, Ubuntu AppIndicators or Status Tray. Some apps only show up again after a restart |
 | The Shell kept its old look | The User Themes extension is missing or off |
 | A Snap kept its old look | Run `./snap.sh install`, then restart the app. Needed again after every new Snap and every update of the theme |
 | One app stays solid | It draws its own interface. See [what reaches which app](#what-reaches-which-app) |
@@ -183,15 +210,17 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 - App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. GTK 4 apps that were already open keep their see-through windows until you restart them.
 - If the extension is turned off while the screen is locked, over SSH for example, apps stay see-through until the next login.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
-- Moving a window over three others at 1600x1000 takes about 40% of a Radeon 760M, 27% when saving power, and 17% without glass. A still desktop takes none.
+- Moving a window over three others at 1600x1000 takes about 32% of a Radeon 760M, 27% when saving power, and 17% without glass. A still desktop takes none, also with every part of the top bar on. Music that plays takes 0.3%, and the open card of vitals 1 to 2%.
 - Only GNOME 51 is supported and tested.
 - The lock screen keeps the blur that GNOME itself puts there.
-- The glass is not shown on the lock screen, because it would reveal the windows behind it.
+- Vitals has been tried on AMD graphics and one battery. Intel and NVIDIA graphics, fans and several batteries are written after their documentation.
+- Icons of other extensions cannot shrink. When they alone fill a side of the top bar, they still run into the clock.
+- The glass of windows is not shown on the lock screen, because it would reveal what is behind it. The card of what is playing only sees the blurred wallpaper there.
 
 ## Development
 
 ```bash
-node --test tests/liquid.test.mjs   # motion of the dock
+node --test tests/*.test.mjs   # motion, lyrics, tray and sensors, without a Shell
 ./build.sh              # compile into build/
 tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/trial.sh          # the same for a trial in another account
@@ -202,11 +231,16 @@ tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
 GLASS_TEST_BLUR=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # blurred backgrounds, folders, switcher, dialogs
 GLASS_TEST_WINDOWS=1 tests/shell.sh Dark              # glass behind real app windows, and its GPU time
+GLASS_TEST_BAR=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # the top bar and how windows open
+GLASS_TEST_MEDIA=1 tests/shell.sh Dark                # what is playing, also on the lock screen
+GLASS_TEST_TRAY=1 tests/shell.sh Dark                 # icons of background apps
+GLASS_TEST_VITALS=1 GLASS_TEST_SIZE=1920x1200 GLASS_TEST_SCALE=1.25 tests/shell.sh Dark   # sensors, and a crowded top bar
+GLASS_TEST_TOGETHER=1 tests/shell.sh Dark             # every part of the top bar at once, and the settings
 GLASS_TEST_SIDES=1 GLASS_TEST_MONITORS=2 tests/shell.sh Dark   # the dock at the other edges and on every monitor
 ```
 
-GitHub builds, installs and removes every push to `main` and every pull request too, but does not open the Shell. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.12.0`: the downloads are made from it.
+GitHub builds, installs and removes every push to `main` and every pull request too, but does not open the Shell. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.14.0`: the downloads are made from it.
 
 ## Credits
 
-Theme sources and assets come from MacTahoe by vinceliuice, MIT licensed, see [COPYING](COPYING). The Sass of the Shell theme started out as that of GNOME Shell, copyright 2009, 2015 Red Hat, Inc. and 2009 Intel Corporation, under the GNU Lesser General Public License, version 2.1: see the notice in [_common.scss](src/theme/sass/gnome-shell/_common.scss) and the license in [COPYING.LGPL-2.1](COPYING.LGPL-2.1). The lens shader comes from samvivan-gnome-widget. The dock is inspired by [Dash2Dock Lite](https://github.com/icedman/dash2dock-lite) but shares no code with it, and neither does the magic lamp with [Compiz alike magic lamp effect](https://github.com/hermes83/compiz-alike-magic-lamp-effect). The preview uses the wallpaper "Derwentwater" by mendhak, shipped with Ubuntu.
+Theme sources and assets come from MacTahoe by vinceliuice, MIT licensed, see [COPYING](COPYING). The Sass of the Shell theme started out as that of GNOME Shell, copyright 2009, 2015 Red Hat, Inc. and 2009 Intel Corporation, under the GNU Lesser General Public License, version 2.1: see the notice in [_common.scss](src/theme/sass/gnome-shell/_common.scss) and the license in [COPYING.LGPL-2.1](COPYING.LGPL-2.1). The lens shader comes from samvivan-gnome-widget. The dock is inspired by [Dash2Dock Lite](https://github.com/icedman/dash2dock-lite) but shares no code with it, and neither does the magic lamp with [Compiz alike magic lamp effect](https://github.com/hermes83/compiz-alike-magic-lamp-effect), nor the top bar with Vitals, Media Controls, Status Tray and Logo Menu, which it can take the place of. The preview uses the wallpaper "Derwentwater" by mendhak, shipped with Ubuntu.
