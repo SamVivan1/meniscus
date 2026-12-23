@@ -139,7 +139,7 @@ Changes show at once.
 
 ## Update and remove
 
-To update, get the latest version and install it over the old one. Your settings stay.
+To update, get the latest version and install it over the old one. Your settings stay. If something else changed `~/.config/gtk-4.0/gtk.css` in the meantime, it is kept as `gtk.css.changed`.
 
 ```bash
 git pull
@@ -180,7 +180,7 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 - The dock always makes way for windows; it cannot reserve room for itself.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
-- App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. libadwaita apps that were already open keep their see-through windows until you restart them.
+- App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. GTK 4 apps that were already open keep their see-through windows until you restart them.
 - If the extension is turned off while the screen is locked, over SSH for example, apps stay see-through until the next login.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
 - Moving a window over three others at 1600x1000 takes about 40% of a Radeon 760M, 27% when saving power, and 17% without glass. A still desktop takes none.

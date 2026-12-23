@@ -121,6 +121,11 @@ def inside():
     drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts()[0] == "'SF Pro Display 13'", fonts()
     assert fonts()[2].startswith("'SF Pro Display Bold "), fonts()
+
+    # One picked since is not replaced by an update.
+    subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
+    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts()[0] == "'Mine 13'", fonts()
     drive([DOWN, ENTER, DOWN, ENTER])
     assert read('dconf', 'dump', '/') == before
 

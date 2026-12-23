@@ -35,6 +35,13 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" 
   "$HOME/theme/trial.sh" --as-user off
   [[ "$(dconf dump /)" == "$before" ]]
 
+  # Turned on by hand before, as version 0.11 said to: that theme must not come back once it is gone.
+  dconf write /org/gnome/desktop/interface/gtk-theme "\"SamvivanGlass-Dark\""
+  "$HOME/theme/trial.sh" --as-user on
+  "$HOME/theme/trial.sh" --as-user off
+  [[ -z "$(dconf read /org/gnome/desktop/interface/gtk-theme)" ]]
+  dconf write /org/gnome/desktop/interface/gtk-theme "\"Yaru\""
+
   # What was turned on or picked in the meantime stays.
   "$HOME/theme/trial.sh" --as-user on
   dconf write /org/gnome/shell/enabled-extensions "[\"mine@example.org\", \"new@example.org\", \"$1\", \"glass-surfaces@samvivan\"]"

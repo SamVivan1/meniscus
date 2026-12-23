@@ -65,20 +65,24 @@ def set_font():
     for key in FONTS:
         folder, _, name = key[1:].rpartition('/')
         font = run('gsettings', 'get', folder.replace('/', '.'), name)
-        # In use already: either from last time, or picked by hand, and then it stays when the theme goes.
-        if FONT in font:
+        # Set last time, and whatever was picked since stays. Or picked by hand before, and then it stays when the theme goes.
+        if key in saved or FONT in font:
             continue
-        if key not in saved:
-            with open(SAVED, 'a') as file:
-                file.write(f'{key}\t{run("dconf", "read", key)}\n')
+        with open(SAVED, 'a') as file:
+            file.write(f'{key}\t{run("dconf", "read", key)}\n')
         size = re.search(r"([\d.]+)'$", font)
         restore(key, f"'{FONT}{' Bold' if ' Bold' in font else ''} {size[1] if size else 11}'")
 
 
 def turn_on(variant, keep_others, font):
+    if not os.path.exists(f'{DATA}/samvivan-glass/apps.sh'):
+        sys.exit('The theme is not installed yet. Run ./install.sh first.')
+
     # Only the first time, so that installing twice does not save our own settings.
     if not os.path.exists(SAVED):
-        lines = [f'{key}\t{run("dconf", "read", key)}' for key in (GTK, SCHEME, SHELL, ENABLED, DISABLED, OFF)]
+        before = {key: run('dconf', 'read', key) for key in (GTK, SCHEME, SHELL, ENABLED, DISABLED, OFF)}
+        # Turned on by hand, as version 0.11 said to: ours is nothing to come back to.
+        lines = [f'{key}\t{"" if key in (GTK, SHELL) and "SamvivanGlass" in value else value}' for key, value in before.items()]
         bundled = os.path.join(os.path.dirname(os.path.realpath(__file__)), THEMES)
 
         if not has_themes() and os.path.isdir(bundled):

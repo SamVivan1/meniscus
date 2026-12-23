@@ -85,9 +85,17 @@ echo '/* mine */' > "$gtk4/gtk.css"
 bash -c "$login"
 [[ "$(cat "$gtk4/gtk.css")" == '/* mine */' ]]
 
+# Neither an update nor removing it may throw that away.
+"$root/install.sh" dark >/dev/null
+cmp "$gtk4/gtk.css" "$css/gtk-Dark.css"
+[[ "$(cat "$gtk4/gtk.css.changed")" == '/* mine */' ]]
+echo '/* newer */' > "$gtk4/gtk.css"
+
 # It has to come off on any GNOME: this is still the wrong one.
 PATH="$bin" "$root/uninstall.sh" >/dev/null
 PATH="$bin" "$root/uninstall.sh" >/dev/null
+[[ "$(cat "$gtk4/gtk.css.changed")" == '/* newer */' && "$(cat "$gtk4/gtk.css.changed.~1~")" == '/* mine */' ]]
+rm "$gtk4/gtk.css.changed"*
 [[ "$before" == "$(cd "$gtk4" && find . -type f -exec sha256sum {} + | sort)" ]]
 [[ -z "$(ls "$home/.themes")" ]]
 [[ ! -e "$data" && -z "$(find "$home/.config/systemd" -name '*samvivan*')" ]]
