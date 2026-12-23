@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Turns the installed theme on, and puts the settings from before back.
 
-Usage: settings.py on dark|light [--keep-others]
+Usage: settings.py on dark|light [--keep-others] [--font]
        settings.py off
+
+--font makes SF Pro Display the font of the system, if it is installed. The wizard always asks for it.
 """
 import ast
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,6 +26,10 @@ SHELL = '/org/gnome/shell/extensions/user-theme/name'
 ENABLED = '/org/gnome/shell/enabled-extensions'
 DISABLED = '/org/gnome/shell/disabled-extensions'
 OFF = '/org/gnome/shell/disable-user-extensions'
+
+FONT = 'SF Pro Display'
+FONTS = ['/org/gnome/desktop/interface/font-name', '/org/gnome/desktop/interface/document-font-name',
+         '/org/gnome/desktop/wm/preferences/titlebar-font']
 
 
 def run(*command):
@@ -46,7 +53,29 @@ def has_themes():
     return any(os.path.isdir(f'{data}/gnome-shell/extensions/{THEMES}') for data in (DATA, '/usr/share'))
 
 
-def turn_on(variant, keep_others):
+def has_font():
+    families = subprocess.run(['fc-list', ':', 'family'], capture_output=True, text=True).stdout
+    return any(FONT in line.split(',') for line in families.splitlines())
+
+
+def set_font():
+    with open(SAVED) as file:
+        saved = [line.partition('\t')[0] for line in file]
+
+    for key in FONTS:
+        folder, _, name = key[1:].rpartition('/')
+        font = run('gsettings', 'get', folder.replace('/', '.'), name)
+        # In use already: either from last time, or picked by hand, and then it stays when the theme goes.
+        if FONT in font:
+            continue
+        if key not in saved:
+            with open(SAVED, 'a') as file:
+                file.write(f'{key}\t{run("dconf", "read", key)}\n')
+        size = re.search(r"([\d.]+)'$", font)
+        restore(key, f"'{FONT}{' Bold' if ' Bold' in font else ''} {size[1] if size else 11}'")
+
+
+def turn_on(variant, keep_others, font):
     # Only the first time, so that installing twice does not save our own settings.
     if not os.path.exists(SAVED):
         lines = [f'{key}\t{run("dconf", "read", key)}' for key in (GTK, SCHEME, SHELL, ENABLED, DISABLED, OFF)]
@@ -77,6 +106,11 @@ def turn_on(variant, keep_others):
     restore(GTK, f"'SamvivanGlass-{variant.title()}'")
     restore(SHELL, f"'SamvivanGlass-{variant.title()}'")
 
+    if font and has_font():
+        set_font()
+    elif font:
+        print(f'{FONT} is not installed, so the font stays as it is.', file=sys.stderr)
+
 
 def turn_off():
     saved = {}
@@ -92,6 +126,9 @@ def turn_off():
             restore(SCHEME, saved[SCHEME])
     if 'SamvivanGlass' in run('dconf', 'read', SHELL):
         restore(SHELL, saved.get(SHELL))
+    for key in FONTS:
+        if key in saved and FONT in run('dconf', 'read', key):
+            restore(key, saved[key])
 
     was_enabled, was_disabled = (parse(saved.get(key, '')) for key in (ENABLED, DISABLED))
     gone = [OURS] + ([THEMES] if saved and THEMES not in was_enabled else [])
@@ -126,8 +163,8 @@ if __name__ == '__main__':
     try:
         if args == ['off']:
             turn_off()
-        elif args[:1] == ['on'] and args[1:2] in (['dark'], ['light']) and args[2:] in ([], ['--keep-others']):
-            turn_on(args[1], len(args) == 3)
+        elif args[:1] == ['on'] and args[1:2] in (['dark'], ['light']) and {*args[2:]} <= {'--keep-others', '--font'}:
+            turn_on(args[1], '--keep-others' in args, '--font' in args)
         else:
             sys.exit(__doc__.strip())
     except subprocess.CalledProcessError as error:

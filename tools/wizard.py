@@ -357,6 +357,7 @@ class System:
         missing = [package for tool, package in packages.items() if not shutil.which(tool)]
         themes = 'user-theme@gnome-shell-extensions.gcampax.github.com'
         found = any(os.path.isdir(f'{data}/gnome-shell/extensions/{themes}') for data in (DATA, '/usr/share'))
+        font = any('SF Pro Display' in line.split(',') for line in output('fc-list', ':', 'family').splitlines())
         free = shutil.disk_usage(os.path.expanduser('~')).free // 2 ** 20
         return [
             ('GNOME Shell 51', f'Version {shell} is here' if shell == '51'
@@ -364,6 +365,8 @@ class System:
             ('Build tools', f'sudo apt install {" ".join(missing)}' if missing else 'Everything is here', not missing),
             ('User Themes extension', 'Gives the Shell its new look' if found
                 else 'Missing: get it from extensions.gnome.org first, or the Shell keeps its look', found or None),
+            ('SF Pro Display', 'Becomes the font of the system' if font
+                else 'Not installed, so your font stays as it is', font or None),
             ('Disk space', f'{free / 1024:.0f} GB free' if free > 1024 else f'{free} MB free, 200 MB needed', free > 200),
         ]
 
@@ -437,7 +440,7 @@ class Wizard:
                 ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
                  'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
-                 ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions') if active
+                 ('Replaces other docks and blurs, and sets the font' if self.use['others'] else 'Next to your other extensions, and sets the font') if active
                  else f'Do that later with ./settings.py on {style.lower()}', None)]
         if self.use['snap']:
             rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
@@ -503,7 +506,7 @@ class Wizard:
         steps = [('Build and copy the theme', ['./install.sh', style], False)]
         if self.use['activate']:
             steps.append(('Save your settings and turn it on',
-                          ['./settings.py', 'on', style] + ([] if self.use['others'] else ['--keep-others']), False))
+                          ['./settings.py', 'on', style, '--font'] + ([] if self.use['others'] else ['--keep-others']), False))
         self.begin(steps, ('Share it with Snap apps', ['./snap.sh', 'install'], True) if self.use['snap'] else None)
 
     def remove(self):

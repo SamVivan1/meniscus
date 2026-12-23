@@ -55,6 +55,7 @@ Now start the installer in a terminal, as yourself and without `sudo`:
 2. **Pick a style**: dark or light. The installer shows it right away.
 3. **What should it do?**
    - *Turn it on right away* saves your current settings first, so that removing the theme brings them back. Without it the files are only copied, and your apps look the same as before.
+     It also makes SF Pro Display the font of the system, in the size you had, if that font is installed. The theme does not include it: it belongs to Apple, whose license does not allow passing it on. Without it your font stays.
    - *Replace other docks and blurs* turns off Ubuntu Dock, Dash to Dock, Dash2Dock Lite and Blur my Shell. Leave it on, or you get two docks and blur on top of blur.
    - *Snap apps too* asks for your password, because Snaps are shared by the whole computer.
 4. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
@@ -74,7 +75,7 @@ Or `light`. This only copies the files; your apps look the same as before. To sa
 ./settings.py on dark
 ```
 
-Add `--keep-others` to leave other docks and Blur my Shell on. Then log out and back in.
+Add `--keep-others` to leave other docks and Blur my Shell on, and `--font` for SF Pro Display. Then log out and back in.
 
 ### In another account first
 

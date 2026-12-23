@@ -68,6 +68,20 @@ def check_page():
     return summary, rows[0][1], rows[0][3], [title for title, _ in buttons]
 
 
+def fonts():
+    return [read('gsettings', 'get', *key.split()) for key in (
+        'org.gnome.desktop.interface font-name', 'org.gnome.desktop.interface document-font-name',
+        'org.gnome.desktop.wm.preferences titlebar-font')]
+
+
+def font_list(families):
+    """What the computer says its fonts are. The real one may not have SF Pro Display."""
+    path = f'{os.environ["HOME"]}/bin/fc-list'
+    with open(path, 'w') as file:
+        file.write(f'#!/bin/sh\necho "{families}"\n')
+    os.chmod(path, 0o755)
+
+
 def inside():
     home = os.environ['HOME']
     ours = [f'{home}/.themes/SamvivanGlass-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
@@ -82,10 +96,26 @@ def inside():
     assert not os.path.exists(f'{home}/.config/gtk-4.0/gtk.css'), 'Apps changed without being asked'
     drive([DOWN, ENTER, DOWN, ENTER])
 
-    # The same, but turned on.
+    # Turned on without the font: whatever is in use stays.
+    subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
+    before, own = read('dconf', 'dump', '/'), fonts()
+    font_list('Other Sans')
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts() == own, fonts()
+
+    # Updated after the font came: it is set, in the size from before.
+    font_list('SF Pro Display,SF Pro Display Medium')
+    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts()[0] == "'SF Pro Display 13'", fonts()
+    assert fonts()[2].startswith("'SF Pro Display Bold "), fonts()
+    drive([DOWN, ENTER, DOWN, ENTER])
+    assert read('dconf', 'dump', '/') == before
+
+    # The same with everything here from the start.
     drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert all(map(os.path.isdir, ours))
     assert os.path.exists(f'{home}/.config/gtk-4.0/gtk.css')
+    assert all('SF Pro Display' in font for font in fonts()), fonts()
     assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
     assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
 
