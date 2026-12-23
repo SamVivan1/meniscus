@@ -68,6 +68,17 @@ def check_page():
     return summary, rows[0][1], rows[0][3], [title for title, _ in buttons]
 
 
+def says_font():
+    """Whether the last page before installing promises the font."""
+    sys.path.insert(0, f'{os.environ["HOME"]}/theme/tools')
+    import wizard
+
+    page = wizard.Wizard(wizard.System())
+    page.open('check')
+    page.open('review')
+    return any('sets the font' in row[3] for row in page.describe()[2])
+
+
 def fonts():
     return [read('gsettings', 'get', *key.split()) for key in (
         'org.gnome.desktop.interface font-name', 'org.gnome.desktop.interface document-font-name',
@@ -100,11 +111,13 @@ def inside():
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
     before, own = read('dconf', 'dump', '/'), fonts()
     font_list('Other Sans')
+    assert not says_font()
     drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts() == own, fonts()
 
     # Updated after the font came: it is set, in the size from before.
     font_list('SF Pro Display,SF Pro Display Medium')
+    assert says_font()
     drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts()[0] == "'SF Pro Display 13'", fonts()
     assert fonts()[2].startswith("'SF Pro Display Bold "), fonts()

@@ -364,7 +364,7 @@ class System:
                 else f'{f"Found {shell}" if shell else "Not found"}. The glass only works on 51', shell == '51'),
             ('Build tools', f'sudo apt install {" ".join(missing)}' if missing else 'Everything is here', not missing),
             ('User Themes extension', 'Gives the Shell its new look' if found
-                else 'Missing: get it from extensions.gnome.org first, or the Shell keeps its look', found or None),
+                else 'Missing: extensions.gnome.org has it', found or None),
             ('SF Pro Display', 'Becomes the font of the system' if font
                 else 'Not installed, so your font stays as it is', font or None),
             ('Disk space', f'{free / 1024:.0f} GB free' if free > 1024 else f'{free} MB free, 200 MB needed', free > 200),
@@ -435,12 +435,14 @@ class Wizard:
     def _review(self):
         style = 'Dark' if self.dark else 'Light'
         active = self.use['activate']
+        font = any(title == 'SF Pro Display' and state for title, _, state in self.checks)
         rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
                 ('state', True, 'Glass Surfaces extension', 'Glass, blur, dock and motion', None),
                 ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
                  'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
-                 ('Replaces other docks and blurs, and sets the font' if self.use['others'] else 'Next to your other extensions, and sets the font') if active
+                 ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions')
+                 + (', and sets the font' if font else '') if active
                  else f'Do that later with ./settings.py on {style.lower()}', None)]
         if self.use['snap']:
             rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
@@ -591,7 +593,7 @@ class Wizard:
         if self.job:
             self.job.poll()
             self.progress.target = self.job.part
-            if self.job.done and not self.job.failed and self.focus == 0:
+            if self.job.done and self.focus == 0:
                 self.focus = len(self.job.steps)
         for spring in self.springs():
             spring.jump(spring.target) if self.system.still else spring.step(seconds)
