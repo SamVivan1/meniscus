@@ -33,8 +33,6 @@ INDEX
 
   sassc -M -t expanded "$src/gnome-shell-$variant.scss" "$shell/gnome-shell.css"
   cp "$src/assets/gnome-shell/"{common-assets,"assets-$variant",theme}/* "$shell/assets/"
-  cp "$src/assets/gnome-shell/activities-apple.svg" "$shell/assets/activities.svg"
-  cp "$src/assets/gnome-shell/activities-apple.svg" "$shell/assets/activities-white.svg"
   cp -r "$src/assets/gnome-shell/icons" "$src/assets/gnome-shell/pad-osd.css" "$shell/"
   mv "$shell/assets/"{no-events,no-notifications,process-working}.svg "$shell/"
 

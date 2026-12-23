@@ -76,46 +76,6 @@ $panel_height: $menuitem_size;
   }
 }
 
-%apple_activites {
-  -natural-hpadding: $base_padding * 2;
-  background-image: url("assets/activities.svg");
-  background-position: center center;
-  background-size: 24px 24px;
-  width: 24px;
-  height: 24px;
-  color: transparent;
-  font-size: 0;
-
-  > * {
-    width: $medium_size;
-  }
-
-  StBoxLayout {
-    spacing: 0;
-  }
-
-  .workspace-dot {
-    background-color: transparent;
-  }
-
-  &:active, &:overview, &:focus, &:checked {
-    border: none;
-    color: transparent;
-  }
-
-  &:overview {
-    background-color: transparent;
-  }
-
-  @if $variant =='light' {
-    @if $panel_font =='black' or $trans =='false' {
-      &:overview {
-        background-image: url("assets/activities-white.svg");
-      }
-    }
-  }
-}
-
 #panel {
   font-weight: 500;
   @extend %numeric;
@@ -313,13 +273,7 @@ $panel_height: $menuitem_size;
       background-gradient-direction: none;
       // border: none;
 
-      @if $activities =='icon' {
-        @extend %apple_activites;
-      }
-
-      @else {
-        @extend %normal_activites;
-      }
+      @extend %normal_activites;
     }
 
     // screen activity indicators
@@ -444,13 +398,11 @@ $panel_height: $menuitem_size;
         }
       }
 
-      @if $activities =='default' {
-        &#panelActivities {
-          color: $light_fg_color;
+      &#panelActivities {
+        color: $light_fg_color;
 
-          .workspace-dot {
-            background-color: $light_fg_color;
-          }
+        .workspace-dot {
+          background-color: $light_fg_color;
         }
       }
     }
