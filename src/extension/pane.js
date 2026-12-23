@@ -9,7 +9,7 @@ import { LensEffect } from './lens.js';
 import { Jelly } from './motion.js';
 
 // Same frost as samvivan-gnome-widget: a heavier one would smear away the distortion at the rim.
-const BLUR_RADIUS = 9;
+export const BLUR_RADIUS = 9;
 
 // Backdrop kept around the pane so the blur and the lens never sample past its edge.
 export const LENS_MARGIN = 24;
@@ -21,7 +21,7 @@ function bind(source, coordinate, offset = 0) {
 /** Blur and lens over a backdrop, without any idea of where it is or what is behind it. */
 export const GlassSheet = GObject.registerClass(
 	class GlassSurfacesSheet extends St.Widget {
-		_init(margin, blur, params) {
+		_init(margin, blur, params, pills = 0) {
 			super._init({reactive: false, ...params});
 
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
@@ -33,6 +33,7 @@ export const GlassSheet = GObject.registerClass(
 			];
 
 			this._lensEffect = new LensEffect();
+			this._lensEffect.pills = pills;
 			this._lens = new Clutter.Actor({x: -this._margin, y: -this._margin});
 			size().forEach(constraint => this._lens.add_constraint(constraint));
 			this._lens.add_effect(this._lensEffect);
@@ -61,6 +62,30 @@ export const GlassSheet = GObject.registerClass(
 
 		vfunc_get_preferred_height() {
 			return [0, 0];
+		}
+
+		// Sized by hand: a clone scales its source to fit, and overviewGroup asks for no size of its own.
+		_addClone(source) {
+			const clone = new Clutter.Clone({
+				source, width: global.screen_width, height: global.screen_height,
+			});
+
+			this._backdrop.add_child(clone);
+			return clone;
+		}
+
+		_addWindows() {
+			const { overviewGroup } = Main.layoutManager;
+			const windows = this._addClone(global.window_group);
+			const overview = this._addClone(overviewGroup);
+			const sync = () => {
+				// Opacity, because hiding would queue a relayout while the menu itself is hidden.
+				overview.opacity = overviewGroup.visible ? 255 : 0;
+				windows.opacity = overviewGroup.visible ? 0 : 255;
+			};
+
+			overviewGroup.connectObject('notify::visible', sync, this);
+			sync();
 		}
 
 		/** Looks through to stage position x, y. */
@@ -165,30 +190,6 @@ export const GlassPane = GObject.registerClass(
 			if (this.get_parent()) {
 				this.allocate(this._box);
 			}
-		}
-
-		// Sized by hand: a clone scales its source to fit, and overviewGroup asks for no size of its own.
-		_addClone(source) {
-			const clone = new Clutter.Clone({
-				source, width: global.screen_width, height: global.screen_height,
-			});
-
-			this._backdrop.add_child(clone);
-			return clone;
-		}
-
-		_addWindows() {
-			const { overviewGroup } = Main.layoutManager;
-			const windows = this._addClone(global.window_group);
-			const overview = this._addClone(overviewGroup);
-			const sync = () => {
-				// Opacity, because hiding would queue a relayout while the menu itself is hidden.
-				overview.opacity = overviewGroup.visible ? 255 : 0;
-				windows.opacity = overviewGroup.visible ? 0 : 255;
-			};
-
-			overviewGroup.connectObject('notify::visible', sync, this);
-			sync();
 		}
 
 		// The backdrop must stay still on screen, so any parent that moves matters.

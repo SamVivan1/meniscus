@@ -1,0 +1,216 @@
+// One highlight per menu, which glides from row to row like a drop instead of going out here and on again there.
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+
+import { PopupBaseMenuItem } from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+import { Spring } from './liquid.js';
+import { motionAllowed } from './motion.js';
+import { GlassPane } from './pane.js';
+
+// Rows of our own cards, which are plain buttons.
+const ROWS = ['glass-row', 'glass-tray-cell'];
+const BOXES = ['popup-menu-content', 'quick-toggle-menu'];
+const [FADE_IN, FADE_OUT] = [120, 260];
+
+const isRow = actor => actor instanceof PopupBaseMenuItem || ROWS.some(name => actor.has_style_class_name?.(name));
+const isChosen = row => row instanceof PopupBaseMenuItem ? row.active : row.hover || row.has_key_focus();
+
+/** What holds all rows that the highlight can reach: what scrolls, or else the menu. */
+function hostOf(row) {
+	for (let actor = row.get_parent(); actor; actor = actor.get_parent()) {
+		if (actor.get_parent() instanceof St.ScrollView || BOXES.some(name => actor.has_style_class_name?.(name))) {
+			return actor instanceof St.BoxLayout ? actor : null;
+		}
+	}
+
+	return null;
+}
+
+const Glide = GObject.registerClass(
+	class GlassSurfacesGlide extends St.Widget {
+		_init(host) {
+			super._init();
+			// It changes its size with every frame, and nothing around it has to be laid out for that.
+			this.set_no_layout(true);
+			this._drop = new St.Widget({ style_class: 'glass-glide', opacity: 0 });
+			this.add_child(this._drop);
+			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+			this._springs = [0, 0, 0, 0].map(value => new Spring(value, 420, 0.72));
+			// Below the rows, on top of the glass.
+			host.insert_child_at_index(this, host.get_first_child() instanceof GlassPane ? 1 : 0);
+			host.add_style_class_name('glass-gliding');
+			this._timeline = new Clutter.Timeline({ actor: this._drop, duration: 1000, repeat_count: -1 });
+			this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
+			this.connect('destroy', () => {
+				this._timeline.stop();
+				host.remove_style_class_name('glass-gliding');
+			});
+		}
+
+		get row() {
+			return this._row ?? null;
+		}
+
+		vfunc_get_preferred_width() {
+			return [0, 0];
+		}
+
+		vfunc_get_preferred_height() {
+			return [0, 0];
+		}
+
+		// In the corner of its host, whatever slot that hands out.
+		vfunc_allocate(_box) {
+			super.vfunc_allocate(new Clutter.ActorBox());
+		}
+
+		/** @param {?St.Widget} row to go to, or nothing to fade out, `softly` or at once */
+		go(row, softly = true) {
+			if (row === this.row) {
+				return;
+			}
+
+			this._row = row;
+
+			if (row) {
+				const radius = row.get_theme_node().get_border_radius(St.Corner.TOPLEFT) / this._scale;
+
+				this._drop.style = `border-radius: ${radius}px;`;
+
+				if (this._drop.opacity === 0 || !motionAllowed()) {
+					this._aim();
+					this._springs.forEach(spring => spring.settle());
+					this._draw();
+				}
+
+				this._timeline.start();
+			}
+
+			this._drop.ease({
+				opacity: row ? 255 : 0,
+				duration: motionAllowed() && softly ? row ? FADE_IN : FADE_OUT : 0,
+				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			});
+		}
+
+		/** To where the row is now, which may be moving itself. */
+		_aim() {
+			const row = this._row;
+			const { allocation } = row;
+			const [width, height] = [allocation.get_width() * row.scale_x, allocation.get_height() * row.scale_y];
+			const place = [
+				row.translation_x + (allocation.get_width() - width) / 2,
+				row.translation_y + (allocation.get_height() - height) / 2,
+				width,
+				height,
+			];
+
+			for (let actor = row; actor && actor !== this.get_parent(); actor = actor.get_parent()) {
+				place[0] += actor.allocation.x1;
+				place[1] += actor.allocation.y1;
+			}
+
+			this._springs.forEach((spring, index) => (spring.target = place[index]));
+		}
+
+		_tick(seconds) {
+			if (this._row) {
+				this._aim();
+			}
+
+			this._springs.forEach(spring => spring.step(seconds));
+
+			// While a row is lit it stays awake only as long as something moves.
+			if (this._springs.every(spring => spring.rests(0.1)) && !this._row?.get_transition('translation-y')) {
+				this._timeline.stop();
+			}
+
+			this._draw();
+		}
+
+		/** Wakes up when the row that it is on moves. */
+		wake() {
+			if (this._row && !this._timeline.is_playing()) {
+				this._timeline.start();
+			}
+		}
+
+		_draw() {
+			const [x, y, width, height] = this._springs.map(spring => spring.value);
+			// Longer the faster it goes, like a drop.
+			const [longer, higher] = this._springs.map(spring => Math.min(12 * this._scale, Math.abs(spring.velocity) / 90));
+
+			this._drop.set_size(Math.max(0, width + longer), Math.max(0, height + higher));
+			this._drop.translation_x = x - longer / 2;
+			this._drop.translation_y = y - higher / 2;
+		}
+	}
+);
+
+export class Glides {
+	constructor() {
+		// Host -> its highlight.
+		this._glides = new Map();
+		this._rows = new Set();
+		// A row of a menu takes the keyboard as soon as it is the one, also below the pointer.
+		global.stage.connectObject('notify::key-focus', () => this.reach(global.stage.key_focus), this);
+	}
+
+	destroy() {
+		global.stage.disconnectObject(this);
+		this._rows.forEach(row => row.disconnectObject(this));
+		this._rows.clear();
+		[...this._glides.values()].forEach(glide => glide.destroy());
+		this._glides.clear();
+	}
+
+	/** The pointer or the keyboard is on `actor`. From here on its row tells by itself when it is the one. */
+	reach(actor) {
+		while (actor && !isRow(actor)) {
+			actor = actor.get_parent();
+		}
+
+		if (!actor || this._rows.has(actor) || St.Settings.get().high_contrast) {
+			return;
+		}
+
+		const row = actor;
+		const sync = () => this._sync(row);
+
+		this._rows.add(row);
+		row.connectObject(
+			row instanceof PopupBaseMenuItem ? 'notify::active' : 'notify::hover', sync,
+			'key-focus-in', sync,
+			'key-focus-out', sync,
+			// Its page made way for another one.
+			'notify::mapped', sync,
+			'notify::allocation', () => this._glides.get(hostOf(row))?.wake(),
+			'notify::translation-y', () => this._glides.get(hostOf(row))?.wake(),
+			'destroy', () => {
+				this._rows.delete(row);
+				this._glides.forEach(glide => glide.row === row && glide.go(null));
+			},
+			this);
+		sync();
+	}
+
+	_sync(row) {
+		if (!row.mapped || !isChosen(row)) {
+			this._glides.forEach(glide => glide.row === row && glide.go(null, row.mapped));
+			return;
+		}
+
+		const host = hostOf(row);
+		let glide = this._glides.get(host);
+
+		if (host && !glide) {
+			glide = new Glide(host);
+			glide.connect('destroy', () => this._glides.delete(host));
+			this._glides.set(host, glide);
+		}
+
+		glide?.go(row);
+	}
+}

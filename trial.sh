@@ -1,19 +1,20 @@
 #!/usr/bin/env bash
 # Tries the theme in another account of this computer, which must be logged out. Yours stays as it is.
-# Usage: ./trial.sh USER        install and turn everything on there (asks for your password)
-#        ./trial.sh USER off    take it all back
+# Usage: ./trial.sh USER             install and turn it on there (asks for your password)
+#        ./trial.sh USER on PARTS    the same with these parts, such as everything, see settings.py
+#        ./trial.sh USER off         take it all back
 set -euo pipefail
 
 root="$(dirname "$(readlink -f "$0")")"
 themes='user-theme@gnome-shell-extensions.gcampax.github.com'
 
-usage() { sed -n '3,4s/^# //p' "$0" >&2; exit 2; }
+usage() { sed -n '3,5s/^# //p' "$0" >&2; exit 2; }
 
 # What runs in the other account, on a session bus of its own.
 if [[ "${1:-}" == --as-user ]]; then
   if [[ "$2" == on ]]; then
     "$root/install.sh" dark >/dev/null
-    "$root/settings.py" on dark
+    "$root/settings.py" on dark ${3:+--parts "$3"}
   else
     "$root/uninstall.sh" >/dev/null
     "$root/settings.py" off
@@ -23,7 +24,8 @@ fi
 
 user="${1:-}"
 action="${2:-on}"
-[[ -n "$user" && "$action" =~ ^(on|off)$ ]] && id "$user" >/dev/null || usage
+parts="${3:-}"
+[[ -n "$user" && "$action" =~ ^(on|off)$ && "$parts" =~ ^[a-z,]*$ ]] && id "$user" >/dev/null || usage
 [[ "$(id -u "$user")" -ge 1000 && "$user" != "$(id -un)" ]] || { echo 'Pick another ordinary account.' >&2; exit 2; }
 
 if loginctl show-user "$user" >/dev/null 2>&1; then
@@ -48,8 +50,8 @@ tar -C "$copy" -c . | sudo -u "$user" -H env -i HOME="$(getent passwd "$user" | 
   mkdir -m 700 "$work/run"
   mkdir "$work/theme"
   tar --no-same-owner -C "$work/theme" -x
-  XDG_RUNTIME_DIR="$work/run" dbus-run-session -- "$work/theme/trial.sh" --as-user "$1"
-' bash "$action"
+  XDG_RUNTIME_DIR="$work/run" dbus-run-session -- "$work/theme/trial.sh" --as-user "$1" "$2"
+' bash "$action" "$parts"
 
 if [[ "$action" == on ]]; then
   echo "Installed for $user. Log in there to try it. To take it back: ./trial.sh $user off"

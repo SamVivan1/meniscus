@@ -36,7 +36,7 @@ export function sharpIcon(size, grow, create) {
 	return holder;
 }
 
-function open(uri, title) {
+export function open(uri, title) {
 	try {
 		Gio.AppInfo.launch_default_for_uri(uri, global.create_app_launch_context(0, -1));
 	} catch (error) {

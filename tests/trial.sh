@@ -17,7 +17,11 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" 
   dconf write /org/gnome/desktop/interface/gtk-theme "\"Yaru\""
   before="$(dconf dump /)"
   "$HOME/theme/trial.sh" --as-user on
-  "$HOME/theme/trial.sh" --as-user on
+  [[ -z "$(dconf read /org/gnome/shell/extensions/glass-surfaces/show-vitals)" ]]
+  "$HOME/theme/trial.sh" --as-user on everything
+  for part in logo media tray vitals awake; do
+    [[ "$(dconf read "/org/gnome/shell/extensions/glass-surfaces/show-$part")" == true ]]
+  done
   enabled="$(gsettings get org.gnome.shell enabled-extensions)"
   [[ "$enabled" == "['\''mine@example.org'\'', '\''$1'\'', '\''glass-surfaces@samvivan'\'']" ]]
   [[ "$(gsettings get org.gnome.shell disabled-extensions)" == *ubuntu-dock@ubuntu.com* ]]

@@ -21,10 +21,16 @@ import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
 import { MagicLamp } from './lamp.js';
+import { Modules } from './modules.js';
 import { WindowMotion, motion } from './motion.js';
+import { PanelGlass } from './pills.js';
 import { GlassPane } from './pane.js';
+import { WindowPop } from './pop.js';
 import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
+
+// What a module looks after by itself. Anything else starts everything anew, which would close an open card.
+const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned'];
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
@@ -48,7 +54,7 @@ export default class GlassSurfacesExtension extends Extension {
 		try {
 			this._start();
 		} catch (error) {
-			// Locking left apps see-through, and after an error the Shell never calls disable().
+			// After an error the Shell never calls disable().
 			makeSolid();
 			throw error;
 		}
@@ -62,7 +68,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._panes = new Map();
 		this._injections = new InjectionManager();
 		this._settings = this.getSettings();
-		this._settings.connectObject('changed', () => this._sync(), this);
+		this._settings.connectObject('changed', (_settings, key) => LIVE_KEYS.includes(key) || this._sync(), this);
 
 		this._watchPower();
 		St.Settings.get().connectObject('notify::high-contrast', () => this._sync(), this);
@@ -70,19 +76,34 @@ export default class GlassSurfacesExtension extends Extension {
 		Main.layoutManager.connectObject('monitors-changed', () => this._sync(), this);
 		St.ThemeContext.get_for_stage(global.stage).connectObject(
 			'notify::scale-factor', () => this._sync(), this);
+		Main.sessionMode.connectObject('updated', () => {
+			if (Main.sessionMode.isLocked === this._locked) {
+				return;
+			}
+
+			try {
+				this._sync();
+			} catch (error) {
+				// Apps would be see-through without any glass.
+				this._apps?.destroy(true);
+				this._apps = null;
+				throw error;
+			}
+		}, this);
 
 		this._sync();
 	}
 
 	disable() {
-		// The lock screen comes here too, and so does the Shell when it restarts extensions in order.
-		// Then it is still turned on, and apps keep their look. A removed one is still turned on too, but only
-		// then is it the one being deactivated (in a restart that is another extension) without a lock.
+		// The Shell also comes here to restart extensions in order, which it does when it locks and others stop.
+		// Then this one is still turned on, and apps keep their look. A removed one is still turned on too, but only
+		// then is it the one being deactivated: in a restart that is another extension.
 		const { enabled, state } = Main.extensionManager.lookup(this.uuid) ?? {};
-		const removed = state === ExtensionState.DEACTIVATING && !Main.sessionMode.isLocked;
+		const removed = state === ExtensionState.DEACTIVATING;
 
 		this._apps?.destroy(!enabled || removed);
 		this._apps = null;
+		Main.sessionMode.disconnectObject(this);
 		St.Settings.get().disconnectObject(this);
 		Main.layoutManager.disconnectObject(this);
 		St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
@@ -98,6 +119,13 @@ export default class GlassSurfacesExtension extends Extension {
 
 	_sync() {
 		this._clear();
+		this._locked = Main.sessionMode.isLocked;
+
+		// Glass, docks and menus look through to the windows, so none of that is there until the password is.
+		if (this._locked) {
+			this._modules = new Modules(this._settings, this.path, true);
+			return;
+		}
 
 		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
 			const { monitors, primaryMonitor } = Main.layoutManager;
@@ -120,12 +148,27 @@ export default class GlassSurfacesExtension extends Extension {
 		this._syncWindows();
 		this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion()];
 
+		if (this._settings.get_boolean('window-pop')) {
+			this._motions.push(new WindowPop(this._docks[0]?.outward ?? [0, 0]));
+		}
+
 		if (this._settings.get_boolean('magic-lamp')) {
 			this._motions.push(new MagicLamp());
 		}
 
 		if (this._settings.get_boolean('folder-depth') && !St.Settings.get().high_contrast) {
 			this._motions.push(new FolderDepth());
+		}
+
+		this._modules = new Modules(this._settings, this.path, false);
+
+		const { activities } = Main.panel.statusArea;
+
+		// Whoever wants nothing but glass keeps the top bar of GNOME.
+		// Not its container, which the Shell shows again by itself.
+		if (activities?.visible && this._modules.inBar && this._settings.get_boolean('hide-workspaces')) {
+			activities.hide();
+			this._activities = activities;
 		}
 	}
 
@@ -154,7 +197,7 @@ export default class GlassSurfacesExtension extends Extension {
 		if (onBattery !== this._onBattery) {
 			this._onBattery = onBattery;
 
-			if (this._settings.get_string('save-power') === 'battery') {
+			if (!this._locked && this._settings.get_string('save-power') === 'battery') {
 				this._syncWindows();
 			}
 		}
@@ -169,6 +212,8 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	_clear() {
+		this._modules?.destroy();
+		this._modules = null;
 		// They hook the same methods, so they go in reverse order.
 		this._motions?.reverse().forEach(motion => motion.destroy());
 		this._motions = null;
@@ -182,6 +227,10 @@ export default class GlassSurfacesExtension extends Extension {
 		[...this._panes.values()].forEach(pane => pane.destroy());
 		this._panelBlur?.destroy();
 		this._panelBlur = null;
+		this._pills?.destroy();
+		this._pills = null;
+		this._activities?.show();
+		this._activities = null;
 		this._switchWallpaper?.destroy();
 		this._switchWallpaper = null;
 		this._wallpaper?.destroy();
@@ -227,6 +276,11 @@ export default class GlassSurfacesExtension extends Extension {
 		if (this._settings.get_boolean('blur-panel')) {
 			this._panelBlur = new PanelBlur();
 			Main.layoutManager.panelBox.insert_child_at_index(this._panelBlur, 0);
+		}
+
+		if (this._settings.get_boolean('panel-pills')) {
+			this._pills = new PanelGlass();
+			Main.layoutManager.panelBox.insert_child_below(this._pills, Main.panel);
 		}
 	}
 
@@ -339,7 +393,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 		if (box?.has_style_class_name?.('popup-menu-content')) {
 			// Inside the menu itself: box pointers only lay out their one content actor.
-			this._attach(box, pane => box.insert_child_at_index(pane, 0));
+			this._attach(box, pane => box.insert_child_at_index(pane, 0), { margin: boxPointer.glassMargin });
 		}
 	}
 

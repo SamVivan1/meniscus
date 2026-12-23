@@ -46,8 +46,16 @@
       <summary>Brightness of the wallpaper behind the overview, in percent</summary>
     </key>
     <key name="blur-panel" type="b">
+      <default>false</default>
+      <summary>Blur what is behind all of the top bar</summary>
+    </key>
+    <key name="panel-pills" type="b">
       <default>true</default>
-      <summary>Blur what is behind the top bar</summary>
+      <summary>Put everything in the top bar into a pill of glass</summary>
+    </key>
+    <key name="hide-workspaces" type="b">
+      <default>true</default>
+      <summary>Hide the button in the top bar that shows the workspaces, while a part of this extension is there</summary>
     </key>
     <key name="dock-position" type="s">
       <choices>
@@ -74,6 +82,110 @@
     <key name="magic-lamp" type="b">
       <default>true</default>
       <summary>Pour minimized windows into the dock</summary>
+    </key>
+    <key name="window-pop" type="b">
+      <default>true</default>
+      <summary>Let windows pop up and fall away, and icons bounce while their app starts</summary>
+    </key>
+    <key name="show-logo" type="b">
+      <default>false</default>
+      <summary>Show a logo with a menu in the top bar</summary>
+    </key>
+    <key name="logo-icon" type="s">
+      <choices>
+        <choice value="theme"/>
+        <choice value="distro"/>
+        <choice value="file"/>
+      </choices>
+      <default>'theme'</default>
+      <summary>Where the logo comes from</summary>
+    </key>
+    <key name="logo-file" type="s">
+      <default>''</default>
+      <summary>Path of the picture to use as the logo</summary>
+    </key>
+    <key name="show-media" type="b">
+      <default>false</default>
+      <summary>Show what is playing in the top bar and on the lock screen</summary>
+    </key>
+    <key name="media-controls" type="b">
+      <default>false</default>
+      <summary>Always show the buttons in the top bar, not only below the pointer</summary>
+    </key>
+    <key name="lyrics-online" type="b">
+      <default>false</default>
+      <summary>Ask lrclib.net for lyrics, which tells it the title and the artist</summary>
+    </key>
+    <key name="show-tray" type="b">
+      <default>false</default>
+      <summary>Show the icons of background apps in the top bar</summary>
+    </key>
+    <key name="tray-pinned" type="as">
+      <default>[]</default>
+      <summary>Tray icons that are always in the top bar</summary>
+    </key>
+    <key name="tray-order" type="as">
+      <default>[]</default>
+      <summary>Tray icons in the order they were put in</summary>
+    </key>
+    <key name="show-awake" type="b">
+      <default>false</default>
+      <summary>Show Keep Awake in Quick Settings</summary>
+    </key>
+    <key name="show-vitals" type="b">
+      <default>false</default>
+      <summary>Show how the computer is doing in the top bar</summary>
+    </key>
+    <key name="vitals-pinned" type="as">
+      <default>['processor/usage', 'memory/usage']</default>
+      <summary>Sensors that show in the top bar</summary>
+    </key>
+    <key name="vitals-interval" type="i">
+      <range min="1" max="60"/>
+      <default>3</default>
+      <summary>Seconds between two readings</summary>
+    </key>
+    <key name="vitals-temperature" type="s">
+      <choices>
+        <choice value="celsius"/>
+        <choice value="fahrenheit"/>
+      </choices>
+      <default>'celsius'</default>
+      <summary>Unit of temperatures</summary>
+    </key>
+    <key name="vitals-binary" type="b">
+      <default>false</default>
+      <summary>Count bytes in steps of 1024 instead of 1000</summary>
+    </key>
+    <key name="vitals-bits" type="b">
+      <default>false</default>
+      <summary>Show the speed of the network and of disks in bits</summary>
+    </key>
+    <key name="vitals-precise" type="b">
+      <default>false</default>
+      <summary>Show one more decimal</summary>
+    </key>
+    <key name="vitals-storage" type="s">
+      <default>'/'</default>
+      <summary>Folder on the disk to look at</summary>
+    </key>
+    <key name="vitals-battery" type="s">
+      <default>''</default>
+      <summary>Name of the battery to look at, or empty for the first</summary>
+    </key>
+    <key name="vitals-warm" type="i">
+      <range min="30" max="120"/>
+      <default>80</default>
+      <summary>Temperature in °C from which it is shown as warm, and 10 more as hot</summary>
+    </key>
+    <key name="vitals-busy" type="i">
+      <range min="10" max="100"/>
+      <default>85</default>
+      <summary>Usage in percent from which it is shown as warm, and halfway to 100 as hot</summary>
+    </key>
+    <key name="vitals-public-address" type="b">
+      <default>false</default>
+      <summary>Ask api.ipify.org for the public address, once an hour while it is shown</summary>
     </key>
     <key name="folder-depth" type="b">
       <default>true</default>

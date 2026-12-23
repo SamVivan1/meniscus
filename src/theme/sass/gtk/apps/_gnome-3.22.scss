@@ -180,7 +180,7 @@ $nautilus_sidebar_image: image($dark_sidebar_bg);
         color: $dark_sidebar_fg;
         background-color: transparent;
         outline: none;
-        transition: background-image 0;
+        @include liquid;
 
         .sidebar-icon {
           color: if($variant == "light", $selected_bg_color, lighten($selected_bg_color, 20%));
@@ -204,14 +204,12 @@ $nautilus_sidebar_image: image($dark_sidebar_bg);
           margin: 0 0;
 
           &:hover {
-            transition: background-image 0;
             background-color: gtkalpha($fg_color, 0.1);
           }
 
           &:active,
           &:active:hover {
             outline: none;
-            transition: background-image ease-out 200ms;
             background-color: gtkalpha($fg_color, 0.2);
           }
 
@@ -220,7 +218,6 @@ $nautilus_sidebar_image: image($dark_sidebar_bg);
           &:selected:hover {
             outline: none;
             color: $fg_color;
-            transition: background-image ease-out 200ms;
             background-color: $sidebar_theme_color;
 
             &,
@@ -239,7 +236,6 @@ $nautilus_sidebar_image: image($dark_sidebar_bg);
 
           &:active,
           &:active:hover {
-            transition: background-color ease-out 200ms;
             background-color: gtkalpha($fg_color, 0.2);
           }
 
@@ -247,7 +243,6 @@ $nautilus_sidebar_image: image($dark_sidebar_bg);
           &:selected,
           &:selected:hover {
             color: $fg_color;
-            transition: background-color ease-out 200ms;
             background-color: $sidebar_theme_color;
 
             &,

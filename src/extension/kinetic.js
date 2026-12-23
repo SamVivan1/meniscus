@@ -17,6 +17,7 @@ import { SwitcherList, SwitcherPopup } from 'resource:///org/gnome/shell/ui/swit
 import { WindowPreview } from 'resource:///org/gnome/shell/ui/windowPreview.js';
 import { WorkspaceSwitcherPopup } from 'resource:///org/gnome/shell/ui/workspaceSwitcherPopup.js';
 
+import { Glides } from './glide.js';
 import { rubber } from './liquid.js';
 import { Jelly, motionAllowed } from './motion.js';
 import { QuickMotion } from './quick.js';
@@ -75,6 +76,7 @@ export class KineticMotion {
 
 		this._quick = quickSettings ? new QuickMotion(quickSettings.menu, this) : null;
 		this._hookSurfaces();
+		this._glides = new Glides();
 
 		// A filter, because open menus grab the input and nothing else would see it.
 		this._filter = Clutter.event_add_filter(global.stage, event => {
@@ -86,6 +88,7 @@ export class KineticMotion {
 			case Clutter.EventType.MOTION:
 			case Clutter.EventType.TOUCH_UPDATE:
 				this._follow(event);
+				this._glides.reach(global.stage.get_event_actor(event));
 				break;
 			case Clutter.EventType.BUTTON_RELEASE:
 			case Clutter.EventType.TOUCH_END:
@@ -103,6 +106,7 @@ export class KineticMotion {
 		this._injections.clear();
 		this._injections = null;
 		this._quick?.destroy();
+		this._glides.destroy();
 		Main.messageTray._bannerBin.disconnectObject(this);
 		Main.screenshotUI?._panel.disconnectObject(this);
 		this._appGrid.disconnectObject(this);

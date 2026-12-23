@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Turns the installed theme on, and puts the settings from before back.
 
-Usage: settings.py on dark|light [--keep-others] [--font]
+Usage: settings.py on dark|light [--parts LIST] [--keep-others] [--font]
        settings.py off
 
+--parts takes glass, essentials, everything, or a list of dock, media, tray, vitals, logo and awake, such as dock,media.
+Without it everything stays as it is in the settings of the extension.
+--keep-others leaves extensions on that do the same as the chosen parts, such as another dock.
 --font makes SF Pro Display the font of the system, if it is installed. The wizard always asks for it.
 """
 import ast
@@ -17,8 +20,32 @@ DATA = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
 SAVED = f'{DATA}/samvivan-glass-trial'
 OURS = 'glass-surfaces@samvivan'
 THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
-# Other docks and blurs would show up twice.
-OTHERS = ['ubuntu-dock@ubuntu.com', 'dash-to-dock@micxgx.gmail.com', 'dash2dock-lite@icedman.github.com', 'blur-my-shell@aunetx']
+GLASS = '/org/gnome/shell/extensions/glass-surfaces/'
+
+# What people can pick, and whether it is on when they never did.
+PARTS = {'dock': True, 'media': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False}
+PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray'], 'everything': [*PARTS]}
+# Whatever does the same would show up twice. The glass itself replaces the blur.
+REPLACES = {
+    'glass': {'blur-my-shell@aunetx': 'Blur my Shell'},
+    'dock': {'ubuntu-dock@ubuntu.com': 'Ubuntu Dock', 'dash-to-dock@micxgx.gmail.com': 'Dash to Dock',
+             'dash2dock-lite@icedman.github.com': 'Dash2Dock'},
+    'media': {'media-controller@naimur': 'Media Controller', 'mediacontrols@cliffniff.github.com': 'Media Controls'},
+    # Only one of them can hold the icons.
+    'tray': {'status-tray@keithvassallo.com': 'Status Tray', 'appindicatorsupport@rgcjonas.gmail.com': 'AppIndicator',
+             'ubuntu-appindicators@ubuntu.com': 'Ubuntu AppIndicators'},
+    'vitals': {'Vitals@CoreCoding.com': 'Vitals'},
+    'logo': {'logomenu@aryan_k': 'Logo Menu'},
+}
+# What Vitals calls the sensors that every computer has. Those of its chips have other names here.
+SENSORS = {
+    '_processor_usage_': 'processor/usage', '_processor_frequency_': 'processor/frequency', '_gpu#1_usage_': 'graphics/usage',
+    '_memory_usage_': 'memory/usage', '_memory_allocated_': 'memory/used', '_memory_available_': 'memory/available',
+    '__network-rx_max__': 'network/download', '__network-tx_max__': 'network/upload', '_storage_free_': 'storage/free',
+    '_battery_percentage_': 'battery/level', '_battery_power_rate_': 'battery/power', '_system_load_1m_': 'system/load-1',
+    '_system_uptime_': 'system/uptime',
+}
+OTHERS = [name for names in REPLACES.values() for name in names]
 
 GTK = '/org/gnome/desktop/interface/gtk-theme'
 SCHEME = '/org/gnome/desktop/interface/color-scheme'
@@ -26,6 +53,7 @@ SHELL = '/org/gnome/shell/extensions/user-theme/name'
 ENABLED = '/org/gnome/shell/enabled-extensions'
 DISABLED = '/org/gnome/shell/disabled-extensions'
 OFF = '/org/gnome/shell/disable-user-extensions'
+REPLACED = 'replaced'
 
 FONT = 'SF Pro Display'
 FONTS = ['/org/gnome/desktop/interface/font-name', '/org/gnome/desktop/interface/document-font-name',
@@ -58,6 +86,68 @@ def has_font():
     return any(FONT in line.split(',') for line in families.splitlines())
 
 
+def key_of(part):
+    return f'{GLASS}show-{part}'
+
+
+def chosen():
+    """The parts that are on now."""
+    return [part for part, default in PARTS.items() if (run('dconf', 'read', key_of(part)) or str(default).lower()) == 'true']
+
+
+def replaced(parts):
+    """The extensions that do the same as these parts, with the names that people know."""
+    return {name: title for part in ('glass', *parts) for name, title in REPLACES.get(part, {}).items()}
+
+
+def remember(key, value):
+    """Adds what was there before to what comes back later, unless something is saved for it already."""
+    with open(SAVED) as file:
+        if any(line.partition('\t')[0] == key for line in file):
+            return
+    with open(SAVED, 'a') as file:
+        file.write(f'{key}\t{value}\n')
+
+
+def change(key, value):
+    before = run('dconf', 'read', key)
+
+    if before != value:
+        remember(key, before)
+        run('dconf', 'write', key, value)
+
+
+def take_over(parts):
+    """Copies what was picked in the extensions that the new parts replace."""
+    old = '/org/gnome/shell/extensions/'
+
+    if 'logo' in parts and run('dconf', 'read', f'{old}Logo-menu/use-custom-icon') == 'true':
+        path = run('dconf', 'read', f'{old}Logo-menu/custom-icon-path')
+
+        if path and os.path.isfile(ast.literal_eval(path)):
+            change(f'{GLASS}logo-icon', "'file'")
+            change(f'{GLASS}logo-file', path)
+    if 'vitals' in parts:
+        pinned = [SENSORS[name] for name in parse(run('dconf', 'read', f'{old}vitals/hot-sensors')) if name in SENSORS]
+
+        if pinned:
+            change(f'{GLASS}vitals-pinned', str(pinned))
+        if run('dconf', 'read', f'{old}vitals/unit') == '1':
+            change(f'{GLASS}vitals-temperature', "'fahrenheit'")
+    if 'tray' in parts:
+        order = parse(run('dconf', 'read', f'{old}status-tray/app-order'))
+        # It showed this many next to its arrow.
+        shown = int(run('dconf', 'read', f'{old}status-tray/overflow-inline-count') or 0)
+
+        if order:
+            change(f'{GLASS}tray-order', str(order))
+        if order[:shown]:
+            change(f'{GLASS}tray-pinned', str(order[:shown]))
+    # Only for who said yes to it there: it is off here by default.
+    if 'media' in parts and run('dconf', 'read', f'{old}media-controller/lyrics-online-lookup') == 'true':
+        change(f'{GLASS}lyrics-online', 'true')
+
+
 def set_font():
     with open(SAVED) as file:
         saved = [line.partition('\t')[0] for line in file]
@@ -74,7 +164,7 @@ def set_font():
         restore(key, f"'{FONT}{' Bold' if ' Bold' in font else ''} {size[1] if size else 11}'")
 
 
-def turn_on(variant, keep_others, font):
+def turn_on(variant, parts, keep_others, font):
     if not os.path.exists(f'{DATA}/samvivan-glass/apps.sh'):
         sys.exit('The theme is not installed yet. Run ./install.sh first.')
 
@@ -99,7 +189,28 @@ def turn_on(variant, keep_others, font):
     if not has_themes():
         print('The User Themes extension is missing, so the Shell itself keeps its look.', file=sys.stderr)
 
-    others = [] if keep_others else OTHERS
+    before = chosen()
+    parts = before if parts is None else parts
+    was_on = extensions(ENABLED)
+    others = [] if keep_others else list(replaced(parts))
+
+    # Installed after the settings were saved, so nothing would bring them back.
+    late = [name for name in others if name in was_on]
+    if late:
+        with open(SAVED) as file:
+            lines = [line for line in file if not line.startswith(REPLACED + '\t')]
+            file.seek(0)
+            late = sorted({*late, *parse(dict(line.rstrip('\n').partition('\t')[::2] for line in file).get(REPLACED, ''))})
+        with open(f'{SAVED}.new', 'w') as file:
+            file.write(''.join(lines) + f'{REPLACED}\t{late}\n')
+        os.rename(f'{SAVED}.new', SAVED)
+
+    # Before they are on, and only the first time.
+    take_over([part for part in parts if part not in before and any(name in was_on for name in REPLACES.get(part, {}))])
+    for part, default in PARTS.items():
+        if (part in parts) != (part in before):
+            change(key_of(part), str(part in parts).lower())
+
     enabled = [name for name in extensions(ENABLED) if name not in [OURS, THEMES, *others]] + [THEMES, OURS]
     disabled = [name for name in extensions(DISABLED) if name not in [OURS, THEMES, *others]] + others
 
@@ -137,7 +248,12 @@ def turn_off():
     if themed and SCHEME in saved:
         restore(SCHEME, saved[SCHEME])
 
+    for key in saved:
+        if key.startswith(GLASS):
+            restore(key, saved[key])
+
     was_enabled, was_disabled = (parse(saved.get(key, '')) for key in (ENABLED, DISABLED))
+    back = was_enabled + [name for name in parse(saved.get(REPLACED, '')) if name not in was_enabled]
     gone = [OURS] + ([THEMES] if saved and THEMES not in was_enabled else [])
     enabled = [name for name in extensions(ENABLED) if name not in gone]
     # uninstall.sh leaves an entry there.
@@ -147,7 +263,7 @@ def turn_off():
         # Those that are still off because of us.
         ours = [name for name in OTHERS if name in disabled and name not in was_disabled]
         disabled = [name for name in disabled if name not in ours]
-        enabled += [name for name in OTHERS if name in was_enabled and name not in enabled and name not in disabled]
+        enabled += [name for name in OTHERS if name in back and name not in enabled and name not in disabled]
         disabled += [name for name in was_disabled if name in (OURS, THEMES) and name not in disabled]
         restore(OFF, saved.get(OFF))
 
@@ -170,8 +286,16 @@ if __name__ == '__main__':
     try:
         if args == ['off']:
             turn_off()
-        elif args[:1] == ['on'] and args[1:2] in (['dark'], ['light']) and {*args[2:]} <= {'--keep-others', '--font'}:
-            turn_on(args[1], '--keep-others' in args, '--font' in args)
+        elif args[:1] == ['on'] and args[1:2] in (['dark'], ['light']):
+            parts, rest = None, args[2:]
+            if '--parts' in rest:
+                at = rest.index('--parts')
+                named = rest[at + 1] if at + 1 < len(rest) else ''
+                parts = PRESETS.get(named, named.split(','))
+                del rest[at:at + 2]
+            if not {*rest} <= {'--keep-others', '--font'} or not {*(parts or [])} <= {*PARTS}:
+                sys.exit(__doc__.strip())
+            turn_on(args[1], parts, '--keep-others' in rest, '--font' in rest)
         else:
             sys.exit(__doc__.strip())
     except subprocess.CalledProcessError as error:

@@ -1,19 +1,71 @@
 // Liquid motion inside windows: what is pressed gives, and swings back when let go.
-switch > slider { transition: $longer_transition, margin 0, $liquid_transition; }
-check, radio { transition: $button_transition; }
-scale > trough > slider { transition: background 160ms $ease-out-quad, border 160ms $ease-out-quad, $liquid_transition; }
 expander, expander-widget > box > title > expander, row.expander image.expander-row-arrow { transition: -gtk-icon-transform 420ms $liquid_curve; }
 
-row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, notebook > header tab, modelbutton {
-  transition: $button_transition;
+gridview > child, flowboxchild { @include liquid; }
+
+// What lights up below the pointer glides on to the next row, as in the menus of the Shell. No widget can do that here, so
+// each row has a drop of its own, which waits above it or below it, on the side of the row that is lit. A row clips its
+// drop, so what leaves one row comes into the next. All of them are clear except the lit one.
+$glide_way: 40px; // about as high as a row
+// Again so that GTK's own number for each property picks the right curve, see _material.scss: only transform swings, at place 5 of 13.
+@function glide($duration) {
+  $list: ();
+  @each $property in background-color, color, background-image, box-shadow, opacity, transform, border-color, -gtk-icon-filter,
+    outline-color, background-color, background-position, color, opacity {
+    $time: if($property == background-position, 280ms, $duration);
+    $list: append($list, if($property == transform, transform 420ms $liquid_curve, $property $time $ease-out-quad), comma);
+  }
+  @return $list;
 }
+
+@mixin glide($parent, $row, $lit, $color) {
+  #{$parent} > #{$row} {
+    background-image: linear-gradient(to bottom, gtkalpha($color, 0), gtkalpha($color, 0));
+    background-repeat: no-repeat;
+    transition: glide(320ms);
+  }
+
+  #{$parent} > #{$row}#{$lit} {
+    background-image: linear-gradient(to bottom, $color, $color);
+    transition: glide(120ms);
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #{$parent}:hover > #{$row} { background-position: 0 $glide_way; }
+    #{$parent}:hover > #{$row}#{$lit} ~ #{$row} { background-position: 0 (-$glide_way); }
+    #{$parent}:hover > #{$row}#{$lit} { background-position: 0 0; }
+  }
+}
+
+.navigation-sidebar {
+  // Without a gap, in which nothing would be lit.
+  > row { min-height: 35px; border-radius: 12px; }
+  > row + row { margin-top: 0; }
+  > row:hover:not(:selected):not(:active) { background-color: transparent; }
+}
+
+@include glide('.navigation-sidebar', 'row', ':hover', gtkalpha(currentColor, 0.1));
+
+popover.menu modelbutton {
+  &:hover, &:hover:focus { background-color: transparent; }
+}
+
+@include glide('popover.menu box', 'modelbutton', ':hover', $selected_bg_color);
 
 @media (prefers-reduced-motion: no-preference) {
   button:active, modelbutton:active, tabbar tab:active, notebook > header tab:active { transform: scale(0.96); }
   button.image-button:active, button.circular:active, button.toggle:active { transform: scale(0.88); }
-  row.activatable:active, .card.activatable:active, button.card:active, flowboxchild:active { transform: scale(0.985); }
+  .card.activatable:active, button.card:active, flowboxchild:active { transform: scale(0.985); }
   gridview > child:active { transform: scale(0.95); }
   check:active, radio:active, checkbutton:active > check, checkbutton:active > radio { transform: scale(0.75); }
+
+  // They are small, so they come towards the pointer first.
+  windowcontrols button {
+    &.close, &.maximize, &.minimize {
+      &:hover { transform: scale(1.12); }
+      &:active { transform: scale(0.94); }
+    }
+  }
 
   // A drop that gets longer and flatter.
   switch:active > slider { transform: scale(1.12, 0.88); }
@@ -56,18 +108,12 @@ row.activatable, gridview > child, flowboxchild, .card.activatable, tabbar tab, 
   // Long lists that build their rows while they scroll stay out of this.
   list > row { @include pour(liquid-pour); }
 
-  // Without the first name here the row would pour again once another one gets selected.
-  list > row.activatable:selected {
-    animation-name: liquid-pour, liquid-give;
-    @for $i from 2 through 12 { &:nth-child(#{$i}) { animation-delay: ($i - 1) * 35ms, 0ms; } }
-  }
-
   toast { animation: liquid-rise 380ms ease-in-out; }
 
   // What is pressed shoves the next one along.
   button:active + button, tabbar tab:active + tab, notebook > header tab:active + tab, gridview > child:active + child,
   flowboxchild:active + flowboxchild { transform: translateX(3px); }
-  row.activatable:active + row.activatable, modelbutton:active + modelbutton { transform: translateY(2px); }
+  modelbutton:active + modelbutton { transform: translateY(2px); }
 }
 
 // The same swing under another name, or switching would not start it anew.

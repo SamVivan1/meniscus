@@ -13,6 +13,11 @@ import termios
 import time
 import tty
 
+# The installer leaves nothing in the folder it came from.
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+import settings  # noqa: E402
+
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 DATA = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
 CACHE = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
@@ -338,6 +343,8 @@ class System:
         self.snaps = shutil.which('snap') is not None
         self.snap = self.snaps and os.path.isdir(f'/snap/{SNAP}')
         self.saved = os.path.exists(f'{DATA}/samvivan-glass-trial')
+        self.enabled = settings.parse(output('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions'))
+        self.parts = settings.chosen() if shutil.which('dconf') else settings.PRESETS['essentials']
 
     @staticmethod
     def _version(folder):
@@ -379,6 +386,10 @@ class Wizard:
         self.focus = 0
         self.dark = system.dark
         self.use = {'activate': True, 'others': True, 'snap': system.snap, 'restore': True, 'unsnap': system.snap}
+        # How much of it: 'keep' for what is on already, or a preset, or 'pick' for the switches of the next page.
+        self.amount = 'keep' if system.installed else 'essentials'
+        self.use.update({part: part in system.parts if system.installed else part in settings.PRESETS['essentials']
+                         for part in settings.PARTS})
         self.checks = []
         self.job = None
         self.removing = False
@@ -422,28 +433,70 @@ class Wizard:
     def _style(self):
         rows = [('pick', self.dark, 'Dark', 'Smoky glass with light text', lambda: self.pick(True)),
                 ('pick', not self.dark, 'Light', 'Clear glass with dark text', lambda: self.pick(False))]
-        return 'Pick a style', 'The wizard shows it right away.', rows, [('Back', self.back), ('Continue', lambda: self.open('options'))]
+        return 'Pick a style', 'The wizard shows it right away.', rows, [('Back', self.back), ('Continue', lambda: self.open('amount'))]
+
+    def _amount(self):
+        choices = [('glass', 'Just glass', 'Glass, blur and motion, next to the dock you have'),
+                   ('essentials', 'Essentials', 'Also the dock, what is playing, and a tray for apps'),
+                   ('everything', 'Everything', 'Also sensors, a logo menu and Keep Awake'),
+                   ('pick', 'Let me pick', 'A switch for each of them')]
+        if self.system.installed:
+            choices.insert(0, ('keep', 'Keep what I have', 'Only updates it'))
+        rows = [('pick', self.amount == name, title, detail, lambda name=name: self.choose(name)) for name, title, detail in choices]
+        return 'How much do you want?', 'What is off costs nothing, and you can change it at any time.', rows, [
+            ('Back', self.back), ('Continue', lambda: self.open('parts' if self.amount == 'pick' else 'options'))]
+
+    def _parts(self):
+        rows = [('switch', 'dock', 'Dock', 'Liquid, with your files', None),
+                ('switch', 'media', 'Now playing', 'In the top bar and on the lock screen', None),
+                ('switch', 'tray', 'Tray', 'Icons of apps in the background', None),
+                ('switch', 'vitals', 'Vitals', 'Temperature, memory, network and more', None),
+                ('switch', 'logo', 'Logo menu', 'Settings, recent files and power', None),
+                ('switch', 'awake', 'Keep Awake', 'Keeps the screen on when you ask', None)]
+        return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
+            ('Back', self.back), ('Continue', lambda: self.open('options'))]
+
+    def parts(self):
+        if self.amount == 'keep':
+            return self.system.parts
+        if self.amount == 'pick':
+            return [part for part in settings.PARTS if self.use[part]]
+        return settings.PRESETS[self.amount]
+
+    def parts_argument(self):
+        if self.amount == 'keep':
+            return []
+        if self.amount == 'pick':
+            return ['--parts', ','.join(self.parts()) or 'glass']
+        return ['--parts', self.amount]
 
     def _options(self):
         rows = [('switch', 'activate', 'Turn it on right away', 'Your settings are saved first, for when you remove it', None)]
         if self.use['activate']:
-            rows.append(('switch', 'others', 'Replace other docks and blurs', 'Ubuntu Dock, Dash to Dock, Dash2Dock, Blur my Shell', None))
+            found = self.found()
+            if found:
+                rows.append(('switch', 'others', 'Turn off what does the same', ', '.join(found), None))
         if self.system.snaps:
             rows.append(('switch', 'snap', 'Snap apps too', 'For the whole computer, so it asks for your password', None))
         return 'What should it do?', 'Space or Enter flips a switch.', rows, [('Back', self.back), ('Continue', lambda: self.open('review'))]
 
+    def found(self):
+        """Names of the extensions that the chosen parts would double."""
+        return [title for name, title in settings.replaced(self.parts()).items() if name in self.system.enabled]
+
     def _review(self):
+        names = {'dock': 'dock', 'media': 'now playing', 'tray': 'tray', 'vitals': 'vitals', 'logo': 'logo menu', 'awake': 'Keep Awake'}
         style = 'Dark' if self.dark else 'Light'
         active = self.use['activate']
         font = any(title == 'SF Pro Display' and state for title, _, state in self.checks)
         rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
-                ('state', True, 'Glass Surfaces extension', 'Glass, blur, dock and motion', None),
+                ('state', True, 'Glass Surfaces extension', ', '.join(['Glass', *(names[part] for part in self.parts())]), None),
                 ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
                  'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
-                 ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions')
+                 (f'Turns off {", ".join(self.found())}' if self.use['others'] and self.found() else 'Next to your other extensions')
                  + (', and sets the font' if font else '') if active
-                 else f'Do that later with ./settings.py on {style.lower()}', None)]
+                 else ' '.join(['Later:', './settings.py', 'on', style.lower(), *self.parts_argument()]), None)]
         if self.use['snap']:
             rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
         return 'Ready to install', 'Nothing has changed so far.', rows, [('Back', self.back), ('Install', self.install)]
@@ -481,12 +534,15 @@ class Wizard:
             self.focus = len(rows) + len(buttons) - 1
         if page == 'style':
             self.focus = 0 if self.dark else 1
+        if page == 'amount':
+            self.focus = next(i for i, row in enumerate(rows) if row[1])
         if page == 'remove':
             # Enter alone must not delete anything.
             self.focus = len(rows)
 
     def back(self):
-        before = {'check': 'home', 'remove': 'home', 'style': 'check', 'options': 'style', 'review': 'options'}
+        before = {'check': 'home', 'remove': 'home', 'style': 'check', 'amount': 'style', 'parts': 'amount',
+                  'options': 'parts' if self.amount == 'pick' else 'amount', 'review': 'options'}
         if self.page in before:
             self.open(before[self.page], back=True)
 
@@ -499,6 +555,11 @@ class Wizard:
         self.dark = dark
         self.light.target = 0 if dark else 1
 
+    def choose(self, amount):
+        if self.amount == amount:
+            self.focus = len(self.describe()[2]) + 1
+        self.amount = amount
+
     def flip(self, name):
         self.use[name] = not self.use[name]
         self.knobs[name].target = float(self.use[name])
@@ -508,7 +569,7 @@ class Wizard:
         steps = [('Build and copy the theme', ['./install.sh', style], False)]
         if self.use['activate']:
             steps.append(('Save your settings and turn it on',
-                          ['./settings.py', 'on', style, '--font'] + ([] if self.use['others'] else ['--keep-others']), False))
+                          ['./settings.py', 'on', style, '--font', *self.parts_argument()] + ([] if self.use['others'] else ['--keep-others']), False))
         self.begin(steps, ('Share it with Snap apps', ['./snap.sh', 'install'], True) if self.use['snap'] else None)
 
     def remove(self):
@@ -662,12 +723,13 @@ class Wizard:
         canvas.glass(x, y * 2, 4, 4, 2, ACCENT, 0.85, 0.7)
         canvas.write(x + 6, y, 'Samvivan Glass', ink, True)
         canvas.write(x + 6, y + 1, 'for GNOME 51', faint)
-        way = ['remove', 'run'] if self.page == 'remove' or self.removing else ['check', 'style', 'options', 'review', 'run']
+        way = ['remove', 'run'] if self.page == 'remove' or self.removing else ['check', 'style', 'amount', 'options', 'review', 'run']
         if self.page == 'home':
             return
         at = x + room - len(way) * 3 - 3
+        now = 'amount' if self.page == 'parts' else self.page
         for step in way:
-            here, past = step == self.page, way.index(step) < way.index(self.page)
+            here, past = step == now, way.index(step) < way.index(now)
             wide = 5 if here else 2
             canvas.glass(at, y * 2 + 1, wide, 2, 1, ACCENT if here or past else empty, 0.95 if here else 0.5 if past else 0.25)
             at += wide + 1

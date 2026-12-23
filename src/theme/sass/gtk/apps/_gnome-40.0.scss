@@ -4,11 +4,10 @@
 
 %nautilus_view {
   border-radius: $bd_radius;
-  transition: background-color $longer_duration $deceleration_curve;
+  @include liquid;
 
   &:hover {
     background-color: $fill_color;
-    transition-duration: $shorter_duration;
   }
 
   &:active {
@@ -1305,7 +1304,6 @@ app-context-bar {
     border-radius: 0;
     padding: $container_padding * 4 $container_padding * 2 $container_padding * 3.5 $container_padding * 2;
     outline-offset: 5px;
-    transition-property: outline, outline-offset, background-image;
     border-bottom: none;
     border-right: none;
 
@@ -1661,6 +1659,7 @@ panelwidget entry.statusbar {
       outline-offset: $base_padding / 2;
       outline-style: solid;
       box-shadow: none;
+      transition: $button_transition;
     }
 
     &:hover > stylevariantpreview > .wallpaper {

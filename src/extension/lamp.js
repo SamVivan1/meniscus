@@ -5,6 +5,7 @@ import GObject from 'gi://GObject';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { Flight } from './flight.js';
 import { Jelly, motionAllowed } from './motion.js';
 
 const DURATION = 400;
@@ -81,7 +82,10 @@ export class MagicLamp {
 		global.window_manager.connectObject(
 			'minimize', (_wm, actor) => this._pour(actor, true),
 			'unminimize', (_wm, actor) => this._pour(actor, false),
-			'kill-window-effects', (_wm, actor) => this._running.get(actor)?.(),
+			'kill-window-effects', (_wm, actor) => {
+				this._left = null;
+				this._running.get(actor)?.();
+			},
 			this);
 	}
 
@@ -108,14 +112,20 @@ export class MagicLamp {
 		actor.set_position(x, y);
 		actor.set_scale(1, 1);
 		actor.opacity = 255;
+		// One that was still growing or opening goes on with that inside the lamp, which does the fading.
+		const flight = Flight.of(actor);
+
+		flight?.alpha.settle();
+		flight?.draw();
 
 		const icon = this._iconOf(actor.meta_window);
 		const effect = new LampEffect(icon, this._isSideways(actor.meta_window, icon));
-		const timeline = new Clutter.Timeline({ actor, duration: DURATION });
+		const to = minimize ? 1 : 0;
+		// Turned around halfway, it goes back from there.
+		const from = this._left ?? 1 - to;
+		const timeline = new Clutter.Timeline({ actor, duration: Math.max(DURATION * Math.abs(to - from), 1) });
 		const draw = () => {
-			const part = timeline.get_progress();
-
-			effect.progress = minimize ? part : 1 - part;
+			effect.progress = mix(from, to, timeline.get_progress());
 			// What is left behind the icon in the end.
 			actor.opacity = 255 * (1 - ease(effect.progress, 0.85, 1));
 			effect.invalidate();
@@ -126,6 +136,7 @@ export class MagicLamp {
 				return;
 			}
 
+			this._left = effect.progress;
 			timeline.stop();
 			actor.disconnectObject(effect);
 
@@ -135,7 +146,6 @@ export class MagicLamp {
 			} else {
 				actor.remove_effect(effect);
 				Main.wm._unminimizeWindowDone(global.window_manager, actor);
-				Jelly.of(actor)?.push(110, -80);
 			}
 		};
 

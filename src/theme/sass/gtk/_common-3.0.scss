@@ -514,7 +514,7 @@ entry {
   padding: 2px $container_padding + 2px;
   border-radius: $bt_radius;
   caret-color: currentColor;
-  transition: all 300ms $ease-out-quad;
+  @include liquid;
   animation-timing-function: ease-in-out;
   @extend %entry_basic;
 
@@ -721,7 +721,7 @@ $_dot_color: $selected_bg_color;
 button {
   min-height: $menuitem_size - 4px;
   min-width: $menuitem_size - 4px;
-  transition: $button_transition;
+  @include liquid;
   border-radius: $bt_radius;
   padding: 2px $container_padding;
   background-clip: padding-box;
@@ -732,22 +732,12 @@ button {
   }
 
   &:active, &:checked {
-    transition-duration: 200ms;
-
     &:not(:disabled) label:disabled { color: inherit; opacity: 0.6; }
   }
 
   &.flat {
     @extend %flat_button;
     min-height: $menuitem_size - 4px;
-    transition: none;
-
-    &:hover {
-      transition: $button_transition;
-      transition-duration: 350ms;
-
-      &:active { transition: $button_transition; }
-    }
   }
 
   separator { margin: $container_padding / 2 1px; }
@@ -1025,7 +1015,7 @@ toolbar.inline-toolbar toolbutton {
 // menu buttons
 menuitem.button.flat,
 modelbutton.flat {
-  transition: $shorter_transition;
+  @include liquid;
   min-height: 20px + $container_padding;
   padding-left: $container_padding + 2px;
   padding-right: $container_padding + 2px;
@@ -1035,15 +1025,12 @@ modelbutton.flat {
 
   &:hover {
     background-color: if($variant=='light', gtkmix($fg_color,$bg_color,5%), gtkmix($fg_color,$bg_color,10%));
-    transition-duration: 50ms;
   }
 
   &:active, &:selected {
     &, arrow {
       background-color: $selected_bg_color;
       color: $selected_fg_color;
-      transition: none;
-      animation: none;
     }
   }
 
@@ -1438,19 +1425,14 @@ actionbar {
 
   &:hover {
     @include button(header-hover);
-    transition: $button_transition;
   }
 
   &:active {
     @include button(header-active);
-    transition: $button_transition;
-    transition-duration: 300ms;
   }
 
   &:checked {
     @include button(header-checked);
-    transition: $button_transition;
-    transition-duration: 300ms;
 
     &:hover { background-image: none; }
 
@@ -2159,17 +2141,12 @@ menubar,
   }
 
   > menuitem {
-    transition: all 0.2s cubic-bezier(0.0, 0.0, 0.2, 1);
+    @include liquid;
     padding: ($container_padding - 2px) $container_padding;
     border: none;
     border-radius: $bt_radius;
 
-    > window.popup.background.csd > menu {
-      > menuitem { transition: none; }
-    }
-
     &:hover { //Seems like it :hover even with keyboard focus
-      transition: none;
       @include button(hover);
     }
 
@@ -2206,25 +2183,23 @@ menu {
   }
 
   > menuitem {
-    transition: background-color 50ms cubic-bezier(0.0, 0.0, 0.2, 1);
+    @include liquid;
     min-height: 12px;
     min-width: 40px;
     padding: $container_padding / 2 $container_padding;
-    border-radius: $bt_radius / 2;
+    border-radius: $mn_radius - $container_padding;
     text-shadow: none;
     color: $fg_color;
     font: initial;
     // -gtk-icon-style: symbolic;
 
     &:hover {
-      transition: none;
       color: $selected_fg_color;
       background-color: $selected_bg_color;
 
       // image { -gtk-icon-style: symbolic; }
 
       > arrow {
-        transition: none;
         color: $selected_fg_color;
       }
 
@@ -2240,10 +2215,6 @@ menu {
 
     &:disabled {
       color: $disabled_fg_color;
-    }
-
-    menu > menuitem {
-      transition: none;
     }
 
     //submenu indicators
@@ -2402,7 +2373,7 @@ cursor-handle {
   color: $disabled_fg_color;
   background-color: transparent;
   border: none;
-  transition: all 150ms ease-out;
+  @include liquid;
   border-radius: 14px;
   padding: $container_padding - 4px $container_padding + 4px;
   margin: 0;
@@ -2652,7 +2623,7 @@ scrollbar {
 //
 
 switch {
-  transition: $longer_transition;
+  @include liquid;
   border-radius: $circular_radius;
   background-color: gtkalpha($fg_color, 0.06);
   background-clip: padding-box;
@@ -2675,7 +2646,6 @@ switch {
   &:checked {
     background-color: $selected_bg_color;
     box-shadow: none;
-    transition: background-color 0.1s, box-shadow 0;
 
     &:hover {
       background-color: gtkmix(white, $selected_bg_color, 20%);
@@ -2695,7 +2665,7 @@ switch {
   }
 
   slider {
-    transition: $longer_transition, margin 0;
+    transition: $button_transition;
     min-width: 20px;
     min-height: 14px;
     margin: 2px -6px 2px 2px;
@@ -2756,7 +2726,7 @@ radio {
 %check_and_radio {
   color: transparent;
   background-color: $button_bg;
-  transition: $button_transition;
+  @include liquid;
   background-clip: padding-box;
   border: none;
 
@@ -2876,8 +2846,7 @@ scale {
     border-radius: $circular_radius;
     box-shadow: $shadow_2;
     background-clip: padding-box;
-    transition: $button_transition;
-    transition-property: background, border;
+    @include liquid;
     outline: none;
 
     &:hover {
@@ -3415,7 +3384,6 @@ list {
   &:active {
     color: $fg_color;
     background-color: if($variant == 'light', rgba(black, 0.2), rgba(white, 0.2));
-    transition-duration: 200ms;
   }
 
   &:disabled {
@@ -3437,7 +3405,7 @@ list {
 }
 
 row {
-  &:not(:hover) { transition: all 300ms $ease-out-quad; }
+  @include liquid;
 
   // button.circular { @extend %circular_button; }
 
@@ -3822,11 +3790,11 @@ placessidebar {
 
 placesview {
   .server-list-button > image {
+    transition: -gtk-icon-transform 420ms $liquid_curve;
     -gtk-icon-transform: rotate(0turn);
   }
 
   .server-list-button:checked > image {
-    transition: 200ms $ease-out-quad;
     -gtk-icon-transform: rotate(-0.5turn);
   }
 

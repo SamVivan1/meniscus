@@ -1,5 +1,6 @@
 import Adw from 'gi://Adw';
 import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
@@ -7,7 +8,6 @@ import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/
 export default class GlassSurfacesPreferences extends ExtensionPreferences {
 	fillPreferencesWindow(window) {
 		const settings = this.getSettings();
-		const page = new Adw.PreferencesPage();
 		const bind = (key, row, property) =>
 			settings.bind(key, row, property, Gio.SettingsBindFlags.DEFAULT);
 		const addSwitch = (group, key, title, subtitle = '') => {
@@ -37,6 +37,42 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			group.add(row);
 		};
 
+		const addText = (group, key, title) => {
+			const row = new Adw.EntryRow({ title, text: settings.get_string(key), show_apply_button: true });
+
+			row.connect('apply', () => settings.set_string(key, row.text));
+			group.add(row);
+		};
+
+		/** A switch for a part of the top bar. Clicking the row opens the rest of its settings, while it is on. */
+		const addPart = (group, key, title, subtitle, fill) => {
+			const row = new Adw.ActionRow({ title, subtitle });
+			const toggle = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: title });
+
+			bind(key, toggle, 'active');
+			group.add(row);
+
+			if (fill) {
+				const arrow = new Gtk.Image({ icon_name: 'go-next-symbolic' });
+
+				row.add_suffix(toggle);
+				row.add_suffix(arrow);
+				bind(key, row, 'activatable');
+				settings.bind(key, arrow, 'sensitive', Gio.SettingsBindFlags.GET);
+				row.connect('activated', () => {
+					const page = new Adw.PreferencesPage();
+					const view = new Adw.ToolbarView({ content: page });
+
+					fill(page);
+					view.add_top_bar(new Adw.HeaderBar());
+					window.push_subpage(new Adw.NavigationPage({ title, child: view }));
+				});
+			} else {
+				row.add_suffix(toggle);
+				row.activatable_widget = toggle;
+			}
+		};
+
 		const dock = new Adw.PreferencesGroup({ title: 'Dock' });
 
 		addSwitch(dock, 'show-dock', 'Liquid dock');
@@ -57,12 +93,55 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(blur, 'blur-overview', 'Overview', 'Blurred wallpaper instead of grey');
 		addNumber(blur, 'overview-blur', 'Overview blur', '', 0, 100, 5);
 		addNumber(blur, 'overview-brightness', 'Overview brightness', 'In percent', 20, 100, 5);
-		addSwitch(blur, 'blur-panel', 'Top bar');
+		addSwitch(blur, 'blur-panel', 'Top bar', 'A blurred strip behind all of it');
+
+		const look = new Adw.PreferencesGroup();
+
+		addSwitch(look, 'panel-pills', 'Glass pills', 'Everything in the top bar sits in glass');
+		addSwitch(look, 'hide-workspaces', 'Hide the workspace button', 'While a part below is on. The Super key still opens the overview');
+
+		const bar = new Adw.PreferencesGroup({ title: 'Top bar', description: 'What is off costs nothing' });
+
+		addPart(bar, 'show-logo', 'Logo menu', 'Settings, recent files, force quit and power behind a logo', page => {
+			const logo = new Adw.PreferencesGroup();
+
+			addChoice(logo, 'logo-icon', 'Logo', '',
+				{ theme: 'From the icon theme', distro: 'Of the distribution', file: 'My own picture' });
+			logo.add(this._pictureRow(window, settings));
+			page.add(logo);
+		});
+		addPart(bar, 'show-media', 'Now playing', 'What plays, in the top bar and on the lock screen', page => {
+			const media = new Adw.PreferencesGroup();
+
+			addSwitch(media, 'media-controls', 'Always show the buttons', 'Otherwise only below the pointer');
+			addSwitch(media, 'lyrics-online', 'Lyrics from the internet', 'Sends the title, artist, album and length to lrclib.net');
+			page.add(media);
+		});
+		addPart(bar, 'show-tray', 'Background apps', 'Tray icons behind an arrow. Drag to sort or pin them');
+		addPart(bar, 'show-vitals', 'Vitals', 'Processor, memory, heat and more. Pin what you want to see from its card', page => {
+			const units = new Adw.PreferencesGroup({ title: 'Units' });
+			const sensors = new Adw.PreferencesGroup({ title: 'Sensors' });
+			const colors = new Adw.PreferencesGroup({ title: 'Colors', description: 'When a number turns orange, and then red' });
+
+			addChoice(units, 'vitals-temperature', 'Temperature', '', { celsius: 'Celsius', fahrenheit: 'Fahrenheit' });
+			addSwitch(units, 'vitals-binary', 'Count in steps of 1024', 'GiB instead of GB');
+			addSwitch(units, 'vitals-bits', 'Speeds in bits', 'Mb/s instead of MB/s');
+			addSwitch(units, 'vitals-precise', 'One more decimal');
+			addNumber(sensors, 'vitals-interval', 'Refresh', 'Seconds between two readings', 1, 60, 1);
+			addText(sensors, 'vitals-storage', 'Folder on the disk to look at');
+			addChoice(sensors, 'vitals-battery', 'Battery', '', this._batteries());
+			addSwitch(sensors, 'vitals-public-address', 'Public address', 'Asks api.ipify.org once an hour, while the page is open');
+			addNumber(colors, 'vitals-warm', 'Warm from', 'In °C; 10 more is hot', 30, 120, 5);
+			addNumber(colors, 'vitals-busy', 'Busy from', 'Usage in percent', 10, 100, 5);
+			[units, sensors, colors].forEach(group => page.add(group));
+		});
+		addPart(bar, 'show-awake', 'Keep Awake', 'A button in Quick Settings that keeps the screen on');
 
 		const motion = new Adw.PreferencesGroup({ title: 'Motion', description: 'Reduced Motion turns all of it off' });
 
 		addNumber(motion, 'motion-strength', 'Springs', 'How far everything swings, in percent', 0, 150, 10);
 		addSwitch(motion, 'waterfall', 'Waterfall', 'Lists come in one by one');
+		addSwitch(motion, 'window-pop', 'Window pop', 'Windows open and close on a spring, and icons bounce in the dock while their app starts');
 		addSwitch(motion, 'magic-lamp', 'Magic lamp', 'Minimized windows pour into the dock');
 		addSwitch(motion, 'folder-depth', 'Folder depth', 'What is behind an open app folder draws back');
 
@@ -72,11 +151,64 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addChoice(general, 'save-power', 'Save power', 'Only the wallpaper shows through windows',
 			{ never: 'Never', battery: 'On battery', always: 'Always' });
 
-		page.add(general);
-		page.add(blur);
-		page.add(dock);
-		page.add(items);
-		page.add(motion);
-		window.add(page);
+		for (const [title, icon_name, groups] of [
+			['Glass', 'preferences-desktop-appearance-symbolic', [general, blur, motion]],
+			['Dock', 'view-app-grid-symbolic', [dock, items]],
+			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
+		]) {
+			const page = new Adw.PreferencesPage({ title, icon_name });
+
+			groups.forEach(group => page.add(group));
+			window.add(page);
+		}
+	}
+
+	/** Batteries of the computer, and the one that was chosen even if it is gone. */
+	_batteries() {
+		const chosen = this.getSettings().get_string('vitals-battery');
+		const found = { '': 'The first one' };
+
+		try {
+			const entries = Gio.File.new_for_path('/sys/class/power_supply').enumerate_children('standard::name', Gio.FileQueryInfoFlags.NONE, null);
+
+			for (const info of entries) {
+				const name = info.get_name();
+
+				if (/^(BAT|CMB|macsmc-battery)/.test(name)) {
+					found[name] = name;
+				}
+			}
+		} catch {
+			// None at all.
+		}
+
+		return chosen ? { ...found, [chosen]: chosen } : found;
+	}
+
+	/** Picks the file for the logo. Only there when the logo comes from one. */
+	_pictureRow(window, settings) {
+		const row = new Adw.ActionRow({ title: 'Picture', activatable: true });
+		const show = () => {
+			row.visible = settings.get_string('logo-icon') === 'file';
+			row.subtitle = GLib.markup_escape_text(settings.get_string('logo-file') || 'Choose a file', -1);
+		};
+
+		row.add_suffix(new Gtk.Image({ icon_name: 'document-open-symbolic' }));
+		row.connect('activated', () => {
+			const filter = new Gtk.FileFilter({ name: 'Pictures' });
+
+			filter.add_mime_type('image/*');
+			new Gtk.FileDialog({ title: 'Logo', default_filter: filter }).open(window, null, (dialog, result) => {
+				try {
+					settings.set_string('logo-file', dialog.open_finish(result).get_path() ?? '');
+				} catch {
+					// Closed without choosing.
+				}
+			});
+		});
+		settings.connect('changed', show);
+		show();
+
+		return row;
 	}
 }
