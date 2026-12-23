@@ -15,7 +15,8 @@ import { Spring, bell, wave } from './liquid.js';
 import { motionAllowed } from './motion.js';
 
 const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
-const MAX_WIDTH = 0.9; // of the monitor
+const MAX_LENGTH = 0.9; // of the monitor
+const ROOT_SIZE = 200;
 const REACH = 2.4; // icons to each side of the pointer that grow along
 const DROP_RISE = 13;
 const DROP_SIZE = 0.66; // of an icon
@@ -23,6 +24,13 @@ const DROP_SIZE = 0.66; // of an icon
 const EDGE_SIZE = 2;
 const EDGE_DWELL = 180;
 const CHECK_DELAY = 150;
+
+// Where the dock rises from, and which way that is.
+const SIDES = {
+	bottom: { side: St.Side.BOTTOM, out: [0, 1] },
+	left: { side: St.Side.LEFT, out: [-1, 0] },
+	right: { side: St.Side.RIGHT, out: [1, 0] },
+};
 
 const COVERING_TYPES = [
 	Meta.WindowType.NORMAL,
@@ -37,14 +45,24 @@ const COVERING_TYPES = [
  */
 export const LiquidDock = GObject.registerClass(
 	class GlassSurfacesDock extends Dash.Dash {
-		/** @param {Gio.Settings} settings read once: the extension makes a new dock when they change */
-		_init(settings) {
+		/**
+		 * @param {Gio.Settings} settings read once: the extension makes a new dock when they change
+		 * @param {object} monitor
+		 * @param {boolean} alone whether this is the only dock
+		 */
+		_init(settings, monitor, alone) {
 			this._settings = settings;
+			this._monitor = monitor;
+			this._alone = alone;
+			this._position = settings.get_string('dock-position');
+			this._side = SIDES[this._position].side;
+			this._out = SIDES[this._position].out;
+			this._vertical = this._position !== 'bottom';
 			this._grow = settings.get_int('magnification') / 100;
 			this._springs = {
 				shown: new Spring(0, 260, 0.72),
 				focus: new Spring(0, 220, 1),
-				dropX: new Spring(0, 240, 0.62),
+				dropAt: new Spring(0, 240, 0.62),
 				dropRise: new Spring(-DROP_RISE, 320, 0.42),
 				dropSize: new Spring(0, 260, 0.6),
 			};
@@ -65,8 +83,7 @@ export const LiquidDock = GObject.registerClass(
 			this.track_hover = true;
 			this.x_expand = true;
 			this.y_expand = true;
-			this.x_align = Clutter.ActorAlign.CENTER;
-			this.y_align = Clutter.ActorAlign.END;
+			this._layOut();
 			this.visible = false;
 
 			this._addPlaces();
@@ -91,6 +108,30 @@ export const LiquidDock = GObject.registerClass(
 			this._wake();
 		}
 
+		// The stock dash only knows how to lie at the bottom.
+		_layOut() {
+			const { START, CENTER, END } = Clutter.ActorAlign;
+
+			if (!this._vertical) {
+				this.x_align = CENTER;
+				this.y_align = END;
+				return;
+			}
+
+			const { VERTICAL } = Clutter.Orientation;
+			const mirrored = this.text_direction === Clutter.TextDirection.RTL;
+			const sizer = this._background.get_first_child();
+			const bind = (source, coordinate) => sizer.add_constraint(new Clutter.BindConstraint({ source, coordinate }));
+
+			this.x_align = (this._position === 'left') === mirrored ? END : START;
+			this.y_align = CENTER;
+			this._dashContainer.set({ orientation: VERTICAL, y_align: CENTER, x_expand: true });
+			this._box.layout_manager.orientation = VERTICAL;
+			sizer.clear_constraints();
+			bind(this._showAppsIcon.icon, Clutter.BindCoordinate.WIDTH);
+			bind(this._dashContainer, Clutter.BindCoordinate.HEIGHT);
+		}
+
 		// ---- content ----
 
 		_addPlaces() {
@@ -110,6 +151,7 @@ export const LiquidDock = GObject.registerClass(
 		_addPlace(item, index = this._places.length) {
 			this._dashContainer.insert_child_below(item, this._places[index] ?? this._showAppsIcon);
 			this._places.splice(index, 0, item);
+			item.menuSide = this._side;
 			item.icon.setIconSize(this.iconSize);
 			item.show(false);
 			item.connect('menu-state-changed', (_item, opened) => this._itemMenuStateChanged(item, opened));
@@ -205,6 +247,15 @@ export const LiquidDock = GObject.registerClass(
 			const item = super._createAppItem(app);
 			const { icon } = item.child;
 
+			item.child._popupMenuSide = this._side;
+
+			if (this._vertical) {
+				// Between the icon and the edge of the screen, as it is at the bottom.
+				item.child._dot.x_align = this.x_align;
+				item.child._dot.y_align = Clutter.ActorAlign.CENTER;
+			}
+
+
 			icon.createIcon = size => sharpIcon(size, this._grow, big => app.create_icon_texture(big));
 			icon.update();
 			// New apps well up out of the glass.
@@ -218,6 +269,60 @@ export const LiquidDock = GObject.registerClass(
 		_hookUpLabel(item, appIcon) {
 			super._hookUpLabel(item, appIcon);
 			item.child.connect('clicked', () => this._splash(item));
+
+			if (this._vertical) {
+				item.showLabel = () => {
+					Dash.DashItemContainer.prototype.showLabel.call(item);
+					this._placeLabel(item);
+				};
+			}
+		}
+
+		// Next to the icon instead of above it.
+		_placeLabel({ child, label }) {
+			const [x, y] = child.get_transformed_position();
+			const [width, height] = child.get_transformed_size();
+			const gap = label.get_theme_node().get_length('-y-offset');
+
+			label.set_position(
+				Math.round(this._position === 'left' ? x + width + gap : x - label.width - gap),
+				Math.round(y + (height - label.height) / 2));
+		}
+
+		// The stock version counts sideways.
+		handleDragOver(source, actor, x, y, time) {
+			if (this._vertical) {
+				const skipped = [this._dragPlaceholder, this._separator].filter(Boolean);
+				const icons = this._box.get_children().filter(item => !skipped.includes(item));
+				const place = icons.filter(({ allocation: { y1, y2 } }) => (y1 + y2) / 2 < y).length;
+				const width = skipped.reduce((left, item) => left - item.width, this._box.width);
+				const mirrored = this.text_direction === Clutter.TextDirection.RTL;
+
+				// Wherever it finds the same place in a row.
+				x = ((mirrored ? icons.length - place : place) + 0.5) * width / icons.length;
+			}
+
+			return super.handleDragOver(source, actor, x, y, time);
+		}
+
+		_redisplay() {
+			super._redisplay();
+			this._shapeSeparator();
+		}
+
+		_shapeSeparator() {
+			if (!this._separator) {
+				return;
+			}
+
+			const length = this.iconSize * this._scale;
+
+			if (this._vertical) {
+				this._separator.x_align = Clutter.ActorAlign.CENTER;
+				this._separator.set_size(length, this._scale);
+			} else {
+				this._separator.set_height(length);
+			}
 		}
 
 		_itemMenuStateChanged(item, opened) {
@@ -241,7 +346,7 @@ export const LiquidDock = GObject.registerClass(
 				this._showAppsIcon,
 			];
 			const largest = this._settings.get_int('icon-size');
-			const room = Main.layoutManager.primaryMonitor.width * MAX_WIDTH / this._scale;
+			const room = this._monitor[this._vertical ? 'height' : 'width'] * MAX_LENGTH / this._scale;
 			const size = [largest, ...ICON_SIZES.filter(candidate => candidate < largest)]
 				.find(candidate => items.length * candidate * 1.35 <= room) ?? Math.min(largest, ICON_SIZES.at(-1));
 
@@ -251,28 +356,37 @@ export const LiquidDock = GObject.registerClass(
 			}
 
 			items.forEach(item => (item.icon ?? item.child._delegate.icon).setIconSize(size));
-			this._separator?.set_height(size * this._scale);
+			this._shapeSeparator();
 			this._wake();
 		}
 
 		// ---- place on screen ----
 
 		_addToScreen() {
-			const monitor = Main.layoutManager.primaryMonitor;
-			const width = Math.round(monitor.width / 2);
+			const { _monitor: monitor, _vertical: vertical } = this;
+			const [across, along] = vertical ? ['width', 'height'] : ['height', 'width'];
+			const length = Math.round(monitor[along] / 2);
+			// A strip of this thickness on the edge of the dock.
+			const strip = thickness => ({
+				x: monitor.x + (this._position === 'right' ? monitor.width - thickness : 0),
+				y: monitor.y + (vertical ? 0 : monitor.height - thickness),
+				[across]: thickness,
+				[along]: monitor[along],
+			});
 
 			// shortcut: this strip also takes clicks on the last pixels below a maximized window,
 			// use a pressure barrier if that gets in the way
 			this._edge = new St.Widget({
-				reactive: true, track_hover: true,
-				x: monitor.x + Math.round((monitor.width - width) / 2), width,
-				y: monitor.y + monitor.height - EDGE_SIZE, height: EDGE_SIZE,
+				reactive: true, track_hover: true, ...strip(EDGE_SIZE),
+				[vertical ? 'y' : 'x']: monitor[vertical ? 'y' : 'x'] + Math.round((monitor[along] - length) / 2),
+				[along]: length,
 			});
 			this._root = new St.Widget({
-				style_class: 'liquid-dock',
+				style_class: `liquid-dock ${this._position}`,
 				layout_manager: new Clutter.BinLayout(),
-				x: monitor.x, width: monitor.width,
-				y: monitor.y + monitor.height - 200 * this._scale, height: 200 * this._scale,
+				// It must not slide out into the next monitor.
+				clip_to_allocation: true,
+				...strip(ROOT_SIZE * this._scale),
 			});
 			this._root.add_child(this);
 			Main.layoutManager.addChrome(this._edge, {trackFullscreen: true});
@@ -363,10 +477,11 @@ export const LiquidDock = GObject.registerClass(
 		_isCovered() {
 			const height = this.get_preferred_height(-1)[1];
 			const width = this.get_preferred_width(-1)[1];
-			const monitor = Main.layoutManager.primaryMonitor;
+			const [x, y] = this._out;
+			const { _monitor: monitor } = this;
 			const dock = new Mtk.Rectangle({
-				x: Math.round(monitor.x + (monitor.width - width) / 2), width: Math.round(width),
-				y: Math.round(monitor.y + monitor.height - height), height: Math.round(height),
+				x: Math.round(monitor.x + (monitor.width - width) * (1 + x) / 2), width: Math.round(width),
+				y: Math.round(monitor.y + (monitor.height - height) * (1 + y) / 2), height: Math.round(height),
 			});
 			const workspace = global.workspace_manager.get_active_workspace();
 
@@ -439,17 +554,19 @@ export const LiquidDock = GObject.registerClass(
 
 			const still = !motionAllowed();
 			const liquid = this._pane && !still;
-			const { shown, focus, dropX, dropRise, dropSize } = this._springs;
+			const { shown, focus, dropAt, dropRise, dropSize } = this._springs;
+			const axis = this._vertical ? 1 : 0;
 			const follows = liquid && this._wanted && !this._dragging && (this.hover || this._menuOpen);
 
 			if (follows && !this._menuOpen) {
-				this._pointer = global.get_pointer()[0] - this.get_transformed_position()[0];
+				this._pointer = global.get_pointer()[axis] - this.get_transformed_position()[axis];
 			}
 
 			const row = this._row();
 			const glass = this._background.allocation;
-			const middle = (glass.x1 + glass.x2) / 2;
-			const half = (glass.x2 - glass.x1) / 2;
+			const [from, to] = this._vertical ? [glass.y1, glass.y2] : [glass.x1, glass.x2];
+			const middle = (from + to) / 2;
+			const half = (to - from) / 2;
 			const pitch = this.iconSize * this._scale * 1.3;
 			const radius = this.iconSize * DROP_SIZE * this._scale;
 
@@ -462,14 +579,14 @@ export const LiquidDock = GObject.registerClass(
 			dropSize.target = follows ? 1 : 0;
 
 			if (follows) {
-				dropX.target = Math.clamp(this._pointer, glass.x1 + radius, glass.x2 - radius);
+				dropAt.target = Math.clamp(this._pointer, from + radius, to - radius);
 
 				if (dropSize.value < 0.05) {
-					dropX.settle();
+					dropAt.settle();
 				}
 			}
 
-			const springs = [[shown, 0.001], [focus, 0.001], [dropX, 0.1], [dropRise, 0.05], [dropSize, 0.002]];
+			const springs = [[shown, 0.001], [focus, 0.001], [dropAt, 0.1], [dropRise, 0.05], [dropSize, 0.002]];
 
 			for (const entry of row) {
 				const { scale, jump } = this._motion(entry.item);
@@ -491,25 +608,32 @@ export const LiquidDock = GObject.registerClass(
 			}
 
 			const { offsets, left, right } = wave(row, this._pointer, focus.value);
-			const offsetY = (1 - shown.value) * this.height;
+			const away = (1 - shown.value) * (this._vertical ? this.width : this.height);
+			const [offsetX, offsetY] = this._out.map(part => part * away);
 
+			this.translation_x = offsetX;
 			this.translation_y = offsetY;
 			row.forEach((entry, index) => this._place(entry, offsets[index]));
 
 			if (this._pane) {
-				const height = glass.y2 - glass.y1;
+				const thickness = this._vertical ? glass.get_width() : glass.get_height();
 				const size = radius * Math.max(0, dropSize.value);
+				// Along the dock, and towards the edge of the screen.
+				const vector = (along, across) => this._vertical ? [across * this._out[0], along] : [along, across];
+				const [shiftX, shiftY] = vector((right - left) / 2, 0);
+				// Never shorter than a drop.
+				const [growX, growY] = vector(Math.max((left + right) / 2, thickness / 2 - half), 0);
+				const [dropX, dropY] = vector(dropAt.value - middle, size - thickness / 2 - dropRise.value * this._scale);
+				const [stretchX, stretchY] = vector(Math.min(Math.abs(dropAt.velocity) / (3000 * this._scale), 0.35), 0);
 
 				this._pane.setShape({
-					glass_shift: (right - left) / 2,
-					// Never narrower than a drop.
-					glass_grow: Math.max((left + right) / 2, height / 2 - half),
+					glass_shift_x: shiftX, glass_shift_y: shiftY,
+					glass_grow_x: growX, glass_grow_y: growY,
 					glass_shadow: 0.3,
-					drop_x: dropX.value - middle,
-					drop_y: size - height / 2 - dropRise.value * this._scale,
+					drop_x: dropX, drop_y: dropY,
 					drop_radius: size,
-					drop_stretch: Math.min(Math.abs(dropX.velocity) / (3000 * this._scale), 0.35),
-				}, offsetY);
+					drop_stretch_x: stretchX, drop_stretch_y: stretchY,
+				}, offsetY, offsetX);
 			}
 
 			if (rests) {
@@ -518,15 +642,16 @@ export const LiquidDock = GObject.registerClass(
 			}
 		}
 
-		// Icons and the separator at rest, left to right, in the coordinates of the dock. Items
+		// Icons and the separator at rest, in order, in the coordinates of the dock. Items
 		// waiting for a new layout keep their old place: without it the dock would jump for a frame.
 		_row() {
-			const { x1: container } = this._dashContainer.allocation;
-			const { x1: box } = this._box.allocation;
+			const [start, end] = this._vertical ? ['y1', 'y2'] : ['x1', 'x2'];
+			const container = this._dashContainer.allocation[start];
+			const box = this._box.allocation[start];
 			const entry = (item, origin) => ({
 				item,
-				center: origin + (item.allocation.x1 + item.allocation.x2) / 2,
-				width: item.allocation.get_width(),
+				center: origin + (item.allocation[start] + item.allocation[end]) / 2,
+				width: item.allocation[end] - item.allocation[start],
 			});
 
 			return [
@@ -536,22 +661,29 @@ export const LiquidDock = GObject.registerClass(
 		}
 
 		_place({ item, scale }, offset) {
-			item.translation_x = offset;
+			item[this._vertical ? 'translation_y' : 'translation_x'] = offset;
 
 			if (!item.child) {
 				return;
 			}
 
 			const { child } = item;
-			const height = child.height || 1;
+			const [x, y] = this._out;
+			const size = (this._vertical ? child.width : child.height) || 1;
+			// Grows from the foot of the icon; beyond it the button only reaches for the screen edge.
+			const foot = 0.5 - child.get_theme_node().get_padding(this._side) / size;
+			const jump = this._motion(item).jump.value;
 
-			// Grows up from the foot of the icon; below it the button only reaches for the screen edge.
-			child.set_pivot_point(0.5, 1 - child.get_theme_node().get_padding(St.Side.BOTTOM) / height);
+			child.set_pivot_point(0.5 + x * foot, 0.5 + y * foot);
 			child.set_scale(scale, scale);
-			child.translation_y = this._motion(item).jump.value;
+			child.translation_x = x * jump;
+			child.translation_y = y * jump;
 
 			if (item.label) {
-				item.label.translation_y = -Math.max(0, scale - 1) * height;
+				const grown = Math.max(0, scale - 1) * size;
+
+				item.label.translation_x = -x * grown;
+				item.label.translation_y = -y * grown;
 			}
 		}
 
@@ -572,7 +704,9 @@ export const LiquidDock = GObject.registerClass(
 						x: Math.round(x), y: Math.round(y), width: Math.round(width), height: Math.round(height),
 					});
 
-					app.get_windows().forEach(window => window.set_icon_geometry(rect));
+					app.get_windows()
+						.filter(window => this._alone || window.get_monitor() === this._monitor.index)
+						.forEach(window => window.set_icon_geometry(rect));
 				}
 			}
 		}

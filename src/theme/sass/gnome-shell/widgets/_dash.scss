@@ -109,3 +109,31 @@ $dash_spacing: $base_margin * 0.5;
   .app-grid-running-dot { background-color: $fg_color; }
   .dash-separator { background-color: rgba($fg_color, 0.2); }
 }
+
+// The same dock standing up: everything that faces the bottom edge faces that side instead.
+@each $side in (left, right) {
+  .liquid-dock.#{$side} #dash {
+    .dash-background {
+      padding: ($dash_padding - $dash_spacing) $dash_padding;
+      margin-bottom: 0;
+      margin-#{$side}: $dash_edge_offset;
+    }
+
+    .dash-item-container {
+      .show-apps,
+      .overview-tile {
+        margin: $dash_spacing 0;
+        padding-bottom: 0;
+        padding-#{$side}: $dash_edge_offset;
+      }
+    }
+
+    .app-grid-running-dot { offset-y: 0; }
+
+    .dash-separator {
+      height: 1px;
+      margin: $base_margin 0;
+      margin-#{$side}: $dash_edge_offset;
+    }
+  }
+}

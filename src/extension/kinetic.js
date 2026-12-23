@@ -59,7 +59,9 @@ function inDock(actor) {
 }
 
 export class KineticMotion {
-	constructor() {
+	/** @param {boolean} waterfall whether lists come in one by one */
+	constructor(waterfall) {
+		this._waterfall = waterfall;
 		this.scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 		// Actor -> its jelly. Those that a pane of glass made stay with the pane.
 		this._jellies = new Map();
@@ -153,7 +155,7 @@ export class KineticMotion {
 	 * @param {number} [first] how many came before these
 	 */
 	flow(actors, x, y, first = 0) {
-		if (!motionAllowed()) {
+		if (!this._waterfall || !motionAllowed()) {
 			return;
 		}
 

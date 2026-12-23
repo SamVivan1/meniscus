@@ -16,6 +16,9 @@ const STIFFNESS = 420;
 const DAMPING = 0.55;
 const FADE = 0.14;
 
+/** How far everything swings: 1 as designed, 0 not at all. */
+export const motion = { strength: 1 };
+
 // Actor -> its jelly, so that nobody gives an actor a second one.
 const jellies = new WeakMap();
 
@@ -190,7 +193,8 @@ export class Jelly {
 	}
 
 	_draw() {
-		const [x, y] = [this.x, this.y].map(({ value }) => Math.clamp(value, -this._limit, this._limit));
+		const { strength } = motion;
+		const [x, y] = [this.x, this.y].map(({ value }) => strength * Math.clamp(value, -this._limit, this._limit));
 		const { width, height } = this._actor;
 
 		// An animation of the Shell, or of another extension, goes first.
@@ -200,8 +204,8 @@ export class Jelly {
 		}
 
 		if (this._drifts && !this._actor.get_transition('translation-x') && !this._actor.get_transition('translation-y')) {
-			this._actor.translation_x = Math.clamp(this.driftX.value, -4 * this._limit, 4 * this._limit);
-			this._actor.translation_y = Math.clamp(this.driftY.value, -4 * this._limit, 4 * this._limit);
+			this._actor.translation_x = strength * Math.clamp(this.driftX.value, -4 * this._limit, 4 * this._limit);
+			this._actor.translation_y = strength * Math.clamp(this.driftY.value, -4 * this._limit, 4 * this._limit);
 		}
 
 		if (this._fade) {

@@ -19,13 +19,13 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | | |
 | --- | --- |
 | **Glass everywhere** | Quick Settings, the panel of the clock, notifications, menus, dialogs, app folders, the Alt+Tab switcher and app windows blur and refract what is behind them |
-| **Liquid dock** | Rises from the screen edge as a drop, and a drop of glass follows your pointer |
+| **Liquid dock** | Rises from the bottom, left or right edge as a drop, on one monitor or on all, and a drop of glass follows your pointer |
 | **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
 | **Motion on springs** | What you press gives and swings back. Lists come in one by one, like a waterfall |
 | **Depth** | Open an app folder and everything behind it draws back and out of focus |
 | **Blurred backgrounds** | The overview, the app grid and the top bar, in place of Blur my Shell |
 | **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
-| **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations |
+| **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations, and easier on the graphics card when on battery |
 
 ![Files, Settings, a GTK 3 app and Text Editor on glass, dark and light](docs/windows.png)
 
@@ -96,7 +96,7 @@ Log that account out before. Yours stays as it is, and `./trial.sh USER off` tak
 | See its windows and actions | Right-click its icon |
 | Rearrange the apps | Drag an icon along the dock |
 | Pin an app | Drag it from the app grid to the dock |
-| Bring the dock back when a window covers its place | Rest the pointer on the bottom edge of the screen |
+| Bring the dock back when a window covers its place | Rest the pointer on that edge of the screen |
 | Open one of your latest downloads | Click Downloads |
 | Eject a drive | Right-click it |
 | See all apps | Click the grid at the end |
@@ -109,7 +109,11 @@ Click the clock. Notifications of one app lie in a stack: click it to deal them 
 
 ### Dark and light
 
-Switch with *Dark Style* in Quick Settings. libadwaita apps follow at once. For the Shell and older apps, run `./install.sh` again and pick the other style.
+Switch with *Dark Style* in Quick Settings. Everything follows at once: the Shell, libadwaita apps and older ones. A theme that you picked elsewhere stays as it is.
+
+### On battery
+
+Without a charger, windows show the blurred wallpaper through their glass and no longer the windows behind them. That halves what the glass costs, and you will hardly see it. *Save power* in the settings makes this permanent, or turns it off.
 
 ### Less motion
 
@@ -123,11 +127,15 @@ gnome-extensions prefs glass-surfaces@samvivan
 
 | Group | What you can change |
 | --- | --- |
+| **General** | Follow Dark Style, and when to save power |
 | **Blur** | Blur behind the overview, its strength and brightness, and blur behind the top bar |
-| **Dock** | The dock itself, icon size, growth below the pointer, notification badges |
+| **Dock** | The dock itself, its edge of the screen, one on every monitor, icon size, growth below the pointer, notification badges |
 | **Items** | Downloads, mounted drives and Trash |
+| **Motion** | How far the springs swing, and whether there is a waterfall, a magic lamp and depth behind folders |
 
 Changes show at once.
+
+![The dock at the left edge, and a window going into the dock at the right edge](docs/sides.png)
 
 ## Update and remove
 
@@ -169,13 +177,14 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 
 ## Limits
 
-- The dock sits at the bottom of the primary monitor, and always makes way for windows.
+- The dock always makes way for windows; it cannot reserve room for itself.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
 - App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. libadwaita apps that were already open keep their see-through windows until you restart them.
 - If the Shell crashes and GNOME turns extensions off, apps are solid from the next login on.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
-- Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
+- Moving a window over three others at 1600x1000 takes about 40% of a Radeon 760M, 27% when saving power, and 17% without glass. A still desktop takes none.
+- Only GNOME 51 is supported and tested.
 - The lock screen keeps the blur that GNOME itself puts there.
 - The glass is not shown on the lock screen, because it would reveal the windows behind it.
 
@@ -193,7 +202,10 @@ tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen
 GLASS_TEST_BLUR=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # blurred backgrounds, folders, switcher, dialogs
 GLASS_TEST_WINDOWS=1 tests/shell.sh Dark              # glass behind real app windows, and its GPU time
+GLASS_TEST_SIDES=1 GLASS_TEST_MONITORS=2 tests/shell.sh Dark   # the dock at the other edges and on every monitor
 ```
+
+GitHub builds and installs every push to `main` too, but has no GNOME 51 to open it in. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.11.0`: the downloads are made from it.
 
 ## Credits
 

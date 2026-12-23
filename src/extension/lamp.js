@@ -24,29 +24,40 @@ const ease = (value, from, to) => {
 
 const LampEffect = GObject.registerClass(
 	class GlassSurfacesLampEffect extends Clutter.DeformEffect {
-		/** @param {{x: number, y: number, width: number, height: number}} icon on the stage */
-		_init(icon) {
-			super._init({ x_tiles: COLUMNS, y_tiles: ROWS });
+		/**
+		 * @param {{x: number, y: number, width: number, height: number}} icon on the stage
+		 * @param {boolean} sideways whether the icon is at the left or right of the screen
+		 */
+		_init(icon, sideways) {
+			super._init({ x_tiles: sideways ? ROWS : COLUMNS, y_tiles: sideways ? COLUMNS : ROWS });
 			this._icon = icon;
+			this._sideways = sideways;
 			// 0 for the whole window, 1 for all of it in the icon.
 			this.progress = 0;
 		}
 
 		vfunc_deform_vertex(width, height, vertex) {
-			const { x, y, width: windowWidth, height: windowHeight } = this.actor;
-			const icon = this._icon;
+			// Written for an icon above or below; sideways, both swap their axes.
+			const turn = box => this._sideways
+				? { x: box.y, y: box.x, width: box.height, height: box.width } : box;
+			const { x, y, width: windowWidth, height: windowHeight } = turn(this.actor);
+			const icon = turn(this._icon);
+			const [tx, ty] = this._sideways ? [vertex.ty, vertex.tx] : [vertex.tx, vertex.ty];
 			const mouth = icon.y + icon.height / 2;
 			// The edge next to the icon goes first, whichever that is.
 			const down = mouth > y + windowHeight / 2;
 			const far = down ? y : y + windowHeight;
 			const near = down ? y + windowHeight : y;
 			const bend = ease(this.progress, 0, BENT);
-			const stretched = mix(far, mix(near, mouth, bend), down ? vertex.ty : 1 - vertex.ty);
+			const stretched = mix(far, mix(near, mouth, bend), down ? ty : 1 - ty);
 			const row = mix(stretched, mouth, ease(this.progress, SLIDES, 1));
 			const narrow = bend * ease((row - far) / (mouth - far), 0, 1);
 
-			vertex.x = (mix(x + vertex.tx * windowWidth, icon.x + vertex.tx * icon.width, narrow) - x) * width / windowWidth;
-			vertex.y = (row - y) * height / windowHeight;
+			const column = (mix(x + tx * windowWidth, icon.x + tx * icon.width, narrow) - x) / windowWidth;
+			const line = (row - y) / windowHeight;
+
+			vertex.x = (this._sideways ? line : column) * width;
+			vertex.y = (this._sideways ? column : line) * height;
 		}
 
 		// This kind of effect tests against a depth buffer that GNOME 51 leaves unset, and would draw nothing.
@@ -98,7 +109,8 @@ export class MagicLamp {
 		actor.set_scale(1, 1);
 		actor.opacity = 255;
 
-		const effect = new LampEffect(this._iconOf(actor.meta_window));
+		const icon = this._iconOf(actor.meta_window);
+		const effect = new LampEffect(icon, this._isSideways(actor.meta_window, icon));
 		const timeline = new Clutter.Timeline({ actor, duration: DURATION });
 		const draw = () => {
 			const part = timeline.get_progress();
@@ -139,6 +151,17 @@ export class MagicLamp {
 		timeline.start();
 	}
 
+	_isSideways(window, { x, y, width, height }) {
+		const monitor = this._monitorOf(window);
+		const [left, top] = [x + width / 2 - monitor.x, y + height / 2 - monitor.y];
+
+		return Math.min(left, monitor.width - left) < Math.min(top, monitor.height - top);
+	}
+
+	_monitorOf(window) {
+		return Main.layoutManager.monitors[window.get_monitor()] ?? Main.layoutManager.primaryMonitor;
+	}
+
 	_iconOf(window) {
 		const [found, icon] = window.get_icon_geometry();
 
@@ -146,7 +169,7 @@ export class MagicLamp {
 			return icon;
 		}
 
-		const monitor = Main.layoutManager.monitors[window.get_monitor()] ?? Main.layoutManager.primaryMonitor;
+		const monitor = this._monitorOf(window);
 
 		return { x: monitor.x + monitor.width / 2 - 24, y: monitor.y + monitor.height - 48, width: 48, height: 48 };
 	}

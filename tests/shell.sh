@@ -3,7 +3,8 @@
 # Usage: tests/shell.sh [Dark|Light] [output dir]
 # Run ./build.sh first: this tests what is in build/.
 # GLASS_TEST_MONITORS=2 adds a monitor. GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
-# GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own, GLASS_TEST_BLUR=1 the blurred backgrounds.
+# GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own, GLASS_TEST_BLUR=1 the blurred backgrounds,
+# GLASS_TEST_SIDES=1 the dock at the other edges and on every monitor.
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -48,7 +49,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
   XDG_DATA_HOME="$home/.local/share" XDG_CACHE_HOME="$home/.cache" \
   SECOND="$([[ "${GLASS_TEST_MONITORS:-1}" == 2 ]] && echo "--virtual-monitor 1280x800")" \
   GLASS_TEST_ROOT="$root" GLASS_TEST_OUT="$out" VARIANT="$variant" SCHEME="$scheme" WALLPAPER="$wallpaper" THEMES="$themes" \
-  timeout 120 dbus-run-session -- bash -c '
+  timeout 180 dbus-run-session -- bash -c '
     # Quick Settings would switch the real Wi-Fi, Bluetooth and power profile. This bus has none of them.
     export DBUS_SYSTEM_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS"
     if gdbus call --system -d org.freedesktop.NetworkManager -o / -m org.freedesktop.DBus.Peer.Ping; then

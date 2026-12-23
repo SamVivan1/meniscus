@@ -1,5 +1,6 @@
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
 import St from 'gi://St';
 
 import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js';
@@ -19,8 +20,9 @@ import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
 import { MagicLamp } from './lamp.js';
-import { WindowMotion } from './motion.js';
+import { WindowMotion, motion } from './motion.js';
 import { GlassPane } from './pane.js';
+import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
 
 // Icons behind an open folder must not compete with the ones in it.
@@ -48,6 +50,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._settings = this.getSettings();
 		this._settings.connectObject('changed', () => this._sync(), this);
 
+		this._watchPower();
 		St.Settings.get().connectObject('notify::high-contrast', () => this._sync(), this);
 		// The scale is baked into every pane, and the wallpaper pane into its monitor.
 		Main.layoutManager.connectObject('monitors-changed', () => this._sync(), this);
@@ -67,6 +70,9 @@ export default class GlassSurfacesExtension extends Extension {
 		St.Settings.get().disconnectObject(this);
 		Main.layoutManager.disconnectObject(this);
 		St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
+		this._cancellable.cancel();
+		this._power?.disconnectObject(this);
+		this._power = null;
 		this._clear();
 		this._injections = null;
 		this._settings.disconnectObject(this);
@@ -78,7 +84,10 @@ export default class GlassSurfacesExtension extends Extension {
 		this._clear();
 
 		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
-			this._dock = new LiquidDock(this._settings);
+			const { monitors, primaryMonitor } = Main.layoutManager;
+			const chosen = this._settings.get_boolean('dock-everywhere') ? monitors : [primaryMonitor];
+
+			this._docks = chosen.map(monitor => new LiquidDock(this._settings, monitor, chosen.length === 1));
 		}
 
 		// High Contrast keeps the solid surfaces of the theme.
@@ -87,17 +96,65 @@ export default class GlassSurfacesExtension extends Extension {
 			this._attachAll();
 		}
 
-		this._windows = new WindowGlass(St.Settings.get().high_contrast);
-		this._motions = [new KineticMotion(), new WindowMotion(), new MagicLamp()];
+		if (this._settings.get_boolean('follow-style')) {
+			this._style = new StyleFollower();
+		}
 
-		if (!St.Settings.get().high_contrast) {
+		motion.strength = this._settings.get_int('motion-strength') / 100;
+		this._syncWindows();
+		this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion()];
+
+		if (this._settings.get_boolean('magic-lamp')) {
+			this._motions.push(new MagicLamp());
+		}
+
+		if (this._settings.get_boolean('folder-depth') && !St.Settings.get().high_contrast) {
 			this._motions.push(new FolderDepth());
 		}
 	}
 
+	_watchPower() {
+		const name = 'org.freedesktop.UPower';
+
+		this._onBattery = false;
+		this._cancellable = new Gio.Cancellable();
+		Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, name, '/org/freedesktop/UPower', name,
+			this._cancellable, (_source, result) => {
+				try {
+					this._power = Gio.DBusProxy.new_for_bus_finish(result);
+				} catch {
+					// Turned off meanwhile, or a computer without this service: no battery to spare.
+					return;
+				}
+
+				this._power.connectObject('g-properties-changed', () => this._syncPower(), this);
+				this._syncPower();
+			});
+	}
+
+	_syncPower() {
+		const onBattery = this._power.get_cached_property('OnBattery')?.unpack() ?? false;
+
+		if (onBattery !== this._onBattery) {
+			this._onBattery = onBattery;
+
+			if (this._settings.get_string('save-power') === 'battery') {
+				this._syncWindows();
+			}
+		}
+	}
+
+	_syncWindows() {
+		const saving = this._settings.get_string('save-power');
+
+		this._windows?.destroy();
+		this._frugal = saving === 'always' || (saving === 'battery' && this._onBattery);
+		this._windows = new WindowGlass(St.Settings.get().high_contrast, this._frugal);
+	}
+
 	_clear() {
 		// They hook the same methods, so they go in reverse order.
-		this._motions?.forEach(motion => motion.destroy());
+		this._motions?.reverse().forEach(motion => motion.destroy());
 		this._motions = null;
 		this._injections.clear();
 		this._messageGroups().forEach(group => group.get_children().forEach(item => {
@@ -117,8 +174,10 @@ export default class GlassSurfacesExtension extends Extension {
 		Main.uiGroup.remove_style_class_name('glass-menus');
 		this._windows?.destroy();
 		this._windows = null;
-		this._dock?.remove();
-		this._dock = null;
+		this._style?.destroy();
+		this._style = null;
+		this._docks?.forEach(dock => dock.remove());
+		this._docks = [];
 	}
 
 	/** Blurred wallpaper instead of plain grey, wherever the Shell shows what is behind the workspaces. */
@@ -225,12 +284,12 @@ export default class GlassSurfacesExtension extends Extension {
 			this._attachDash();
 		}
 
-		if (this._dock) {
-			const { _background: background } = this._dock;
+		for (const dock of this._docks) {
+			const { _background: background } = dock;
 
 			this._attach(background,
-				pane => background.insert_child_at_index(pane, 0), {margin: this._dock.glassMargin});
-			this._dock.setPane(this._panes.get(background) ?? null);
+				pane => background.insert_child_at_index(pane, 0), {margin: dock.glassMargin});
+			dock.setPane(this._panes.get(background) ?? null);
 		}
 	}
 

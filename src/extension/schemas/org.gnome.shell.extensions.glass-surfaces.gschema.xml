@@ -49,5 +49,48 @@
       <default>true</default>
       <summary>Blur what is behind the top bar</summary>
     </key>
+    <key name="dock-position" type="s">
+      <choices>
+        <choice value="bottom"/>
+        <choice value="left"/>
+        <choice value="right"/>
+      </choices>
+      <default>'bottom'</default>
+      <summary>Screen edge that the dock rises from</summary>
+    </key>
+    <key name="dock-everywhere" type="b">
+      <default>false</default>
+      <summary>Show a dock on every monitor</summary>
+    </key>
+    <key name="motion-strength" type="i">
+      <range min="0" max="150"/>
+      <default>100</default>
+      <summary>How far everything swings, in percent</summary>
+    </key>
+    <key name="waterfall" type="b">
+      <default>true</default>
+      <summary>Let lists come in one by one</summary>
+    </key>
+    <key name="magic-lamp" type="b">
+      <default>true</default>
+      <summary>Pour minimized windows into the dock</summary>
+    </key>
+    <key name="folder-depth" type="b">
+      <default>true</default>
+      <summary>Move everything behind an open app folder back</summary>
+    </key>
+    <key name="follow-style" type="b">
+      <default>true</default>
+      <summary>Switch the theme along with Dark Style</summary>
+    </key>
+    <key name="save-power" type="s">
+      <choices>
+        <choice value="never"/>
+        <choice value="battery"/>
+        <choice value="always"/>
+      </choices>
+      <default>'battery'</default>
+      <summary>When to show only the wallpaper behind windows</summary>
+    </key>
   </schema>
 </schemalist>

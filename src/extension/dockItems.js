@@ -52,6 +52,8 @@ const PlaceItem = GObject.registerClass({
 		super._init();
 
 		this.uri = uri;
+		/** Which side of the menu points at the icon. */
+		this.menuSide = St.Side.BOTTOM;
 		this._gicon = gicon;
 		this._cancellable = new Gio.Cancellable();
 
@@ -89,7 +91,7 @@ const PlaceItem = GObject.registerClass({
 
 	_openMenu(fill) {
 		if (!this._menu) {
-			this._menu = new PopupMenu.PopupMenu(this.child, 0.5, St.Side.BOTTOM);
+			this._menu = new PopupMenu.PopupMenu(this.child, 0.5, this.menuSide);
 			this._menu.actor.hide();
 			this._menu.connect('open-state-changed', (_menu, opened) => {
 				this.emit('menu-state-changed', opened);
