@@ -181,7 +181,7 @@ const phases = {
 		await checkApps('before-login', false);
 	},
 
-	/** The next login: glass, also after locking, until it is turned off. */
+	/** The next login: glass, also after locking, until it is turned off or fails. */
 	async active() {
 		check(state() === ExtensionState.ACTIVE, 'the extension does not run');
 		await checkApps('glass', true);
@@ -219,6 +219,17 @@ const phases = {
 		await sleep(500);
 		check(styles().endsWith(before.split(' ').at(-1)), 'the theme did not come back');
 		await checkApps('turned-on', true);
+
+		// An error while unlocking. Last, because the Shell gives up on the extension until the next login.
+		Main.sessionMode.pushMode('unlock-dialog');
+		await until(() => state() === ExtensionState.INACTIVE, 'the lock screen left the extension on');
+		Main.extensionManager.lookup(GLASS).stateObj._sync = () => {
+			throw new Error('on purpose, from the test');
+		};
+		Main.sessionMode.popMode('unlock-dialog');
+		await until(() => state() === ExtensionState.ERROR, 'the extension did not fail');
+		await sleep(500);
+		await checkApps('failed', false);
 	},
 
 	/** A login into a Shell that refuses the extension, after one that ended without a word. */

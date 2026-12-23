@@ -23,6 +23,18 @@ function swapStylesheet(from, to) {
 	}
 }
 
+/** Takes the glass of apps back. */
+export function makeSolid() {
+	const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+	const theme = settings.get_string(THEME);
+
+	if (theme.startsWith('SamvivanGlass-') && theme.endsWith(CLEAR)) {
+		settings.set_string(THEME, theme.slice(0, -CLEAR.length));
+	}
+
+	swapStylesheet('glass', 'solid');
+}
+
 export class AppStyle {
 	constructor() {
 		this._settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
@@ -35,18 +47,11 @@ export class AppStyle {
 	/** @param {boolean} solid whether apps have to do without glass from now on */
 	destroy(solid) {
 		this._settings.disconnectObject(this);
+		this._settings = null;
 
 		if (solid) {
-			const theme = this._settings.get_string(THEME);
-
-			if (theme.startsWith('SamvivanGlass-') && theme.endsWith(CLEAR)) {
-				this._settings.set_string(THEME, theme.slice(0, -CLEAR.length));
-			}
-
-			swapStylesheet('glass', 'solid');
+			makeSolid();
 		}
-
-		this._settings = null;
 	}
 
 	_clearTheme() {

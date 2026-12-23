@@ -14,7 +14,7 @@ import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
 import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
-import { AppStyle } from './apps.js';
+import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
@@ -44,6 +44,19 @@ function clipStacked(group, item) {
 
 export default class GlassSurfacesExtension extends Extension {
 	enable() {
+		try {
+			this._start();
+		} catch (error) {
+			// Locking left apps see-through, and after an error the Shell never calls disable().
+			makeSolid();
+			throw error;
+		}
+
+		// Last: if anything above fails, apps stay solid.
+		this._apps = new AppStyle();
+	}
+
+	_start() {
 		// target actor -> GlassPane
 		this._panes = new Map();
 		this._injections = new InjectionManager();
@@ -58,8 +71,6 @@ export default class GlassSurfacesExtension extends Extension {
 			'notify::scale-factor', () => this._sync(), this);
 
 		this._sync();
-		// Last: if anything above fails, apps stay solid.
-		this._apps = new AppStyle();
 	}
 
 	disable() {
