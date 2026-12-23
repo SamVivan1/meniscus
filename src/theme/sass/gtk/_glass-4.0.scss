@@ -110,7 +110,7 @@ window.csd.background:not(.popup) {
   button.card { box-shadow: $glass_edge, $glass_lift; }
 
   // One layer is enough where these are nested.
-  textview > text, row .view, dropdown .view, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet) {
+  textview > text, row .view, dropdown .view, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet):not(tooltip) {
     &, &:backdrop { background-color: transparent; }
   }
 

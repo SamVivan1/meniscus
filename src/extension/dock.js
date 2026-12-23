@@ -11,7 +11,7 @@ import * as Dash from 'resource:///org/gnome/shell/ui/dash.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { DownloadsItem, DriveItem, TrashItem, sharpIcon } from './dockItems.js';
-import { Spring, bell, wave } from './liquid.js';
+import { Spring, bell, hop, wave } from './liquid.js';
 import { motionAllowed } from './motion.js';
 
 const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
@@ -20,6 +20,10 @@ const ROOT_SIZE = 200;
 const REACH = 2.4; // icons to each side of the pointer that grow along
 const DROP_RISE = 13;
 const DROP_SIZE = 0.66; // of an icon
+
+const HOP_TIME = 0.6;
+const HOP_HEIGHT = 0.45; // of an icon
+const HOP_LIMIT = 10; // seconds, for an app that never shows a window
 
 const EDGE_SIZE = 2;
 const EDGE_DWELL = 180;
@@ -99,6 +103,11 @@ export const LiquidDock = GObject.registerClass(
 		/** Room the glass needs around the resting dock for its growth, the drop and the shadow. */
 		get glassMargin() {
 			return Math.ceil(this._settings.get_int('icon-size') * 1.3 * this._grow * REACH) + 40;
+		}
+
+		/** Which way the edge of the screen is. */
+		get outward() {
+			return this._out;
 		}
 
 		/** @param {?GlassPane} pane glass to shape; without one the dock stays still and solid */
@@ -255,6 +264,10 @@ export const LiquidDock = GObject.registerClass(
 				item.child._dot.y_align = Clutter.ActorAlign.CENTER;
 			}
 
+			if (this._settings.get_boolean('window-pop')) {
+				// The stock version zooms the icon, when an app that is not running gets started.
+				item.child.animateLaunch = () => this._hop(item);
+			}
 
 			icon.createIcon = size => sharpIcon(size, this._grow, big => app.create_icon_texture(big));
 			icon.update();
@@ -534,6 +547,34 @@ export const LiquidDock = GObject.registerClass(
 			this._wake();
 		}
 
+		/** Bounces until the app has a window. */
+		_hop(item) {
+			if (motionAllowed()) {
+				item._hopping ??= 0;
+				this._wake();
+			}
+		}
+
+		/** @returns {boolean} whether the item is still in the air, or about to jump again */
+		_stepHop(item, seconds, still) {
+			if (item._hopping === undefined) {
+				return false;
+			}
+
+			const before = item._hopping;
+
+			item._hopping += seconds;
+
+			const landed = Math.floor(item._hopping / HOP_TIME) > Math.floor(before / HOP_TIME);
+			const waits = item.child?.app.state !== Shell.AppState.RUNNING && item._hopping < HOP_LIMIT;
+
+			if (still || (landed && !waits)) {
+				delete item._hopping;
+			}
+
+			return item._hopping !== undefined;
+		}
+
 		_wake() {
 			if (this._timeline && !this._timeline.is_playing()) {
 				this._timeline.start();
@@ -601,7 +642,8 @@ export const LiquidDock = GObject.registerClass(
 			springs.forEach(([spring]) => (still ? spring.settle() : spring.step(seconds)));
 
 			// Every spring has to be asked, and before drawing, because resting also puts it on its target.
-			const rests = springs.map(([spring, precision]) => spring.rests(precision)).every(Boolean);
+			const hopping = row.map(({ item }) => this._stepHop(item, seconds, still)).some(Boolean);
+			const rests = springs.map(([spring, precision]) => spring.rests(precision)).every(Boolean) && !hopping;
 
 			for (const entry of row) {
 				entry.scale = entry.item.child ? Math.max(0, this._motion(entry.item).scale.value) : 1;
@@ -672,7 +714,8 @@ export const LiquidDock = GObject.registerClass(
 			const size = (this._vertical ? child.width : child.height) || 1;
 			// Grows from the foot of the icon; beyond it the button only reaches for the screen edge.
 			const foot = 0.5 - child.get_theme_node().get_padding(this._side) / size;
-			const jump = this._motion(item).jump.value;
+			const jump = this._motion(item).jump.value
+				- (item._hopping === undefined ? 0 : hop(item._hopping, HOP_TIME) * HOP_HEIGHT * this.iconSize * this._scale);
 
 			child.set_pivot_point(0.5 + x * foot, 0.5 + y * foot);
 			child.set_scale(scale, scale);

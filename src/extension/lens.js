@@ -81,12 +81,35 @@ float glass_noise(vec2 point) {
 }
 `;
 
-const GLASS_CODE = `
+// One pane that fills the sheet.
+const PANE = `
+vec2 point = position - center;
+vec2 half_size = center - glass_margin;
+`;
+
+// Several of them on one sheet: every pixel belongs to the nearest one.
+const pillDeclarations = count => `uniform float pills[${count * 4}];\n`;
+const pillCode = count => `
+vec2 point = vec2(100000.0);
+vec2 half_size = vec2(glass_radius);
+float nearest = 100000.0;
+for (int i = 0; i < ${count}; i++) {
+	vec2 pill_half = vec2(pills[i * 4 + 2], pills[i * 4 + 3]);
+	vec2 pill_point = position - glass_margin - vec2(pills[i * 4], pills[i * 4 + 1]);
+	float pill_distance = glass_distance(pill_point, pill_half);
+	if (pill_half.x > 0.0 && pill_distance < nearest) {
+		nearest = pill_distance;
+		point = pill_point;
+		half_size = pill_half;
+	}
+}
+`;
+
+const glassCode = shape => `
 vec2 texture_size = vec2(lens_width, lens_height) + ${TEXTURE_GROWTH}.0;
 vec2 position = cogl_tex_coord_in[0].xy * texture_size - ${TEXTURE_ORIGIN}.0;
 vec2 center = vec2(lens_width, lens_height) * 0.5;
-vec2 point = position - center;
-vec2 half_size = center - glass_margin;
+${shape}
 float dist = liquid_distance(point, half_size);
 vec2 normal = liquid_normal(point, half_size);
 
@@ -107,6 +130,8 @@ vec3 color = vec3(
 	texture2D(cogl_sampler0, (origin + bend) / texture_size).r,
 	texture2D(cogl_sampler0, (origin + bend * 0.93) / texture_size).g,
 	texture2D(cogl_sampler0, (origin + bend * 0.86) / texture_size).b);
+// The blur mixes in the nothing beyond the edge of the screen, which would darken glass that is close to it.
+color /= max(texture2D(cogl_sampler0, (origin + bend) / texture_size).a, 0.05);
 
 float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 color = clamp(mix(vec3(luma), color, 1.5), 0.0, 1.0);
@@ -148,15 +173,22 @@ export const LensEffect = GObject.registerClass(
 			const pipeline = this.get_pipeline();
 
 			if (pipeline && pipeline !== this._pipeline) {
-				const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT, GLASS_DECLARATIONS, null);
+				const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
+					this.pills ? GLASS_DECLARATIONS + pillDeclarations(this.pills) : GLASS_DECLARATIONS, null);
 
-				snippet.set_replace(GLASS_CODE);
+				snippet.set_replace(glassCode(this.pills ? pillCode(this.pills) : PANE));
 				pipeline.add_snippet(snippet);
 				this._pipeline = pipeline;
 			};
 
 			for (const [name, value] of Object.entries(this._uniforms ?? {})) {
-				pipeline?.set_uniform_1f(pipeline.get_uniform_location(name), value);
+				const location = pipeline?.get_uniform_location(name);
+
+				if (Array.isArray(value)) {
+					pipeline?.set_uniform_float(location, 1, value.length, value);
+				} else {
+					pipeline?.set_uniform_1f(location, value);
+				}
 			};
 
 			super.vfunc_paint_target(node, paintContext);

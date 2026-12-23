@@ -1,8 +1,25 @@
 // Shapes shoot past their end and swing back, like the glass of the Shell. Colors just fade.
 $liquid_curve: cubic-bezier(0.3, 1.9, 0.5, 1);
 $liquid_shape: transform !default; // GTK 3 can only move icons
-$liquid_transition: $liquid_shape 420ms $liquid_curve;
-$button_transition: all 160ms $ease-out-quad, $liquid_transition;
+// GTK looks up the curve with its own number for the property instead of the place in this list, so with other names, or
+// another order, the shape would lose its swing to a color. This way both come out the same, in GTK 3 without the last one.
+$liquid_properties: background-color, color, background-image, box-shadow, opacity, border-color, -gtk-icon-filter, $liquid_shape;
+@if $liquid_shape == transform { $liquid_properties: append($liquid_properties, outline-color); }
+
+@function liquid($duration) {
+  $list: ();
+  @each $property in $liquid_properties {
+    $list: append($list, if($property == $liquid_shape, $property 420ms $liquid_curve, $property $duration $ease-out-quad), comma);
+  }
+  @return $list;
+}
+
+// Quick to answer the pointer, slow to let go: a pointer that moves on leaves a wake.
+$button_transition: liquid(320ms);
+@mixin liquid {
+  transition: $button_transition;
+  &:hover, &:active { transition: liquid(120ms); }
+}
 // How far a drop is still off while it swings to rest.
 $swing: (0%: 1, 35%: -0.18, 65%: 0.05, 100%: 0);
 

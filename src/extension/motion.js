@@ -6,6 +6,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { Flight } from './flight.js';
 import { Spring } from './liquid.js';
 
 const POPUPS = [Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.WindowType.COMBO];
@@ -15,6 +16,8 @@ const MOVES = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp
 const STIFFNESS = 420;
 const DAMPING = 0.55;
 const FADE = 0.14;
+// What the Shell shows of the old size makes room for the new one.
+const CROSSFADE = 150;
 
 /** How far everything swings: 1 as designed, 0 not at all. */
 export const motion = { strength: 1 };
@@ -222,7 +225,9 @@ export class Jelly {
 	}
 }
 
-/** Windows stretch while they are dragged and bounce when they arrive; app menus swell open. */
+export const atEdges = window => Boolean(window.get_maximize_flags()) || window.is_fullscreen();
+
+/** Windows stretch while they are dragged and fly to their new size on springs; app menus swell open. */
 export class WindowMotion {
 	constructor() {
 		this._jellies = new Map();
@@ -237,11 +242,28 @@ export class WindowMotion {
 			},
 			'grab-op-end', () => (this._dragged = null),
 			this);
+		// The Shell connected first, so its own part is done already. Before anything that happens to a window comes
+		// 'kill-window-effects'.
+		global.window_manager.connectObject(
+			'kill-window-effects', (_wm, actor) => this._release(actor),
+			'size-change', (_wm, actor, _change, frame, buffer) => {
+				const flight = Main.wm._resizePending.has(actor) && Flight.of(actor);
+
+				// The app takes a moment to draw its new size, and keeps moving meanwhile.
+				if (flight) {
+					flight.hold(frame, buffer);
+					flight.draw();
+				}
+			},
+			'size-changed', (_wm, actor) => this._resize(actor),
+			this);
 		global.get_window_actors().forEach(actor => this._watch(actor));
 	}
 
 	destroy() {
 		global.display.disconnectObject(this);
+		global.window_manager.disconnectObject(this);
+		Flight.endAll();
 
 		for (const [actor, jelly] of this._jellies) {
 			actor.meta_window?.disconnectObject(this);
@@ -276,14 +298,68 @@ export class WindowMotion {
 			return;
 		}
 
-		// Opened, restored, tiled: the Shell, or whichever extension did it, is done with its own animation.
-		actor.connectObject('transitions-completed', () => {
-			if (!Main.overview.visible && !actor.is_destroyed() && !window.minimized && !window.get_maximize_flags()
-				&& !window.is_fullscreen()) {
-				jelly.push(110 * this._scale, -80 * this._scale);
-			}
-		}, this);
 		window.connectObject('position-changed', () => this._drag(window, jelly), this);
+	}
+
+	/** Whatever moves the window goes on, and hands over to what comes next. */
+	_release(actor) {
+		const jelly = this._jellies.get(actor);
+
+		if (jelly?.moving && !Flight.of(actor)) {
+			const flight = new Flight(actor);
+			const { strength } = motion;
+
+			for (const [size, place, { value, velocity }] of [['width', 'x', jelly.x], ['height', 'y', jelly.y]]) {
+				const side = strength * Math.clamp(value, -14 * this._scale, 14 * this._scale);
+
+				flight[size].value = 2 * side;
+				flight[size].velocity = 2 * strength * velocity;
+				flight[place].value = -side;
+				flight[place].velocity = -strength * velocity;
+			}
+
+			jelly.stop();
+		}
+
+		Flight.of(actor)?.release();
+	}
+
+	/** Replaces how the Shell grows a window to its new size, which starts and stops at once. */
+	_resize(actor) {
+		const { _resizing: resizing } = Main.wm;
+
+		if (!motionAllowed() || !resizing.has(actor)) {
+			return;
+		}
+
+		const { clone, oldRect } = actor.__animationInfo;
+		let flight = Flight.of(actor);
+
+		// The app took another size than it was given, or got there in two steps.
+		if (flight?.awaited) {
+			flight.follow();
+			return;
+		}
+
+		// Off the list, so that this does not end it.
+		resizing.delete(actor);
+		actor.remove_all_transitions();
+		clone.remove_all_transitions();
+		resizing.add(actor);
+
+		if (!flight) {
+			flight = new Flight(actor);
+			// It is still seen where it was.
+			flight.hold(oldRect, oldRect);
+			[flight.x, flight.y, flight.width, flight.height].forEach(spring => spring.settle());
+		}
+
+		flight.follow();
+		flight.carry(clone);
+		// At the edges of the screen a swing would show what is behind.
+		flight.fly(500, atEdges(actor.meta_window) ? 1 : 1 - 0.2 * Math.min(motion.strength, 1),
+			() => Main.wm._sizeChangeWindowDone(global.window_manager, actor));
+		clone.ease({ opacity: 0, duration: CROSSFADE, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
 	}
 
 	_drag(window, jelly) {
@@ -295,6 +371,14 @@ export class WindowMotion {
 		const [right, down] = [Math.abs(x - this._spot.x), Math.abs(y - this._spot.y)];
 
 		this._spot = window.get_frame_rect();
+
+		const actor = window.get_compositor_private();
+
+		// Pulled out of its maximized size, it leaps to the pointer: that is up to its flight.
+		if (Main.wm._resizePending.has(actor) || Flight.of(actor)) {
+			return;
+		}
+
 		// Longer the way it goes, thinner the other.
 		jelly.push(5 * right - 3 * down, 5 * down - 3 * right);
 	}

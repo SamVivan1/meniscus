@@ -18,7 +18,7 @@ const BLUR_RADIUS = 24;
 
 // $wm_radius and $mn_radius of the GTK themes.
 const WINDOW_RADIUS = 24;
-const POPUP_RADIUS = 12;
+const POPUP_RADIUS = 16;
 
 const POPUPS = [Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.WindowType.COMBO];
 const WINDOWS = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];

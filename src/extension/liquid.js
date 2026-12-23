@@ -43,6 +43,13 @@ export class Spring {
 	}
 }
 
+/** How high something bounces at `time`: 0 on the ground, 1 at the top, once every `period`. */
+export function hop(time, period) {
+	const part = time % period / period;
+
+	return 4 * part * (1 - part);
+}
+
 /** Follows `pull` ever less, and never further than `limit`. */
 export function rubber(pull, limit) {
 	return limit * pull / (Math.abs(pull) + limit * 3);

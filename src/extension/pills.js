@@ -1,0 +1,175 @@
+// The pills of glass that everything in the top bar sits in.
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
+
+import { Spring } from './liquid.js';
+import { motionAllowed } from './motion.js';
+import { BLUR_RADIUS, GlassSheet, LENS_MARGIN } from './pane.js';
+
+// shortcut: a bar with more items than this leaves the last ones without a pill, raise it if anyone has that many.
+const MOST = 24;
+
+// How much wider a pill gets below the pointer.
+const SWELL = 5;
+
+/**
+ * One sheet of glass for all pills, as wide as the top bar. A pane for each of them would draw all windows once more
+ * for each of them.
+ */
+export const PanelGlass = GObject.registerClass(
+	class GlassSurfacesPanelGlass extends GlassSheet {
+		_init() {
+			super._init(LENS_MARGIN, BLUR_RADIUS, {}, MOST);
+			this._addWindows();
+			// button -> how much its pill has swollen
+			this._swells = new Map();
+			this._boxes = [Main.panel._leftBox, Main.panel._centerBox, Main.panel._rightBox];
+
+			for (const box of this._boxes) {
+				box.connectObject(
+					'child-added', (_box, container) => this._watch(container),
+					'child-removed', (_box, container) => this._forget(container),
+					'notify::allocation', () => this._draw(),
+					this);
+				box.get_children().forEach(container => this._watch(container));
+			}
+
+			// Its text turns white in the overview, whichever style is on.
+			this._clock?.connectObject('style-changed', () => this._draw(), this);
+			this.connect('notify::allocation', () => this._draw());
+			this.connect('destroy', () => this._timeline?.stop());
+		}
+
+		get _clock() {
+			return Main.panel.statusArea.dateMenu?._clockDisplay;
+		}
+
+		// Never makes the bar any bigger: all of it, whatever slot the box hands out.
+		vfunc_allocate(_box) {
+			const { allocation } = Main.layoutManager.panelBox;
+
+			super.vfunc_allocate(new Clutter.ActorBox({
+				x1: 0, y1: 0, x2: allocation.get_width(), y2: allocation.get_height(),
+			}));
+		}
+
+		_watch(container) {
+			const button = container.get_first_child();
+			const draw = () => this._draw();
+
+			this._forget(container);
+			container.connectObject('notify::allocation', draw, 'notify::visible', draw, this);
+
+			if (!button?.has_style_class_name?.('panel-button')) {
+				return;
+			}
+
+			this._swells.set(button, new Spring(0, 420, 0.45));
+			button.connectObject(
+				'notify::allocation', draw,
+				'notify::visible', draw,
+				// What is pressed gives and swings back, see kinetic.js, and takes its glass along.
+				'notify::scale-x', draw,
+				'notify::scale-y', draw,
+				'notify::translation-x', draw,
+				'notify::translation-y', draw,
+				'notify::hover', () => this._swell(button),
+				'destroy', () => this._swells.delete(button),
+				this);
+
+			if (button.has_style_class_name('clock-display')) {
+				this._clock.connectObject('notify::allocation', draw, this);
+			}
+		}
+
+		_forget(container) {
+			for (const actor of [container, container.get_first_child()]) {
+				actor?.disconnectObject(this);
+				this._swells.delete(actor);
+			}
+		}
+
+		_swell(button) {
+			const swell = this._swells.get(button);
+
+			if (!motionAllowed()) {
+				return;
+			}
+
+			swell.target = button.hover ? SWELL * this._scale : 0;
+
+			if (!this._timeline) {
+				this._timeline = new Clutter.Timeline({ actor: this, duration: 1000, repeat_count: -1 });
+				this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
+			}
+
+			this._timeline.start();
+		}
+
+		_tick(seconds) {
+			const swells = [...this._swells.values()];
+
+			swells.forEach(swell => swell.step(seconds));
+
+			if (swells.every(swell => swell.rests(0.05))) {
+				this._timeline.stop();
+			}
+
+			this._draw();
+		}
+
+		/** Middle and half the size of the pill of a button, from the corner of the top bar. */
+		_pill(button, swell) {
+			// The clock has room beside it for the sign of new messages.
+			const target = button.has_style_class_name('clock-display') ? this._clock : button;
+			const rim = target.get_theme_node().get_border_width(St.Side.TOP);
+			const { allocation } = target;
+			const width = allocation.get_width() - 2 * rim;
+			const height = allocation.get_height() - 2 * rim;
+			let x = width / 2 + rim;
+			let y = height / 2 + rim;
+
+			for (let actor = target; actor && actor !== this.get_parent(); actor = actor.get_parent()) {
+				if (!actor.visible) {
+					return null;
+				}
+
+				x += actor.allocation.x1;
+				y += actor.allocation.y1;
+			}
+
+			// An item that has shrunk to nothing.
+			return width < height / 2 ? null : [
+				x + button.translation_x,
+				y + button.translation_y,
+				(width * button.scale_x + swell) / 2,
+				(height * button.scale_y + swell / 2) / 2,
+			];
+		}
+
+		_draw() {
+			// Its parent is still being taken apart, or it has not been laid out yet.
+			if (!this.get_parent() || !this.has_allocation() || !this.get_stage()) {
+				return;
+			}
+
+			const pills = [...this._swells]
+				.map(([button, swell]) => this._pill(button, swell.value))
+				.filter(pill => pill)
+				.slice(0, MOST);
+			const { red, green, blue } = (this._clock ?? Main.panel).get_theme_node().get_foreground_color();
+			const { x1, y1 } = this.get_parent().allocation;
+
+			this.pillCount = pills.length;
+			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
+			this._radius = Math.min(...pills.map(([, , , half]) => half));
+			this._look(x1, y1, this.allocation.get_width(), this.allocation.get_height(), {
+				pills: Array.from({ length: MOST * 4 }, (_, i) => pills[i >> 2]?.[i % 4] ?? 0),
+				glass_shadow: 0.22,
+			});
+		}
+	}
+);

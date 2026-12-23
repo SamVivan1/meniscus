@@ -85,6 +85,58 @@ def fonts():
         'org.gnome.desktop.wm.preferences titlebar-font')]
 
 
+def parts():
+    """The ones that are off."""
+    return sorted(part for part in ('awake', 'dock', 'logo', 'media', 'tray', 'vitals')
+                  if read('dconf', 'read', f'/org/gnome/shell/extensions/glass-surfaces/show-{part}') != 'true'
+                  and not (part == 'dock' and not read('dconf', 'read', '/org/gnome/shell/extensions/glass-surfaces/show-dock')))
+
+
+def check_parts():
+    """Other extensions make way for the parts that do the same, and come back with all that was set."""
+    home = os.environ['HOME']
+    shell_key, ours, old = '/org/gnome/shell/', '/org/gnome/shell/extensions/glass-surfaces/', '/org/gnome/shell/extensions/'
+    write = lambda key, value: subprocess.run(['dconf', 'write', key, value], check=True)
+    turn = lambda *args: subprocess.run([f'{home}/theme/settings.py', *args], check=True, capture_output=True)
+    on = lambda name: name in read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions')
+
+    with open(f'{home}/my logo.svg', 'w') as file:
+        file.write('<svg/>')
+    write(f'{shell_key}enabled-extensions', "['logomenu@aryan_k', 'ubuntu-dock@ubuntu.com', 'mine@me']")
+    write(f'{old}Logo-menu/use-custom-icon', 'true')
+    write(f'{old}Logo-menu/custom-icon-path', f"'{home}/my logo.svg'")
+    write(f'{old}media-controller/lyrics-online-lookup', 'true')
+    write(f'{old}vitals/hot-sensors', "['_processor_usage_', '__network-rx_max__', '_temperature_mine_']")
+    write(f'{ours}icon-size', '40')
+    before = read('dconf', 'dump', '/')
+
+    turn('on', 'dark', '--parts', 'glass')
+    assert on('ubuntu-dock') and on('logomenu'), 'Took away a dock without giving another'
+    assert read('dconf', 'read', f'{ours}show-dock') == 'false'
+    turn('on', 'dark', '--parts', 'dock,logo,media')
+    assert not on('ubuntu-dock') and not on('logomenu') and on('mine@me')
+    assert parts() == ['awake', 'tray', 'vitals'], parts()
+    assert read('dconf', 'read', f'{ours}logo-file') == f"'{home}/my logo.svg'"
+    # That extension was not on, so nobody chose it.
+    assert not read('dconf', 'read', f'{ours}lyrics-online')
+
+    # An update keeps what was picked, and one that came later comes back too.
+    write(f'{ours}logo-icon', "'distro'")
+    write(f'{shell_key}enabled-extensions', read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions').replace(
+        ']', ", 'Vitals@CoreCoding.com']"))
+    turn('on', 'dark')
+    assert on('Vitals') and read('dconf', 'read', f'{ours}logo-icon') == "'distro'"
+    turn('on', 'dark', '--parts', 'everything')
+    assert not on('Vitals') and parts() == []
+    assert read('dconf', 'read', f'{ours}vitals-pinned') == "['processor/usage', 'network/download']"
+    turn('off')
+    assert on('Vitals') and on('logomenu') and on('ubuntu-dock') and on('mine@me')
+    write(f'{shell_key}enabled-extensions', "['logomenu@aryan_k', 'ubuntu-dock@ubuntu.com', 'mine@me']")
+    assert read('dconf', 'dump', '/') == before, read('dconf', 'dump', '/')
+    bad = subprocess.run([f'{home}/theme/settings.py', 'on', 'dark', '--parts', 'dock,nonsense'], capture_output=True)
+    assert bad.returncode and read('dconf', 'dump', '/') == before
+
+
 def font_list(families):
     """What the computer says its fonts are. The real one may not have SF Pro Display."""
     path = f'{os.environ["HOME"]}/bin/fc-list'
@@ -100,8 +152,8 @@ def inside():
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/color-scheme', "'default'"], check=True)
     before = read('dconf', 'dump', '/')
 
-    # Install, continue, up to Dark and take it, continue, turn "Turn it on" off, up around to Continue, install.
-    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    # Install, continue, up to Dark and take it, continue, take the Essentials, continue, turn "Turn it on" off, up around to Continue, install.
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert all(map(os.path.isdir, ours))
     assert read('dconf', 'dump', '/') == before
     assert not os.path.exists(f'{home}/.config/gtk-4.0/gtk.css'), 'Apps changed without being asked'
@@ -112,25 +164,26 @@ def inside():
     before, own = read('dconf', 'dump', '/'), fonts()
     font_list('Other Sans')
     assert not says_font()
-    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts() == own, fonts()
+    assert parts() == ['awake', 'logo', 'vitals'], f'Off: {parts()}'
 
     # Updated after the font came: it is set, in the size from before.
     font_list('SF Pro Display,SF Pro Display Medium')
     assert says_font()
-    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    drive([ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts()[0] == "'SF Pro Display 13'", fonts()
     assert fonts()[2].startswith("'SF Pro Display Bold "), fonts()
 
     # One picked since is not replaced by an update.
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
-    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    drive([ENTER, ENTER, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert fonts()[0] == "'Mine 13'", fonts()
     drive([DOWN, ENTER, DOWN, ENTER])
     assert read('dconf', 'dump', '/') == before
 
     # The same with everything here from the start.
-    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert all(map(os.path.isdir, ours))
     assert os.path.exists(f'{home}/.config/gtk-4.0/gtk.css')
     assert all('SF Pro Display' in font for font in fonts()), fonts()
@@ -152,6 +205,9 @@ def inside():
     shell(None)
     assert not any(map(os.path.exists, ours))
     assert read('dconf', 'dump', '/') == before
+
+    subprocess.run([f'{home}/theme/install.sh', 'dark'], check=True, capture_output=True)
+    check_parts()
 
 
 def main():

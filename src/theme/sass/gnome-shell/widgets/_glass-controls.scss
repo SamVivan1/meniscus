@@ -127,3 +127,8 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
     -barlevel-active-background-color: $primary_color;
   }
 }
+
+// A part of a menu that folds out: a shade on the glass, not a sheet on top of it.
+.popup-menu-content.glass-surface {
+  .popup-sub-menu, .popup-menu-item:checked { background-color: if($variant == 'light', rgba(black, 0.06), rgba(white, 0.09)) !important; }
+}

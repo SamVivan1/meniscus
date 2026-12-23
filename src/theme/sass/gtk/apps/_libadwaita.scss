@@ -193,7 +193,7 @@ statuspage {
   }
 
   &.activatable {
-    transition: $button_transition;
+    @include liquid;
 
     &:hover {
       background-image: image(gtkalpha(currentColor, .03));
@@ -419,7 +419,7 @@ headerbar > windowhandle > box viewswitcher {
   color: $disabled_fg_color;
   background-color: transparent;
   border: none;
-  transition: all 150ms ease-out;
+  @include liquid;
   border-radius: $circular_radius;
   padding: $container_padding - 4px 5px;
   margin: 0;

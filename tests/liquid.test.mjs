@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { Spring, bell, rubber, wave } from '../src/extension/liquid.js';
+import { Spring, bell, hop, rubber, wave } from '../src/extension/liquid.js';
 
 const row = scales => scales.map((scale, index) => ({ center: 30 + index * 60, width: 60, scale }));
 
@@ -34,6 +34,13 @@ test('rubber gives less and less, both ways', () => {
 	assert.ok(rubber(20, 10) - rubber(10, 10) < rubber(10, 10));
 	assert.ok(rubber(1e6, 10) < 10);
 	assert.equal(rubber(-50, 10), -rubber(50, 10));
+});
+
+test('a hop leaves the ground and lands on it again', () => {
+	assert.equal(hop(0, 0.6), 0);
+	assert.ok(Math.abs(hop(0.3, 0.6) - 1) < 1e-9);
+	assert.ok(hop(0.599, 0.6) < 0.01);
+	assert.ok(Math.abs(hop(0.75, 0.6) - hop(0.15, 0.6)) < 1e-9);
 });
 
 test('only icons within reach grow', () => {

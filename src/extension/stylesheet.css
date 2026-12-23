@@ -48,6 +48,604 @@
   border-radius: 9px;
 }
 
+/* One highlight for all rows, see glide.js, so the rows have none themselves. */
+.glass-glide {
+  background-color: rgba(128, 128, 128, 0.3);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.16);
+}
+
+.glass-gliding .popup-menu-item.popup-menu-item:hover,
+.glass-gliding .popup-menu-item.popup-menu-item:focus,
+.glass-gliding .popup-menu-item.popup-menu-item:selected,
+.glass-gliding .popup-menu-item.popup-menu-item:active {
+  color: inherit !important;
+  background-color: transparent !important;
+}
+
+.glass-gliding .glass-row:hover,
+.glass-gliding .glass-row:focus,
+.glass-gliding .glass-tray-cell:hover,
+.glass-gliding .glass-tray-cell:focus {
+  background-color: transparent;
+}
+
+.glass-actions {
+  spacing: 8px;
+}
+
 .dock-file {
   max-width: 280px;
+}
+
+/* The card of anything in the top bar. As round as Quick Settings, with room for that around the rows. */
+.glass-card {
+  border-radius: 32px !important;
+  padding: 10px !important;
+}
+
+/* Now playing, in the top bar. */
+.glass-capsule {
+  spacing: 7px;
+}
+
+.glass-capsule-title {
+  max-width: 160px;
+}
+
+.glass-cover {
+  background-color: rgba(128, 128, 128, 0.25);
+}
+
+.glass-cover.small {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+}
+
+.glass-cover.small StIcon {
+  icon-size: 12px;
+}
+
+.glass-cover.large {
+  width: 84px;
+  height: 84px;
+  border-radius: 22px;
+}
+
+.glass-cover.large StIcon {
+  icon-size: 36px;
+}
+
+.glass-equalizer {
+  spacing: 2px;
+}
+
+.glass-equalizer StWidget {
+  width: 2.5px;
+  height: 14px;
+  border-radius: 2px;
+  background-color: -st-accent-color;
+}
+
+.glass-mini {
+  padding: 4px !important;
+  min-height: 0 !important;
+}
+
+.glass-mini StIcon {
+  icon-size: 14px;
+}
+
+/* Its card, there and on the lock screen. */
+.glass-media {
+  padding: 6px 8px;
+}
+
+/* The lock screen has a width of its own. */
+.panel-menu .glass-media {
+  width: 320px;
+}
+
+.glass-lock-card {
+  border-radius: 28px;
+  padding: 8px;
+  /* Room for its rim and shadow. */
+  margin: 4px 8px 16px 8px;
+  color: white;
+  background-color: rgba(40, 40, 48, 0.9);
+}
+
+.glass-now {
+  spacing: 14px;
+  padding-bottom: 10px;
+}
+
+.glass-title {
+  font-size: 13pt;
+  font-weight: 700;
+}
+
+.glass-source {
+  border-radius: 8px;
+  padding-bottom: 3px;
+}
+
+.glass-source .glass-faint,
+.glass-times .glass-faint {
+  font-size: 9pt;
+}
+
+.glass-seek {
+  -barlevel-height: 6px !important;
+  -slider-handle-radius: 5px !important;
+  height: 22px;
+}
+
+.glass-seek:hover {
+  -barlevel-height: 10px !important;
+  -slider-handle-radius: 8px !important;
+}
+
+.glass-transport {
+  spacing: 8px;
+  padding: 6px 0 12px 0;
+}
+
+.glass-transport .glass-play {
+  padding: 14px;
+}
+
+.glass-transport .glass-play StIcon {
+  icon-size: 24px;
+}
+
+.glass-transport .icon-button:checked {
+  color: -st-accent-color;
+}
+
+.glass-chips {
+  spacing: 8px;
+}
+
+.glass-chip {
+  border-radius: 19px !important;
+  padding: 9px 12px !important;
+}
+
+.glass-chip {
+  background-color: rgba(128, 128, 128, 0.22);
+}
+
+.glass-chip:checked {
+  background-color: -st-accent-color;
+  color: -st-accent-fg-color;
+}
+
+.glass-chip StBoxLayout,
+.glass-row StBoxLayout {
+  spacing: 8px;
+}
+
+.glass-chip StIcon,
+.glass-row StIcon {
+  icon-size: 16px;
+}
+
+.glass-list {
+  padding-top: 10px;
+}
+
+.glass-row {
+  border-radius: 18px;
+  padding: 9px 12px;
+}
+
+.glass-row:hover,
+.glass-row:focus,
+.glass-line:focus {
+  background-color: rgba(128, 128, 128, 0.25);
+}
+
+.glass-lyrics {
+  height: 190px;
+  margin-top: 12px;
+}
+
+.glass-line {
+  border-radius: 10px;
+  padding: 5px 8px;
+  font-size: 14pt;
+  font-weight: 700;
+}
+
+.glass-line.plain {
+  font-size: 11pt;
+  font-weight: normal;
+}
+
+/* The tray, in the top bar and in its card. */
+.glass-tray-row {
+  spacing: 4px;
+}
+
+.glass-tray-arrow {
+  icon-size: 14px;
+}
+
+.glass-tray-pin {
+  border-radius: 9px;
+  padding: 0 5px;
+}
+
+.glass-tray-pin StIcon {
+  icon-size: 16px;
+}
+
+.glass-tray {
+  padding: 4px 6px;
+}
+
+.glass-tray-title {
+  font-size: 9pt;
+  padding: 4px 6px;
+}
+
+.glass-tray-hint {
+  font-size: 9pt;
+  padding: 8px 6px;
+}
+
+.glass-tray-cell {
+  border-radius: 22px;
+  padding: 10px 4px 6px 4px;
+}
+
+.glass-tray-cell StBoxLayout {
+  spacing: 6px;
+}
+
+.glass-tray-cell StIcon {
+  icon-size: 30px;
+}
+
+.glass-tray-cell StLabel {
+  font-size: 9pt;
+}
+
+.glass-tray-cell:hover,
+.glass-tray-cell:focus,
+.glass-tray-pin:hover {
+  background-color: rgba(128, 128, 128, 0.25);
+}
+
+.glass-tray-header {
+  min-width: 304px;
+  spacing: 8px;
+  padding: 2px 2px 8px 2px;
+}
+
+.glass-tray-header .icon-button:checked {
+  color: -st-accent-color;
+}
+
+/* Nothing goes on or off all of a sudden below the pointer. */
+.glass-chip,
+.glass-row,
+.glass-line,
+.glass-tray-pin,
+.glass-tray-cell,
+.glass-tile {
+  transition-duration: 220ms;
+}
+
+/* Vitals, in the top bar. The numbers keep some room on their right for longer ones. */
+.glass-vitals-row {
+  padding: 0 12px 0 16px;
+}
+
+.glass-vitals-row.brief {
+  padding: 0 12px;
+}
+
+.glass-vital {
+  spacing: 4px;
+  font-feature-settings: "tnum";
+}
+
+.glass-vital StIcon {
+  icon-size: 14px;
+}
+
+.glass-ring {
+  width: 22px;
+  height: 22px;
+}
+
+.glass-ring StIcon {
+  icon-size: 11px;
+}
+
+.glass-vital.warm,
+.glass-ring.warm {
+  color: #ff9f2e;
+}
+
+.glass-vital.hot,
+.glass-ring.hot {
+  color: #ff5a4d;
+}
+
+/* Its card. */
+.glass-vitals {
+  width: 412px;
+  padding: 6px 4px 4px 4px;
+}
+
+.glass-vitals-header {
+  spacing: 8px;
+  padding: 2px 4px 10px 4px;
+}
+
+.glass-vitals-note {
+  font-size: 9pt;
+}
+
+.glass-tile {
+  height: 104px;
+  padding: 0;
+  border-radius: 24px;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(255, 255, 255, 0.2);
+  background-gradient-end: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.glass-tile:hover,
+.glass-tile:focus {
+  background-gradient-start: rgba(255, 255, 255, 0.26);
+  background-gradient-end: rgba(255, 255, 255, 0.26);
+}
+
+.light .glass-tile {
+  background-gradient-start: rgba(255, 255, 255, 0.55);
+  background-gradient-end: rgba(255, 255, 255, 0.42);
+  border-color: rgba(20, 30, 50, 0.09);
+}
+
+.light .glass-tile:hover,
+.light .glass-tile:focus {
+  background-gradient-start: rgba(255, 255, 255, 0.8);
+  background-gradient-end: rgba(255, 255, 255, 0.8);
+}
+
+.glass-tile:focus,
+.light .glass-tile:focus {
+  border-color: -st-accent-color;
+}
+
+.glass-tile-box {
+  padding: 11px 12px;
+}
+
+.glass-tile-head {
+  spacing: 5px;
+  font-size: 9pt;
+  font-weight: 600;
+}
+
+.glass-tile-head StIcon {
+  icon-size: 14px;
+}
+
+.glass-tile-value {
+  padding-top: 3px;
+  spacing: 3px;
+  font-feature-settings: "tnum";
+}
+
+.glass-tile-number {
+  font-size: 17.25pt;
+  font-weight: 700;
+}
+
+.glass-tile-unit {
+  font-size: 9pt;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+
+.glass-chart {
+  height: 48px;
+  border-radius: 0 0 23px 23px;
+}
+
+.glass-meter {
+  height: 7px;
+  border-radius: 7px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.light .glass-meter {
+  background-color: rgba(20, 23, 31, 0.16);
+}
+
+.glass-meter-bar {
+  border-radius: 7px;
+}
+
+/* A color for each category, on dark glass and on light glass. */
+.processor .glass-chart,
+.processor .glass-tile-head StIcon,
+.processor .glass-row:checked StIcon,
+.temperature .glass-tile-head StIcon,
+.temperature .glass-row:checked StIcon {
+  color: #ff7a45;
+}
+
+.temperature .glass-meter-bar {
+  background-color: #ff7a45;
+}
+
+.graphics .glass-tile-head StIcon,
+.graphics .glass-row:checked StIcon {
+  color: #c9a5ff;
+}
+
+.graphics .glass-meter-bar {
+  background-color: #c9a5ff;
+}
+
+.memory .glass-tile-head StIcon,
+.memory .glass-row:checked StIcon,
+.battery .glass-tile-head StIcon,
+.battery .glass-row:checked StIcon {
+  color: #5fe39a;
+}
+
+.memory .glass-meter-bar,
+.battery .glass-meter-bar {
+  background-color: #5fe39a;
+}
+
+.network .glass-chart,
+.network .glass-tile-head StIcon,
+.network .glass-row:checked StIcon,
+.storage .glass-tile-head StIcon,
+.storage .glass-row:checked StIcon {
+  color: #6cc8ff;
+}
+
+.storage .glass-meter-bar {
+  background-color: #6cc8ff;
+}
+
+.fan .glass-tile-head StIcon,
+.fan .glass-row:checked StIcon {
+  color: #3fdcd0;
+}
+
+.voltage .glass-tile-head StIcon,
+.voltage .glass-row:checked StIcon {
+  color: #ffdc4a;
+}
+
+.light .processor .glass-chart,
+.light .processor .glass-tile-head StIcon,
+.light .processor .glass-row:checked StIcon,
+.light .temperature .glass-tile-head StIcon,
+.light .temperature .glass-row:checked StIcon {
+  color: #cf4712;
+}
+
+.light .temperature .glass-meter-bar {
+  background-color: #cf4712;
+}
+
+.light .graphics .glass-tile-head StIcon,
+.light .graphics .glass-row:checked StIcon {
+  color: #7b46cf;
+}
+
+.light .graphics .glass-meter-bar {
+  background-color: #7b46cf;
+}
+
+.light .memory .glass-tile-head StIcon,
+.light .memory .glass-row:checked StIcon,
+.light .battery .glass-tile-head StIcon,
+.light .battery .glass-row:checked StIcon {
+  color: #0b8545;
+}
+
+.light .memory .glass-meter-bar,
+.light .battery .glass-meter-bar {
+  background-color: #0b8545;
+}
+
+.light .network .glass-chart,
+.light .network .glass-tile-head StIcon,
+.light .network .glass-row:checked StIcon,
+.light .storage .glass-tile-head StIcon,
+.light .storage .glass-row:checked StIcon {
+  color: #0a6fbe;
+}
+
+.light .storage .glass-meter-bar {
+  background-color: #0a6fbe;
+}
+
+.light .fan .glass-tile-head StIcon,
+.light .fan .glass-row:checked StIcon {
+  color: #0a7f86;
+}
+
+.light .voltage .glass-tile-head StIcon,
+.light .voltage .glass-row:checked StIcon {
+  color: #8a6400;
+}
+
+/* The glass alone is too dark for these colors. */
+.light .glass-row:checked {
+  background-color: rgba(255, 255, 255, 0.45);
+}
+
+.light .glass-row:checked:hover,
+.light .glass-row:checked:focus {
+  background-color: rgba(255, 255, 255, 0.7);
+}
+
+/* What runs full or hot says so in place of that. The icon stays. */
+.glass-tile.warm .glass-tile-number,
+.glass-tile.warm .glass-chart,
+.glass-vitals-value.warm {
+  color: #ff9f2e;
+}
+
+.glass-tile.warm .glass-meter-bar {
+  background-color: #ff9f2e;
+}
+
+.glass-tile.hot .glass-tile-number,
+.glass-tile.hot .glass-chart,
+.glass-vitals-value.hot {
+  color: #ff5a4d;
+}
+
+.glass-tile.hot .glass-meter-bar {
+  background-color: #ff5a4d;
+}
+
+.light .glass-tile.warm .glass-tile-number,
+.light .glass-tile.warm .glass-chart {
+  color: #9a4b00;
+}
+
+.light .glass-vitals-value.warm {
+  color: #763800;
+}
+
+.light .glass-tile.warm .glass-meter-bar {
+  background-color: #9a4b00;
+}
+
+.light .glass-tile.hot .glass-tile-number,
+.light .glass-tile.hot .glass-chart {
+  color: #c01c14;
+}
+
+.light .glass-vitals-value.hot {
+  color: #941310;
+}
+
+.light .glass-tile.hot .glass-meter-bar {
+  background-color: #c01c14;
+}
+
+.glass-vitals-list {
+  max-height: 380px;
+}
+
+.glass-vitals-value {
+  font-weight: 700;
+  font-feature-settings: "tnum";
 }

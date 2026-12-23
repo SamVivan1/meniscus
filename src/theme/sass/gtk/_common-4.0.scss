@@ -511,7 +511,7 @@ entry {
   border-radius: $bt_radius;
   border: none;
   caret-color: currentColor;
-  transition: all 300ms $ease-out-quad;
+  @include liquid;
   animation-timing-function: ease-in-out;
   @extend %entry_basic;
 
@@ -737,7 +737,6 @@ $_dot_color: '';
 
 %opaque_button {
   box-shadow: none;
-  transition: $button_transition;
 
   .osd &:focus:focus-visible {
     outline-color: rgba(white, 0.15)
@@ -787,7 +786,7 @@ $_dot_color: '';
 button {
   min-height: $menuitem_size - 4px;
   min-width: $menuitem_size - 4px;
-  transition: $button_transition;
+  @include liquid;
   border-radius: $bt_radius;
   padding: 2px $container_padding;
   background-clip: padding-box;
@@ -798,8 +797,6 @@ button {
   }
 
   &:checked {
-    transition-duration: 200ms;
-
     &:not(:disabled) label:disabled { color: inherit; opacity: 0.6; }
   }
 
@@ -808,13 +805,6 @@ button {
   &.flat {
     @extend %flat_button;
     min-height: $menuitem_size - 4px;
-
-    &:hover {
-      transition: $button_transition;
-      transition-duration: 350ms;
-
-      &:active { transition: $button_transition; }
-    }
 
     &.toggle.popup {
       min-width: $menuitem_size - 8px;
@@ -931,7 +921,6 @@ button {
     background-clip: padding-box;
     font-weight: inherit;
     padding: $container_padding;
-    transition: $button_transition;
 
     &:hover {
       background-image: image(gtkalpha(currentColor, 0.03));
@@ -1412,7 +1401,7 @@ buttoncontent {
 
 // menu buttons
 modelbutton.flat {
-  transition: $shorter_transition;
+  @include liquid;
   min-height: 20px + $container_padding;
   padding-left: $container_padding + 2px;
   padding-right: $container_padding + 2px;
@@ -1422,15 +1411,12 @@ modelbutton.flat {
 
   &:hover {
     background-color: $divider_color;
-    transition-duration: 50ms;
   }
 
   &:active, &:selected {
     &, arrow {
       background-color: $selected_bg_color;
       color: $selected_fg_color;
-      transition: none;
-      animation: none;
     }
   }
 
@@ -1950,19 +1936,14 @@ actionbar > revealer > box {
 
   &:hover {
     @include button(header-hover);
-    transition: $button_transition;
   }
 
   &:active {
     @include button(header-active);
-    transition: $button_transition;
-    transition-duration: 300ms;
   }
 
   &:checked {
     @include button(header-checked);
-    transition: $button_transition;
-    transition-duration: 300ms;
 
     &:hover { background-image: none; }
   }
@@ -2706,13 +2687,12 @@ menubar {
   }
 
   > item {
-    transition: all 0.2s cubic-bezier(0.0, 0.0, 0.2, 1);
+    @include liquid;
     padding: ($container_padding - 2px) $container_padding;
     border: none;
     border-radius: $bt_radius / 2;
 
     &:hover { //Seems like it :hover even with keyboard focus
-      transition: none;
       @include button(hover);
     }
 
@@ -2869,7 +2849,6 @@ popover.menu {
       padding: 0;
       border: none;
       outline: none;
-      transition: none;
       @extend %flat_button;
 
       &:selected {
@@ -2933,21 +2912,18 @@ popover.menu {
     min-height: $menuitem_size - $container_padding;
     min-width: $large_size * 2;
     padding: $container_padding / 3 $container_padding;
-    border-radius: $bt_radius;
-    transition: none;
+    border-radius: $mn_radius - $container_padding;
     color: $text_color;
 
     &:focus {
       background-color: transparent;
       color: $fg_color;
       box-shadow: inset 0 0 0 2px gtkalpha($fg_color, 0.06);
-      transition: none;
     }
 
     &:hover {
       color: $selected_fg_color;
       background-color: $selected_bg_color;
-      transition: background-color 50ms $deceleration_curve;
 
       arrow { color: $selected_fg_color; }
     }
@@ -2960,7 +2936,6 @@ popover.menu {
 
     &:selected:active {
       color: $selected_fg_color;
-      transition: background-color $shorter_duration $deceleration_curve;
 
       @if $gnome_version == 'old' {
         background-color: darken($selected_bg_color, 5%);
@@ -2984,7 +2959,7 @@ popover.menu {
   color: $disabled_fg_color;
   background-color: transparent;
   border: none;
-  transition: all 150ms ease-out;
+  @include liquid;
   border-radius: 14px;
   padding: $container_padding - 4px $container_padding + 4px;
   margin: 0;
@@ -3263,7 +3238,7 @@ scrollbar {
 //
 
 switch {
-  transition: $longer_transition;
+  @include liquid;
   border-radius: $circular_radius;
   background-color: gtkalpha($fg_color, 0.06);
   background-clip: padding-box;
@@ -3286,7 +3261,6 @@ switch {
   &:checked {
     background-color: $selected_bg_color;
     box-shadow: none;
-    transition: background-color 0.1s, box-shadow 0;
 
     &:hover {
       background-color: gtkmix(white, $selected_bg_color, 20%);
@@ -3302,7 +3276,7 @@ switch {
   }
 
   > slider {
-    transition: $longer_transition, margin 0;
+    transition: $button_transition;
     min-width: 20px;
     min-height: 14px;
     margin: 2px -6px 2px 2px;
@@ -3372,7 +3346,7 @@ radio {
   padding: 1px;
   color: $fg_color;
   background-color: $button_bg;
-  transition: $button_transition;
+  @include liquid;
   background-clip: padding-box;
   border: none;
   box-shadow: none;
@@ -3450,8 +3424,7 @@ scale {
     border-radius: $circular_radius;
     box-shadow: $shadow_2;
     background-clip: padding-box;
-    transition: $button_transition;
-    transition-property: background, border;
+    @include liquid;
     outline: none;
 
     &:hover {
@@ -4056,7 +4029,6 @@ listview.view {
   &:active {
     color: $fg_color;
     background-color: $track_color;
-    transition-duration: 200ms;
   }
 
   &:disabled {
@@ -4099,7 +4071,7 @@ row {
     }
   }
 
-  &:not(:hover) { transition: all 300ms $ease-out-quad; }
+  @include liquid;
 
   button.circular { @extend %circular_button; }
 
@@ -4505,7 +4477,6 @@ row.button {
   &:active {
     color: $fg_color;
     background-color: $track_color;
-    transition-duration: 200ms;
   }
 
   &:disabled {
@@ -4810,7 +4781,6 @@ window.dialog.message { // Message Dialog styling
 
         &:hover {
           @include button(flat-hover);
-          transition: $button_transition;
         }
 
         &:active {
@@ -4843,7 +4813,6 @@ window.background.messagedialog {
 
         &:hover {
           @include button(flat-hover);
-          transition: $button_transition;
         }
 
         &:active {
@@ -5016,7 +4985,7 @@ placessidebar {
       border-radius: $circular_radius;
       border: none;
 
-      > image { opacity: 0.85 };
+      > image { opacity: 0.85; transition: $button_transition; };
 
       &:not(:hover):not(:active) > image { opacity: 0.65 };
     }
@@ -5048,11 +5017,11 @@ placessidebar {
 //
 placesview {
   .server-list-button > image {
+    transition: -gtk-icon-transform 420ms $liquid_curve;
     -gtk-icon-transform: rotate(0turn);
   }
 
   .server-list-button:checked > image {
-    transition: 200ms $ease-out-quad;
     -gtk-icon-transform: rotate(-0.5turn);
   }
 

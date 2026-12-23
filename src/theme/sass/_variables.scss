@@ -55,8 +55,8 @@ $circular_radius: 9999px;
 $bt_radius: if($laptop == 'false', 6px, 6px);
 $bd_radius: if($laptop == 'false', 10px, 8px);
 $wm_radius: if($laptop == 'false', 26px, 24px);
-$mn_radius: if($laptop == 'false', 14px, 12px);
-$po_radius: if($laptop == 'false', 16px, 14px);
+$mn_radius: 16px; // POPUP_RADIUS in windows.js is the same
+$po_radius: if($laptop == 'false', 20px, 18px);
 $dash_radius: if($laptop == 'false', 24px, 18px);
 $base_border_radius: if($laptop == 'false', 8px, 8px);
 $glass_radius: 38px; // same pane radius as samvivan-gnome-widget
@@ -95,8 +95,6 @@ $sharp_curve: cubic-bezier(0.4, 0.0, 0.6, 1);
 $ease-out-quad: cubic-bezier(0.25, 0.46, 0.45, 0.94);
 
 // transition shorthands
-$shorter_transition: all $shorter_duration $deceleration_curve;
-$longer_transition: all $longer_duration $deceleration_curve;
 $shadow_transition: box-shadow $longer_duration $deceleration_curve;
 $button_transition: all $shorter_duration $ease-out-quad;
 $backdrop_transition: $longer_duration ease-out;

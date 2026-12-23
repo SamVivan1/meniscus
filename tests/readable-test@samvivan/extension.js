@@ -196,11 +196,17 @@ const phases = {
 
 		// What the lock screen does.
 		Main.sessionMode.pushMode('unlock-dialog');
-		await until(() => state() === ExtensionState.INACTIVE, 'the lock screen left the extension on');
+		await until(() => Main.extensionManager.lookup(OTHER).state === ExtensionState.INACTIVE, 'the lock screen left the other extension on');
 		await sleep(1000);
+
+		const glass = Main.extensionManager.lookup(GLASS).stateObj;
+
+		check(state() === ExtensionState.ACTIVE && glass._locked, 'the lock screen turned the extension off');
+		check(!glass._panes.size && !glass._windows && !glass._docks.length, 'the lock screen has glass that looks through to windows');
 		check(styles() === before, 'locking changed the theme');
 		Main.sessionMode.popMode('unlock-dialog');
-		await until(() => state() === ExtensionState.ACTIVE, 'unlocking left the extension off');
+		await until(() => glass._windows && state() === ExtensionState.ACTIVE, 'unlocking left the glass off');
+		await until(() => Main.extensionManager.lookup(OTHER).state === ExtensionState.ACTIVE, 'unlocking left the other extension off');
 
 		// The Shell restarts every extension that was turned on after this one.
 		Main.extensionManager.disableExtension(OTHER);
@@ -221,15 +227,25 @@ const phases = {
 		check(styles().endsWith(before.split(' ').at(-1)), 'the theme did not come back');
 		await checkApps('turned-on', true);
 
-		// An error while unlocking. Last, because the Shell gives up on the extension until the next login.
+		// Turned off while locked.
 		Main.sessionMode.pushMode('unlock-dialog');
-		await until(() => state() === ExtensionState.INACTIVE, 'the lock screen left the extension on');
-		Main.extensionManager.lookup(GLASS).stateObj._sync = () => {
+		await sleep(700);
+		Main.extensionManager.disableExtension(GLASS);
+		await until(() => state() === ExtensionState.INACTIVE, 'the extension stayed on while locked');
+		await sleep(500);
+		await checkApps('turned-off-locked', false);
+		Main.extensionManager.enableExtension(GLASS);
+		await until(() => state() === ExtensionState.ACTIVE, 'the extension stayed off while locked');
+
+		// An error while unlocking. Last, because nothing recovers from it before the next login.
+		const last = Main.extensionManager.lookup(GLASS).stateObj;
+
+		last._sync = () => {
 			throw new Error('on purpose, from the test');
 		};
 		Main.sessionMode.popMode('unlock-dialog');
-		await until(() => state() === ExtensionState.ERROR, 'the extension did not fail');
-		await sleep(500);
+		await sleep(1000);
+		delete last._sync;
 		await checkApps('failed', false);
 	},
 

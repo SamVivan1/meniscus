@@ -1,0 +1,175 @@
+// A capsule in the top bar that melts into a card, and back.
+import Clutter from 'gi://Clutter';
+import GObject from 'gi://GObject';
+import St from 'gi://St';
+
+import { BoxPointer, PopupAnimation } from 'resource:///org/gnome/shell/ui/boxpointer.js';
+import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
+import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+
+import { Spring } from './liquid.js';
+import { motionAllowed } from './motion.js';
+import { GlassPane } from './pane.js';
+
+// Room for the glass to start out in the top bar, which is above the card.
+const MARGIN = 90;
+
+const mix = (from, to, part) => from + (to - from) * part;
+const ramp = (value, from, to) => Math.clamp((value - from) / (to - from), 0, 1);
+
+/** Draws the glass and the content of a menu somewhere between its button and its full size. */
+class Melt {
+	constructor(menu, content) {
+		this._menu = menu;
+		this._content = content;
+		this._pointer = menu._boxPointer;
+		// How much of it is a card.
+		this._part = new Spring(0, 260, 0.68);
+		this._timeline = new Clutter.Timeline({ actor: this._pointer, duration: 1000, repeat_count: -1 });
+		this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
+		this._pointer.glassMargin = MARGIN;
+		this._pointer.open = (animate, done) => this._open(animate, done);
+		this._pointer.close = (animate, done) => this._close(animate, done);
+		this._pointer.connect('destroy', () => {
+			this._timeline.stop();
+			this._closed = null;
+		});
+	}
+
+	// High Contrast has no glass to shape.
+	get _pane() {
+		return this._menu.box.get_children().find(child => child instanceof GlassPane);
+	}
+
+	_melts(animate) {
+		return motionAllowed() && Boolean(animate & PopupAnimation.SLIDE);
+	}
+
+	_open(animate, done) {
+		const melts = this._melts(animate);
+
+		this._closed = null;
+		// The extension puts the glass in here, so whether there is any is only known afterwards.
+		BoxPointer.prototype.open.call(this._pointer, melts ? PopupAnimation.NONE : animate, done);
+
+		if (!melts || !this._pane) {
+			this._part.value = this._part.target = 1;
+			this._rest();
+			return;
+		}
+
+		this._part.target = 1;
+		this._pointer.opacity = 0;
+		this._timeline.start();
+	}
+
+	_close(animate, done) {
+		if (!this._pointer.visible) {
+			return;
+		}
+
+		const finish = kind => BoxPointer.prototype.close.call(this._pointer, kind, done);
+
+		if (!this._melts(animate) || !this._pane) {
+			this._part.value = this._part.target = 0;
+			this._rest();
+			finish(animate);
+			return;
+		}
+
+		// From here on it takes no more clicks, as with every menu of the Shell.
+		this._pointer._muteInput.enabled = true;
+		this._pointer._muteKeys.enabled = true;
+		this._part.target = 0;
+		this._closed = () => finish(PopupAnimation.NONE);
+		this._timeline.start();
+	}
+
+	_tick(seconds) {
+		const { box } = this._menu;
+
+		if (!box.has_allocation() || !box.width) {
+			return;
+		}
+
+		this._part.step(seconds);
+
+		// Falls into the capsule without swinging back out of it.
+		if (this._closed ? this._part.value < 0.02 : this._part.rests(0.001)) {
+			const closed = this._closed;
+
+			this._part.settle();
+			this._rest();
+			closed?.();
+			return;
+		}
+
+		this._draw(this._part.value);
+	}
+
+	_rest() {
+		this._timeline.stop();
+		this._closed = null;
+		this._content.remove_clip();
+		this._content.opacity = 255;
+		this._pane?.setShape({}, 0);
+	}
+
+	_draw(part) {
+		const { box, sourceActor: button } = this._menu;
+		const { width, height } = box;
+		const [x, y] = box.get_transformed_position();
+		const [buttonX, buttonY] = button.get_transformed_position();
+		const [buttonWidth, buttonHeight] = button.get_transformed_size();
+		// Its pill, see pills.js.
+		const rim = button.get_theme_node().get_border_width(St.Side.TOP);
+		const left = mix(buttonX + rim - x, 0, part);
+		const top = mix(buttonY + rim - y, 0, part);
+		const wide = Math.max(1, mix(buttonWidth - 2 * rim, width, part));
+		const high = Math.max(1, mix(buttonHeight - 2 * rim, height, part));
+
+		this._pane?.setShape({
+			glass_grow_x: (wide - width) / 2,
+			glass_grow_y: (high - height) / 2,
+			glass_shift_x: left + (wide - width) / 2,
+			glass_shift_y: top + (high - height) / 2,
+			glass_radius: Math.min(high / 2, mix(buttonHeight / 2 - rim, box.get_theme_node().get_border_radius(St.Corner.TOPLEFT), part)),
+			glass_shadow: 0.3 * Math.clamp(part, 0, 1),
+		}, 0);
+		// What is in the top bar shows until the glass has left it.
+		this._pointer.opacity = 255 * ramp(part, 0, 0.15);
+		this._content.opacity = 255 * ramp(part, 0.35, 0.85);
+		this._content.set_clip(left - this._content.x, top - this._content.y, wide, high);
+	}
+}
+
+/** Goes into the top bar with Main.panel.addToStatusArea(). What the card shows goes into `card`. */
+export const Capsule = GObject.registerClass(
+	class GlassSurfacesCapsule extends PanelMenu.Button {
+		/** @param {string} name for screen readers */
+		_init(name) {
+			super._init(0, name);
+			this.card = new PopupMenu.PopupMenuSection();
+			this.menu.addMenuItem(this.card);
+			this.menu.setSourceAlignment(0);
+			this.menu.box.add_style_class_name('glass-card');
+			this._melt = new Melt(this.menu, this.card.actor);
+		}
+
+		// With `fit` it takes no more of its room than that says, so that the glass around it is never empty.
+		vfunc_allocate(box) {
+			if (this.fit) {
+				const width = this.fit(box.get_width());
+
+				// What is left over stays on the side of the clock.
+				if (this.get_text_direction() === Clutter.TextDirection.RTL) {
+					box.x2 = box.x1 + width;
+				} else {
+					box.x1 = box.x2 - width;
+				}
+			}
+
+			super.vfunc_allocate(box);
+		}
+	}
+);

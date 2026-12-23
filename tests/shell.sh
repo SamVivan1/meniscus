@@ -4,7 +4,10 @@
 # Run ./build.sh first: this tests what is in build/.
 # GLASS_TEST_MONITORS=2 adds a monitor. GLASS_TEST_SCALE=1.25 sets a fractional scale, GLASS_TEST_APP=... opens an app behind the glass.
 # GLASS_TEST_WINDOWS=1 tests the glass of app windows instead of the Shell's own, GLASS_TEST_BLUR=1 the blurred backgrounds,
-# GLASS_TEST_SIDES=1 the dock at the other edges and on every monitor.
+# GLASS_TEST_BAR=1 the top bar and how windows open (needs GLASS_TEST_APP=gnome-calculator),
+# GLASS_TEST_TOGETHER=1 every part of the top bar at once, and the settings,
+# GLASS_TEST_VITALS=1 the numbers in the top bar and their card (with GLASS_TEST_SIZE=1920x1200 GLASS_TEST_SCALE=1.25 as on a laptop),
+# GLASS_TEST_MEDIA=1 the media card, also on the lock screen, GLASS_TEST_TRAY=1 the tray, GLASS_TEST_SIDES=1 the dock at the other edges and on every monitor.
 set -euo pipefail
 
 root="$(dirname "$(dirname "$(readlink -f "$0")")")"
@@ -22,6 +25,15 @@ mkdir -p "$home/.config/gtk-4.0" "$home/Downloads"
 echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > "$home/.config/user-dirs.dirs"
 touch -d "2 days ago" "$home/Downloads/old notes.txt"
 touch "$home/Downloads/a report with quite a long name that has to be shortened somewhere.pdf"
+touch "$home/new.txt"
+{
+  echo '<?xml version="1.0"?><xbel version="1.0">'
+  for file in "2026-01-01 Downloads/old%20notes.txt" "2026-01-02 new.txt" "2026-01-03 gone.txt"; do
+    date="${file%% *}T10:00:00Z"
+    echo "<bookmark href=\"file://$home/${file#* }\" added=\"$date\" modified=\"$date\" visited=\"$date\"/>"
+  done
+  echo '</xbel>'
+} > "$home/.local/share/recently-used.xbel"
 # As install.sh leaves them: solid, until the extension runs.
 mkdir "$home/.local/share/samvivan-glass"
 cp "$root/build/libadwaita/gtk-$variant.css" "$home/.local/share/samvivan-glass/solid.css"
@@ -75,11 +87,11 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
       display=(gdbus call --session -d org.gnome.Mutter.DisplayConfig -o /org/gnome/Mutter/DisplayConfig -m)
       state="$("${display[@]}" org.gnome.Mutter.DisplayConfig.GetCurrentState)"
       serial="$(grep -oE "uint32 [0-9]+" <<< "$state" | head -n 1)"
-      mode="$(grep -oE "1600x1000@[0-9.]+" <<< "$state" | head -n 1)"
+      mode="$(grep -oE "${GLASS_TEST_SIZE:-1600x1000}@[0-9.]+" <<< "$state" | head -n 1)"
       "${display[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
         "[(0, 0, $GLASS_TEST_SCALE, 0, true, [(\"Meta-0\", \"$mode\", {})])]" {}
     ) &
-    exec gnome-shell --headless --no-x11 --force-animations --wayland-display glass-test --virtual-monitor 1600x1000 $SECOND
+    exec gnome-shell --headless --no-x11 --force-animations --wayland-display glass-test --virtual-monitor ${GLASS_TEST_SIZE:-1600x1000} $SECOND
   ' > "$out/shell.log" 2>&1 || true
 
 cat "$out/result.txt" 2>/dev/null || { echo "FAIL: the Shell stopped early, see $out/shell.log"; exit 1; }
