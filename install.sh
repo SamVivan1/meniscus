@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Opens the wizard, which installs, updates and removes the theme. With a style, or without a terminal, it asks nothing:
-# it builds and installs the themes, the glass extension and the libadwaita styling for the current user,
-# and lets Flatpak apps read them. Snaps need root: see snap.sh.
+# it builds and installs the themes, the glass extension and the libadwaita styling for the current user.
+# Nothing looks different until settings.py turns it on. Snaps need root: see snap.sh.
 # Usage: ./install.sh [dark|light]   (without a terminal and a style: follows the system color scheme)
 set -euo pipefail
 
@@ -9,7 +9,9 @@ root="$(dirname "$(readlink -f "$0")")"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
 backup="$gtk4/samvivan-glass-backup"
-flatpak_added="$data/samvivan-glass-flatpak"
+apps="$data/samvivan-glass"
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+unit='samvivan-glass-solid.service'
 uuid='glass-surfaces@samvivan'
 
 if [[ $# == 0 && -t 0 && -t 1 ]]; then
@@ -33,56 +35,52 @@ fi
 
 "$root/build.sh"
 
-for name in SamvivanGlass-Dark SamvivanGlass-Light; do
+for theme in "$root/build/themes/"*; do
+  name="$(basename "$theme")"
   rm -rf "$HOME/.themes/$name"
   mkdir -p "$HOME/.themes"
-  cp -r "$root/build/themes/$name" "$HOME/.themes/"
+  cp -r "$theme" "$HOME/.themes/"
 done
 
 rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
 cp -r "$root/build/extension" "$data/gnome-shell/extensions/$uuid"
 
-# libadwaita ignores themes and only reads this folder. Whatever was here first is kept
-# once, so that installing twice never overwrites it with our own files.
-mkdir -p "$gtk4"
-if [[ ! -d "$backup" ]]; then
-  mkdir "$backup"
-  for item in gtk.css assets windows-assets; do
-    if [[ -e "$gtk4/$item" || -L "$gtk4/$item" ]]; then
-      mv "$gtk4/$item" "$backup/"
-    fi
-  done
-fi
-rm -rf "$gtk4/gtk.css" "$gtk4/assets" "$gtk4/windows-assets"
-cp "$root/build/libadwaita/gtk-$variant.css" "$gtk4/gtk.css"
+# What styles the apps once the theme is turned on. The glass is for the extension: see tools/apps.sh.
+look=solid
+if cmp -s "$gtk4/gtk.css" "$apps/glass.css"; then look=glass; fi
+rm -rf "$apps"
+mkdir -p "$apps" "$units/graphical-session-pre.target.wants"
+cp "$root/build/libadwaita/gtk-$variant.css" "$apps/solid.css"
+cp "$root/build/libadwaita/gtk-$variant-Clear.css" "$apps/glass.css"
+cp "$root/tools/apps.sh" "$apps/"
 
-# Flatpak apps see neither folder by default. What is added here is written down for uninstall.sh.
-if command -v flatpak >/dev/null; then
-  allowed="$(flatpak override --user --show; flatpak override --system --show 2>/dev/null || true)"
-  for path in '~/.themes' xdg-config/gtk-4.0; do
-    if ! grep -qE "[=;]$path(:|;|\$)" <<<"$allowed"; then
-      flatpak override --user --filesystem="$path:ro"
-      echo "$path:ro" >> "$flatpak_added"
-    fi
-  done
+# An update: it is on already, so apps get the new files at once.
+if [[ -d "$backup" ]]; then
+  rm -rf "$gtk4/gtk.css" "$gtk4/assets" "$gtk4/windows-assets"
+  cp "$apps/$look.css" "$gtk4/gtk.css"
 fi
+
+cat > "$units/$unit" <<UNIT
+[Unit]
+Description=Solid app windows until the Glass Surfaces extension runs
+Before=graphical-session-pre.target
+
+[Service]
+Type=oneshot
+ExecStart="$apps/apps.sh" solid
+UNIT
+ln -sf "../$unit" "$units/graphical-session-pre.target.wants/$unit"
+systemctl --user daemon-reload 2>/dev/null || true
 
 cat <<DONE
 
-Installed. Log out and back in so the Shell finds the extension, then turn everything on:
+Installed, but not turned on: nothing looks different yet. This saves your settings and turns it on:
 
-  gsettings set org.gnome.desktop.interface gtk-theme SamvivanGlass-$variant
-  dconf write /org/gnome/shell/extensions/user-theme/name "'SamvivanGlass-$variant'"
-  gnome-extensions enable $uuid
+  "$root/settings.py" on ${variant,,}
 
-Glass Surfaces replaces Blur my Shell. Turn that off, or the effects stack:
-
-  gnome-extensions disable blur-my-shell@aunetx
-
-The extension brings its own dock. Turn off any other one, for example Dash2Dock Lite:
-
-  gnome-extensions disable dash2dock-lite@icedman.github.com
+It also turns off other docks and Blur my Shell, or you get two docks and blur on top of blur. Add --keep-others
+to leave them on. Then log out and back in, so the Shell finds the extension. Until then app windows are solid.
 
 Snaps only take themes from another Snap. This asks for your password:
 

@@ -54,11 +54,11 @@ Now start the installer in a terminal, as yourself and without `sudo`:
 1. **Is everything ready?** It checks your computer, and names the command for whatever is missing.
 2. **Pick a style**: dark or light. The installer shows it right away.
 3. **What should it do?**
-   - *Turn it on right away* saves your current settings first, so that removing the theme brings them back.
+   - *Turn it on right away* saves your current settings first, so that removing the theme brings them back. Without it the files are only copied, and your apps look the same as before.
    - *Replace other docks and blurs* turns off Ubuntu Dock, Dash to Dock, Dash2Dock Lite and Blur my Shell. Leave it on, or you get two docks and blur on top of blur.
    - *Snap apps too* asks for your password, because Snaps are shared by the whole computer.
 4. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
-5. **Log out and back in.** The Shell only finds new extensions when it starts.
+5. **Log out and back in.** The Shell only finds new extensions when it starts. Until then app windows are solid, and turn to glass with the next login.
 
 Move with the arrow keys or the mouse, choose with Enter, go back with Esc and leave with `q`.
 
@@ -68,7 +68,13 @@ Move with the arrow keys or the mouse, choose with Enter, go back with Esc and l
 ./install.sh dark
 ```
 
-Or `light`. This copies the files and prints the commands that turn everything on.
+Or `light`. This only copies the files; your apps look the same as before. To save your settings and turn everything on:
+
+```bash
+./settings.py on dark
+```
+
+Add `--keep-others` to leave other docks and Blur my Shell on. Then log out and back in.
 
 ### In another account first
 
@@ -137,7 +143,8 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 
 | What you see | What helps |
 | --- | --- |
-| Windows are see-through but not blurred, and hard to read | The extension is not running. Log out and back in, then `gnome-extensions enable glass-surfaces@samvivan` |
+| Windows are solid, without glass | The extension is not running. Log out and back in, then `gnome-extensions enable glass-surfaces@samvivan` and restart the app |
+| Windows are see-through but not blurred, and hard to read | The extension stopped while these apps were open. Restart them |
 | Nothing changed after an update | Log out and back in. The Shell keeps the old extension until then |
 | Two docks, or too much blur | Turn off the other extension, or run `./install.sh` with *Replace other docks and blurs* on |
 | The Shell kept its old look | The User Themes extension is missing or off |
@@ -149,7 +156,7 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 
 | Apps | How they get the theme |
 | --- | --- |
-| GTK 2, GTK 3, plain GTK 4 | By name from `~/.themes` |
+| GTK 2, GTK 3, plain GTK 4 | By name from `~/.themes`. The extension switches to the see-through one, whose name ends in `-Clear` |
 | libadwaita | `~/.config/gtk-4.0/gtk.css`, which follows light and dark by itself (GTK before 4.20 keeps the variant you installed) |
 | Flatpak | The same two folders. The installer adds read access for all your Flatpaks, and the uninstaller takes back only that |
 | Snap, libadwaita | The same `gtk.css`, which has its images inside because Snaps may not read other files there |
@@ -163,7 +170,8 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 - The dock sits at the bottom of the primary monitor, and always makes way for windows.
 - Apps that draw their own interface (Electron, Flutter, most games) only follow light and dark, if at all.
 - GTK 2 buttons and menus look best with `gtk2-engines-murrine` and `gtk2-engines-pixbuf` installed. This variant has not been seen on a real GTK 2 app yet.
-- The theme leaves app windows see-through and counts on the extension to blur what is behind them. With only the theme, they are hard to read.
+- App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. libadwaita apps that were already open keep their see-through windows until you restart them.
+- If the Shell crashes and GNOME turns extensions off, apps are solid from the next login on.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
 - Moving a window over three others at 1600x1000 takes about 20% of a Radeon 760M, against 8% without glass. A still desktop takes none.
 - The lock screen keeps the blur that GNOME itself puts there.
@@ -177,6 +185,7 @@ node --test tests/liquid.test.mjs   # motion of the dock
 tests/install.sh        # install, reinstall and uninstall in a throwaway home
 tests/trial.sh          # the same for a trial in another account
 tests/wizard.py         # the same by pressing the keys of the wizard
+tests/readable.sh Dark  # apps with the extension off, missing or refused, screenshots in build-readable/Dark
 tests/shell.sh Dark     # open every surface in a headless Shell, screenshots in build/test-Dark
 tests/shell.sh Light
 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # also click, drag, dodge and fullscreen

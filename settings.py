@@ -61,6 +61,8 @@ def turn_on(variant, keep_others):
             file.write('\n'.join(lines) + '\n')
         os.rename(f'{SAVED}.new', SAVED)
 
+    run(f'{DATA}/samvivan-glass/apps.sh', 'on')
+
     if not has_themes():
         print('The User Themes extension is missing, so the Shell itself keeps its look.', file=sys.stderr)
 

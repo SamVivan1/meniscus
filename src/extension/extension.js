@@ -13,6 +13,7 @@ import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
 import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
+import { AppStyle } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
@@ -54,9 +55,15 @@ export default class GlassSurfacesExtension extends Extension {
 			'notify::scale-factor', () => this._sync(), this);
 
 		this._sync();
+		// Last: if anything above fails, apps stay solid.
+		this._apps = new AppStyle();
 	}
 
 	disable() {
+		// The lock screen comes here too, and so does the Shell when it restarts extensions in order.
+		// Then it is still turned on, and apps keep their look.
+		this._apps?.destroy(!Main.extensionManager.lookup(this.uuid)?.enabled);
+		this._apps = null;
 		St.Settings.get().disconnectObject(this);
 		Main.layoutManager.disconnectObject(this);
 		St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);

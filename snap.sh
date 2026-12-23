@@ -14,7 +14,7 @@ pack() {
   rm -rf "$dir" "$file"
   mkdir -p "$dir/meta" "$dir/share/themes"
   cp -r "$root/build/themes/"* "$dir/share/themes/"
-  rm -r "$dir/share/themes/"*/{gnome-shell,gtk-2.0}
+  rm -rf "$dir/share/themes/"*/{gnome-shell,gtk-2.0}
   cat > "$dir/meta/snap.yaml" <<YAML
 name: $name
 version: '1'
@@ -30,7 +30,9 @@ slots:
     source:
       read:
       - \$SNAP/share/themes/SamvivanGlass-Dark
+      - \$SNAP/share/themes/SamvivanGlass-Dark-Clear
       - \$SNAP/share/themes/SamvivanGlass-Light
+      - \$SNAP/share/themes/SamvivanGlass-Light-Clear
 YAML
   chmod -R a+rX "$dir"
   snap pack --filename="$name.snap" "$dir" "$root/build" >/dev/null

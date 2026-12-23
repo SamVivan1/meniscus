@@ -54,9 +54,17 @@ def inside():
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/color-scheme', "'default'"], check=True)
     before = read('dconf', 'dump', '/')
 
-    # Install, continue, up to Dark and take it, continue, up around to Continue, install.
+    # Install, continue, up to Dark and take it, continue, turn "Turn it on" off, up around to Continue, install.
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert all(map(os.path.isdir, ours))
+    assert read('dconf', 'dump', '/') == before
+    assert not os.path.exists(f'{home}/.config/gtk-4.0/gtk.css'), 'Apps changed without being asked'
+    drive([DOWN, ENTER, DOWN, ENTER])
+
+    # The same, but turned on.
     drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert all(map(os.path.isdir, ours))
+    assert os.path.exists(f'{home}/.config/gtk-4.0/gtk.css')
     assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
     assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
 

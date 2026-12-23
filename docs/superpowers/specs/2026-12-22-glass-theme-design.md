@@ -29,6 +29,14 @@
 - Glass that a window above covers, and glass of fullscreen windows, is not drawn.
 - Under High Contrast the glass becomes a plain backing, because GTK does not tell the theme about the extension.
 
+## Solid without the extension (2026-12-23)
+
+- CSS cannot tell whether the extension runs, so there are two builds: solid ones, which are the default, and see-through ones (`$clear`, theme names ending in `-Clear`).
+- The extension picks the see-through ones as the last step of `enable()`: `gtk-theme` for GTK 3 and 4, and the contents of `gtk.css` for libadwaita. A file of its own, not an import or a link, because Snaps may read nothing else.
+- `disable()` also runs for the lock screen and when the Shell restarts extensions in order. Only when the user turned the extension off does it go back to solid.
+- A systemd user unit goes back to solid before every Shell start. That covers a crash, a power cut, and a newer GNOME that never loads the extension.
+- `gtk.css` and the Flatpak access belong to turning the theme on (`tools/apps.sh`), not to copying the files.
+
 ## Blurred backgrounds (2026-12-23)
 
 - `blur.js` holds what Blur my Shell did: `BlurredWallpaper` (one blurred copy per monitor, first child of the overview, and between sliding workspaces) and `PanelBlur`.

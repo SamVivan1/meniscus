@@ -21,7 +21,11 @@ mkdir -p "$home/.config/gtk-4.0" "$home/Downloads"
 echo 'XDG_DOWNLOAD_DIR="$HOME/Downloads"' > "$home/.config/user-dirs.dirs"
 touch -d "2 days ago" "$home/Downloads/old notes.txt"
 touch "$home/Downloads/a report with quite a long name that has to be shortened somewhere.pdf"
-cp "$root/build/libadwaita/gtk-$variant.css" "$home/.config/gtk-4.0/gtk.css"
+# As install.sh leaves them: solid, until the extension runs.
+mkdir "$home/.local/share/samvivan-glass"
+cp "$root/build/libadwaita/gtk-$variant.css" "$home/.local/share/samvivan-glass/solid.css"
+cp "$root/build/libadwaita/gtk-$variant-Clear.css" "$home/.local/share/samvivan-glass/glass.css"
+cp "$home/.local/share/samvivan-glass/solid.css" "$home/.config/gtk-4.0/gtk.css"
 cp -r "$root/build/extension" "$extensions/glass-surfaces@samvivan"
 cp -r "$root/tests/shell-test@samvivan" "$extensions/"
 

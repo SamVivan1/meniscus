@@ -1,8 +1,10 @@
 // See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
-$glass_window: if($variant == 'light', 30%, 34%);
+// Without it they have to be solid: build.sh compiles both, with $clear for while the extension runs.
+$clear: false !default;
+$glass_window: if($clear, if($variant == 'light', 30%, 34%), 100%);
 $glass_content: if($variant == 'light', 36%, 34%); // on top of the window
 $glass_sheet: if($variant == 'light', 62%, 66%); // blurred by the app itself, or not at all before GTK 4.22
-$glass_popover: if($variant == 'light', 34%, 38%);
+$glass_popover: if($clear, if($variant == 'light', 34%, 38%), 100%);
 
 @function glass($color, $opacity) {
   @return color-mix(in srgb, gtkcolor($color) $opacity, transparent);

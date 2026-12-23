@@ -433,10 +433,11 @@ class Wizard:
         active = self.use['activate']
         rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
                 ('state', True, 'Glass Surfaces extension', 'Glass, blur, dock and motion', None),
-                ('state', True, 'Flatpak apps may read the theme', 'Read only', None),
+                ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
+                 'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
                  ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions') if active
-                 else 'Do that yourself in GNOME Tweaks', None)]
+                 else f'Do that later with ./settings.py on {style.lower()}', None)]
         if self.use['snap']:
             rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
         return 'Ready to install', 'Nothing has changed so far.', rows, [('Back', self.back), ('Install', self.install)]

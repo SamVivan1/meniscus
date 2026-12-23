@@ -7,10 +7,14 @@ gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
 backup="$gtk4/samvivan-glass-backup"
 flatpak_added="$data/samvivan-glass-flatpak"
 flatpak_overrides="${FLATPAK_USER_DIR:-$data/flatpak}/overrides/global"
+units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+unit='samvivan-glass-solid.service'
 uuid='glass-surfaces@samvivan'
 
 gnome-extensions disable "$uuid" 2>/dev/null || true
-rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/SamvivanGlass-"{Dark,Light}
+rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/SamvivanGlass-"{Dark,Light}{,-Clear} "$data/samvivan-glass"
+rm -f "$units/$unit" "$units/graphical-session-pre.target.wants/$unit"
+systemctl --user daemon-reload 2>/dev/null || true
 
 # The backup folder marks our install: without it, the files here are not ours to delete.
 if [[ -d "$backup" ]]; then
