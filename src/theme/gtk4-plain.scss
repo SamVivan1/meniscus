@@ -1,5 +1,5 @@
-// The colors that libadwaita brings along. GTK 4 apps without it have none, and their windows would be transparent.
-// build.sh sets $variant, and adds this to the solid theme only: libadwaita itself never reads that.
+// The colors that libadwaita brings along. GTK 4 apps without it have none: no window color, and white text.
+// build.sh sets $variant, and adds this to the themes that go by name: libadwaita itself never reads those.
 @import 'sass/variables';
 @import 'sass/colors';
 

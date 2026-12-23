@@ -72,8 +72,9 @@ for clear in '' -Clear; do
 done
 
 # After that, because these are not for libadwaita, which has its own.
-for variant in Light Dark; do
-  dir="$out/themes/SamvivanGlass-$variant/gtk-4.0"
+for theme in {Light,Dark}{,-Clear}; do
+  dir="$out/themes/SamvivanGlass-$theme/gtk-4.0"
+  variant="${theme%-Clear}"
   gtk_css 4 plain "false; \$variant: '${variant,,}'" >> "$dir/gtk.css"
   gtk_css 4 plain "false; \$variant: 'dark'" >> "$dir/gtk-dark.css"
 done

@@ -49,6 +49,13 @@ done
 [[ "$before" == "$(cd "$gtk4" && find . -type f -exec sha256sum {} + | sort)" ]]
 [[ "$(cat "$overrides")" == $'[Context]\nfilesystems=~/.icons:ro;' ]]
 
+# GTK 4 apps without libadwaita have only the colors that the theme defines. The two left out are from apps themselves.
+for theme in "$root/build/themes/"*/gtk-4.0/gtk*.css; do
+  missing="$(comm -23 <(grep -oP '(?<!^)@\w+_\w+' "$theme" | sort -u) <(sed -n 's/^@define-color \(\w*\) .*/@\1/p' "$theme" | sort -u) \
+    | grep -vE '^@(colorpad|colorsetter)_' || true)"
+  [[ -z "$missing" ]] || { echo "Not defined in $theme:" $missing >&2; exit 1; }
+done
+
 # Turned on, twice. The extension is not running.
 "$data/apps.sh" on >/dev/null
 "$data/apps.sh" on >/dev/null
