@@ -7,6 +7,7 @@ import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { uninstallExtension } from 'resource:///org/gnome/shell/ui/extensionDownloader.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { ExtensionState } from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 
@@ -236,6 +237,16 @@ const phases = {
 	async newer() {
 		check(state() === ExtensionState.OUT_OF_DATE, `the extension is in state ${state()}`);
 		await checkApps('gnome-52', false);
+	},
+
+	/** Removed while it runs, the way the Extensions app does it. */
+	async removed() {
+		check(state() === ExtensionState.ACTIVE, 'the extension does not run');
+		check(styles().endsWith('-Clear'), 'there was no glass to take back');
+		check(uninstallExtension(GLASS), 'the Shell did not remove the extension');
+		await until(() => !Main.extensionManager.lookup(GLASS), 'the extension is still there');
+		await sleep(500);
+		await checkApps('removed', false);
 	},
 };
 

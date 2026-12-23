@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Apps must stay readable whenever the extension does not run: right after installing, after turning it off,
-# after an error when unlocking, and on a GNOME that refuses to load it. In between it checks that the glass is there when it does run.
+# after an error when unlocking, after removing it, and on a GNOME that refuses to load it.
+# In between it checks that the glass is there when it does run.
 # Usage: tests/readable.sh [Dark|Light] [output dir]
 # Needs xdg-desktop-portal-gnome: GTK 4 asks it for the name of the theme.
 # Runs install.sh, which builds: not at the same time as another test in the same folder.
@@ -56,7 +57,9 @@ phase active
 # The Shell compares its own version with this list, so this is what an upgrade to GNOME 52 looks like to it.
 sed -i 's/"shell-version": \["51"\]/"shell-version": ["50"]/' "$extensions/glass-surfaces@samvivan/metadata.json"
 phase newer
+sed -i 's/"shell-version": \["50"\]/"shell-version": ["51"]/' "$extensions/glass-surfaces@samvivan/metadata.json"
+phase removed
 
 # One error is part of the test.
 if grep -h 'JS ERROR' "$out/"*.log | grep -v 'on purpose, from the test'; then exit 1; fi
-[[ "$(cat "$out/"{installed,active,newer}.txt)" == $'PASS\nPASS\nPASS' ]]
+[[ "$(cat "$out/"{installed,active,newer,removed}.txt)" == $'PASS\nPASS\nPASS\nPASS' ]]
