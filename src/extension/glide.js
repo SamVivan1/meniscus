@@ -1,6 +1,7 @@
-// One highlight per menu, which glides from row to row like a drop instead of going out here and on again there.
+// One highlight per menu or switcher, which glides from row to row like a drop instead of going out here and on again there.
 import Clutter from 'gi://Clutter';
 import GObject from 'gi://GObject';
+import Graphene from 'gi://Graphene';
 import St from 'gi://St';
 
 import { PopupBaseMenuItem } from 'resource:///org/gnome/shell/ui/popupMenu.js';
@@ -95,22 +96,21 @@ const Glide = GObject.registerClass(
 			});
 		}
 
+		tune(stiffness, damping) {
+			this._springs.forEach(spring => spring.tune(stiffness, damping));
+		}
+
+		/** In the accent color, where the theme has one for it. */
+		light(on) {
+			this._drop[on ? 'add_style_pseudo_class' : 'remove_style_pseudo_class']('selected');
+		}
+
 		/** To where the row is now, which may be moving itself. */
 		_aim() {
 			const row = this._row;
-			const { allocation } = row;
-			const [width, height] = [allocation.get_width() * row.scale_x, allocation.get_height() * row.scale_y];
-			const place = [
-				row.translation_x + (allocation.get_width() - width) / 2,
-				row.translation_y + (allocation.get_height() - height) / 2,
-				width,
-				height,
-			];
-
-			for (let actor = row; actor && actor !== this.get_parent(); actor = actor.get_parent()) {
-				place[0] += actor.allocation.x1;
-				place[1] += actor.allocation.y1;
-			}
+			// Also where a list between the two has scrolled to.
+			const { x, y } = row.apply_relative_transform_to_point(this.get_parent(), new Graphene.Point3D());
+			const place = [x, y, row.allocation.get_width() * row.scale_x, row.allocation.get_height() * row.scale_y];
 
 			this._springs.forEach((spring, index) => (spring.target = place[index]));
 		}
@@ -196,6 +196,56 @@ export class Glides {
 		sync();
 	}
 
+	/** The switcher `list` is at `item`, or only at a window of it when `outlined`. */
+	choose(list, item, outlined) {
+		if (St.Settings.get().high_contrast) {
+			return;
+		}
+
+		let glide = this._glides.get(list);
+
+		if (!glide) {
+			glide = this._add(list);
+			// It goes far, and a swing at the end would leave the glass.
+			glide.tune(600, 1);
+
+			const wake = () => glide.wake();
+			// The list lays out only the children that it knows.
+			const place = () => glide.allocate(new Clutter.ActorBox());
+
+			list.connectObject('notify::allocation', () => {
+				place();
+				wake();
+			}, glide);
+			list._scrollView.hadjustment.connectObject('notify::value', wake, glide);
+			place();
+		}
+
+		if (item !== glide.row) {
+			const wake = () => glide.wake();
+
+			glide.row?.disconnectObject(glide);
+			item.connectObject(
+				'notify::allocation', wake,
+				'notify::translation-y', wake,
+				'notify::scale-x', wake,
+				'destroy', () => glide.go(null),
+				glide);
+			glide.go(item);
+		}
+
+		glide.light(!outlined);
+	}
+
+	_add(host) {
+		const glide = new Glide(host);
+
+		glide.connect('destroy', () => this._glides.delete(host));
+		this._glides.set(host, glide);
+
+		return glide;
+	}
+
 	_sync(row) {
 		if (!row.mapped || !isChosen(row)) {
 			this._glides.forEach(glide => glide.row === row && glide.go(null, row.mapped));
@@ -203,14 +253,9 @@ export class Glides {
 		}
 
 		const host = hostOf(row);
-		let glide = this._glides.get(host);
 
-		if (host && !glide) {
-			glide = new Glide(host);
-			glide.connect('destroy', () => this._glides.delete(host));
-			this._glides.set(host, glide);
+		if (host) {
+			(this._glides.get(host) ?? this._add(host)).go(row);
 		}
-
-		glide?.go(row);
 	}
 }

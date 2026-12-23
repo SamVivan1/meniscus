@@ -69,6 +69,20 @@
   background-color: transparent;
 }
 
+/* In the switcher it has the color that the chosen app had. */
+.switcher-list .glass-glide {
+  transition-duration: 120ms;
+}
+
+.switcher-list .glass-glide:selected {
+  background-color: -st-accent-color;
+}
+
+.switcher-list.glass-gliding .item-box:selected,
+.switcher-list.glass-gliding .item-box:highlighted {
+  background-color: transparent;
+}
+
 .glass-actions {
   spacing: 8px;
 }

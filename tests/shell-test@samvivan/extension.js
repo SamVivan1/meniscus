@@ -18,6 +18,7 @@ import { UnlockDialog } from 'resource:///org/gnome/shell/ui/unlockDialog.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import { PopupMenu } from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { QuickMenuToggle, QuickSlider, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
+import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 
 const GLASS = 'glass-surfaces@samvivan';
 const out = GLib.getenv('GLASS_TEST_OUT');
@@ -692,6 +693,7 @@ async function checkBlur() {
 
 	popup.destroy();
 	await sleep(300);
+	await checkSwitcherGlide();
 
 	const dialog = new ModalDialog.ModalDialog();
 
@@ -933,6 +935,58 @@ async function checkSides() {
 }
 
 // The capsule and its card, what is in the logo menu, Keep Awake, and windows that pop.
+/** The chosen app of the switcher: one highlight that slides there, also while the list scrolls. */
+async function checkSwitcherGlide() {
+	const list = new SwitcherList(true);
+
+	for (let i = 0; i < 12; i++) {
+		list.addItem(new St.Icon({ icon_name: 'folder-symbolic', icon_size: 96 }), new St.Label({ text: `${i}` }));
+	}
+
+	Main.uiGroup.add_child(list);
+	list.set_position(200, 300);
+	list.set_size(1000, 140);
+	list.get_allocation_box();
+	list.highlight(0);
+	await sleep(600);
+
+	const drop = list.get_children().find(child => child.constructor.name === 'GlassSurfacesGlide')?._drop;
+	const off = index => drop.get_transformed_position()[0] - list._items[index].get_transformed_position()[0];
+
+	check(drop?.opacity === 255 && Math.abs(off(0)) < 0.5, 'switcher glide: no highlight on the first app');
+
+	if (drop) {
+		for (const index of [3, 11]) {
+			const start = off(index);
+
+			list.highlight(index);
+
+			const way = await watch(() => [off(index), drop.opacity], 900);
+
+			console.log(`SWITCHER GLIDE from ${start}: ${way.slice(0, 24).map(([at]) => at.toFixed())}`);
+			check(way.filter(([at]) => at < -4 && at > start + 4).length > 3, `switcher glide: it jumps to ${index}`);
+			check(way.every(([at]) => at < 8), `switcher glide: it leaves the glass behind ${index}`);
+			check(way.every(([, opacity]) => opacity === 255), `switcher glide: it goes out on the way to ${index}`);
+			check(Math.abs(way.at(-1)[0]) < 0.5, `switcher glide: ends ${way.at(-1)[0]} from ${index}`);
+			check(list._items[index].get_theme_node().get_background_color().alpha === 0, 'switcher glide: the app is lit as well');
+		}
+
+		list.highlight(3, true);
+		await sleep(600);
+		check(!drop.has_style_pseudo_class('selected'), 'switcher glide: as bright although a window of the app is chosen');
+		list.highlight(4);
+		await sleep(80);
+		await shoot('switcher-glide');
+		list.removeItem(4);
+		list.highlight(4);
+		await sleep(900);
+		check(drop.opacity === 255 && Math.abs(off(4)) < 0.5, 'switcher glide: lost when an app closed');
+	}
+
+	list.destroy();
+	await sleep(200);
+}
+
 /** One highlight that glides over the rows, without a jump and without a gap. */
 async function checkGlide(host, rows) {
 	const mouse = global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);

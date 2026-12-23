@@ -308,6 +308,10 @@ export class KineticMotion {
 
 			original.call(this, index, ...args);
 
+			if (item) {
+				motion._glides.choose(this, item, args[0]);
+			}
+
 			if (item?.mapped && index !== before) {
 				motion.jelly(item)?.push(70 * motion.scale, 55 * motion.scale);
 				motion.ripple(item, 60, this._items);
