@@ -2744,7 +2744,7 @@ async function run() {
 	const style = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 	const scheme = style.get_string('color-scheme');
 	const theme = style.get_string('gtk-theme');
-	const [own, other] = scheme === 'prefer-dark' ? ['SamvivanGlass-Dark', 'SamvivanGlass-Light'] : ['SamvivanGlass-Light', 'SamvivanGlass-Dark'];
+	const [own, other] = scheme === 'prefer-dark' ? ['Meniscus-Dark', 'Meniscus-Light'] : ['Meniscus-Light', 'Meniscus-Dark'];
 	const themes = () => Main.extensionManager.lookup('user-theme@gnome-shell-extensions.gcampax.github.com').stateObj.getSettings();
 
 	check(theme === `${own}-Clear`, `style: apps start on ${theme}`);

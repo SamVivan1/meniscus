@@ -3,7 +3,7 @@ import Gio from 'gi://Gio';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const THEME = 'SamvivanGlass-';
+const THEME = 'Meniscus-';
 const CLEAR = '-Clear';
 const USER_THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 

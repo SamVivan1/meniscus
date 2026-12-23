@@ -18,8 +18,8 @@ pack() {
   cat > "$dir/meta/snap.yaml" <<YAML
 name: $name
 version: '1'
-summary: Samvivan Glass GTK themes
-description: Shares the Samvivan Glass GTK 3 and GTK 4 themes with other Snaps.
+summary: Meniscus GTK themes
+description: Shares the Meniscus GTK 3 and GTK 4 themes with other Snaps.
 architectures: [all]
 base: bare
 confinement: strict
@@ -29,10 +29,10 @@ slots:
     interface: content
     source:
       read:
-      - \$SNAP/share/themes/SamvivanGlass-Dark
-      - \$SNAP/share/themes/SamvivanGlass-Dark-Clear
-      - \$SNAP/share/themes/SamvivanGlass-Light
-      - \$SNAP/share/themes/SamvivanGlass-Light-Clear
+      - \$SNAP/share/themes/Meniscus-Dark
+      - \$SNAP/share/themes/Meniscus-Dark-Clear
+      - \$SNAP/share/themes/Meniscus-Light
+      - \$SNAP/share/themes/Meniscus-Light-Clear
 YAML
   chmod -R a+rX "$dir"
   snap pack --filename="$name.snap" "$dir" "$root/build" >/dev/null

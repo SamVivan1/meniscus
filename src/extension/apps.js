@@ -28,7 +28,7 @@ export function makeSolid() {
 	const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 	const theme = settings.get_string(THEME);
 
-	if (theme.startsWith('SamvivanGlass-') && theme.endsWith(CLEAR)) {
+	if (theme.startsWith('Meniscus-') && theme.endsWith(CLEAR)) {
 		settings.set_string(THEME, theme.slice(0, -CLEAR.length));
 	}
 
@@ -57,7 +57,7 @@ export class AppStyle {
 	_clearTheme() {
 		const theme = this._settings.get_string(THEME);
 
-		if (['SamvivanGlass-Dark', 'SamvivanGlass-Light'].includes(theme)) {
+		if (['Meniscus-Dark', 'Meniscus-Light'].includes(theme)) {
 			this._settings.set_string(THEME, theme + CLEAR);
 		}
 	}

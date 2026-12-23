@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs, updates and removes Samvivan Glass in the terminal. Needs nothing but Python."""
+"""Installs, updates and removes Meniscus in the terminal. Needs nothing but Python."""
 import json
 import math
 import os
@@ -21,7 +21,7 @@ import settings  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 DATA = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
 CACHE = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
-LOG = f'{CACHE}/samvivan-glass-wizard.log'
+LOG = f'{CACHE}/meniscus-wizard.log'
 EXTENSION = f'{DATA}/gnome-shell/extensions/glass-surfaces@samvivan'
 SNAP = 'samvivan-glass-themes'
 
@@ -506,7 +506,7 @@ class Wizard:
                  'Theme, extensions and dock from before' if self.system.saved else 'None were saved, so GNOME goes to its defaults', None)]
         if self.system.snap:
             rows.append(('switch', 'unsnap', 'Snap theme too', 'For the whole computer, so it asks for your password', None))
-        return 'Remove Samvivan Glass?', 'Deletes the theme and the extension. Your GTK 4 files come back.', rows, [('Keep it', self.back), ('Remove', self.remove)]
+        return 'Remove Meniscus?', 'Deletes the theme and the extension. Your GTK 4 files come back.', rows, [('Keep it', self.back), ('Remove', self.remove)]
 
     def _run(self):
         job = self.job
@@ -721,7 +721,7 @@ class Wizard:
     def draw_header(self, canvas, x, y, room, ink, faint, empty):
         # A drop of glass, and a dot for every step of the way.
         canvas.glass(x, y * 2, 4, 4, 2, ACCENT, 0.85, 0.7)
-        canvas.write(x + 6, y, 'Samvivan Glass', ink, True)
+        canvas.write(x + 6, y, 'Meniscus', ink, True)
         canvas.write(x + 6, y + 1, 'for GNOME 51', faint)
         way = ['remove', 'run'] if self.page == 'remove' or self.removing else ['check', 'style', 'amount', 'options', 'review', 'run']
         if self.page == 'home':

@@ -61,9 +61,9 @@ done
 "$data/apps.sh" on >/dev/null
 cmp "$gtk4/gtk.css" "$css/gtk-Dark.css"
 "$root/install.sh" light >/dev/null
-[[ -f "$home/.themes/SamvivanGlass-Dark/gnome-shell/gnome-shell.css" ]]
+[[ -f "$home/.themes/Meniscus-Dark/gnome-shell/gnome-shell.css" ]]
 [[ -f "$home/.local/share/gnome-shell/extensions/glass-surfaces@samvivan/pane.js" ]]
-[[ -f "$home/.themes/SamvivanGlass-Dark/gtk-2.0/gtkrc" ]]
+[[ -f "$home/.themes/Meniscus-Dark/gtk-2.0/gtkrc" ]]
 cmp "$gtk4/gtk.css" "$css/gtk-Light.css"
 grep -q '@media (prefers-color-scheme: dark)' "$gtk4/gtk.css"
 if grep -qE 'url\("?(assets|windows-assets)|-gtk-recolor' "$gtk4/gtk.css"; then echo 'Images left outside the stylesheet' >&2; exit 1; fi

@@ -17,6 +17,7 @@ import subprocess
 import sys
 
 DATA = os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share')
+# The project was called samvivan-glass up to 0.14. What people cannot see keeps that name, so that updates find it.
 SAVED = f'{DATA}/samvivan-glass-trial'
 OURS = 'glass-surfaces@samvivan'
 THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
@@ -75,6 +76,11 @@ def extensions(key):
 
 def parse(value):
     return ast.literal_eval(value.removeprefix('@as ') or '[]')
+
+
+def is_ours(theme):
+    """Also by the name that the themes had up to 0.14."""
+    return 'Meniscus-' in theme or 'SamvivanGlass-' in theme
 
 
 def has_themes():
@@ -172,7 +178,7 @@ def turn_on(variant, parts, keep_others, font):
     if not os.path.exists(SAVED):
         before = {key: run('dconf', 'read', key) for key in (GTK, SCHEME, SHELL, ENABLED, DISABLED, OFF)}
         # Turned on by hand, as version 0.11 said to: ours is nothing to come back to.
-        lines = [f'{key}\t{"" if key in (GTK, SHELL) and "SamvivanGlass" in value else value}' for key, value in before.items()]
+        lines = [f'{key}\t{"" if key in (GTK, SHELL) and is_ours(value) else value}' for key, value in before.items()]
         bundled = os.path.join(os.path.dirname(os.path.realpath(__file__)), THEMES)
 
         if not has_themes() and os.path.isdir(bundled):
@@ -218,8 +224,8 @@ def turn_on(variant, parts, keep_others, font):
     restore(DISABLED, str(disabled) if disabled else '@as []')
     restore(OFF, 'false')
     restore(SCHEME, "'prefer-dark'" if variant == 'dark' else "'default'")
-    restore(GTK, f"'SamvivanGlass-{variant.title()}'")
-    restore(SHELL, f"'SamvivanGlass-{variant.title()}'")
+    restore(GTK, f"'Meniscus-{variant.title()}'")
+    restore(SHELL, f"'Meniscus-{variant.title()}'")
 
     if font and has_font():
         set_font()
@@ -235,11 +241,11 @@ def turn_off():
             saved = dict(line.rstrip('\n').partition('\t')[::2] for line in file)
 
     # Whatever was changed since is not ours to undo.
-    themed = 'SamvivanGlass' in run('dconf', 'read', GTK)
+    themed = is_ours(run('dconf', 'read', GTK))
 
     if themed:
         restore(GTK, saved.get(GTK))
-    if 'SamvivanGlass' in run('dconf', 'read', SHELL):
+    if is_ours(run('dconf', 'read', SHELL)):
         restore(SHELL, saved.get(SHELL))
     for key in FONTS:
         if key in saved and FONT in run('dconf', 'read', key):

@@ -46,7 +46,7 @@ solid() {
   fi
 
   theme="$(gsettings get org.gnome.desktop.interface gtk-theme)"
-  if [[ "$theme" == *SamvivanGlass-*-Clear* ]]; then
+  if [[ "$theme" == *Meniscus-*-Clear* ]]; then
     gsettings set org.gnome.desktop.interface gtk-theme "${theme/-Clear/}"
   fi
 }
