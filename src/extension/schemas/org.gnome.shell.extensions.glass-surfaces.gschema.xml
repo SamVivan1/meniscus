@@ -201,7 +201,7 @@
         <choice value="battery"/>
         <choice value="always"/>
       </choices>
-      <default>'battery'</default>
+      <default>'never'</default>
       <summary>When to show only the wallpaper behind windows</summary>
     </key>
   </schema>

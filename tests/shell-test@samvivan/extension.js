@@ -556,6 +556,7 @@ async function checkWindows() {
 
 	const preferences = Main.extensionManager.lookup(GLASS).stateObj._settings;
 
+	check(preferences.get_string('save-power') === 'never', `save power: on by default as ${preferences.get_string('save-power')}`);
 	preferences.set_string('save-power', 'always');
 	await sleep(1500);
 	check(checkGlass(files, 'saving power')._clones.size === 0, 'saving power: windows behind the glass');

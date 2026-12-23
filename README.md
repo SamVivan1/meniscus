@@ -26,7 +26,7 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | **Depth** | Open an app folder and everything behind it draws back and out of focus |
 | **Blurred backgrounds** | The overview, the app grid and, if you like, a strip behind the top bar, in place of Blur my Shell |
 | **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
-| **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations, and easier on the graphics card when on battery |
+| **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations, and can spare the graphics card when you choose to save power |
 
 ![The panel of the clock with an open stack of notifications, dark and light](docs/preview.png)
 
@@ -136,9 +136,9 @@ Click the clock. Notifications of one app lie in a stack: click it to deal them 
 
 Switch with *Dark Style* in Quick Settings. Everything follows at once: the Shell, libadwaita apps and older ones. A theme that you picked elsewhere stays as it is.
 
-### On battery
+### Saving power
 
-Without a charger, windows show the blurred wallpaper through their glass and no longer the windows behind them. That halves what the glass costs, and you will hardly see it. *Save power* in the settings makes this permanent, or turns it off.
+*Save power* in the settings can show only the blurred wallpaper through window glass, without the windows behind them. That asks less of the graphics card. It is off by default; choose *On battery* to do it whenever the charger is out, or *Always*.
 
 ### Less motion
 
@@ -152,7 +152,7 @@ gnome-extensions prefs glass-surfaces@samvivan
 
 | Page | What you can change |
 | --- | --- |
-| **Glass: General** | Follow Dark Style, and when to save power |
+| **Glass: General** | Follow Dark Style, and whether and when to save power |
 | **Glass: Blur** | Blur behind the overview, its strength and brightness, and a blurred strip behind all of the top bar |
 | **Dock: Dock** | The dock itself, its edge of the screen, one on every monitor, icon size, growth below the pointer, notification badges |
 | **Dock: Items** | Downloads, mounted drives and Trash |
@@ -212,7 +212,7 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 - App windows are see-through only while the extension runs, because it blurs what is behind them. After turning it off, or on a GNOME version it does not support, apps you open are solid. GTK 4 apps that were already open keep their see-through windows until you restart them.
 - If the extension is turned off while the screen is locked, over SSH for example, apps stay see-through until the next login.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
-- Moving a window over three others at 1600x1000 takes about 32% of a Radeon 760M, 27% when saving power, and 17% without glass. A still desktop takes none, also with every part of the top bar on. Music that plays takes 0.3%, and the open card of vitals 1 to 2%.
+- Moving a window over three others at 1600x1000 takes about 32% of a Radeon 760M, 27% when only the wallpaper shows behind windows, and 17% without glass. A still desktop takes none, also with every part of the top bar on. Music that plays takes 0.3%, and the open card of vitals 1 to 2%.
 - Only GNOME 51 is supported and tested.
 - The lock screen keeps the blur that GNOME itself puts there.
 - Vitals has been tried on AMD graphics and one battery. Intel and NVIDIA graphics, fans and several batteries are written after their documentation.
