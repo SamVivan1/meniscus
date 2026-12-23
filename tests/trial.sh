@@ -22,7 +22,13 @@ env -i HOME="$home" PATH=/usr/bin:/bin LANG=C.UTF-8 XDG_RUNTIME_DIR="$home/run" 
   [[ "$enabled" == "['\''mine@example.org'\'', '\''$1'\'', '\''glass-surfaces@samvivan'\'']" ]]
   [[ "$(gsettings get org.gnome.shell disabled-extensions)" == *ubuntu-dock@ubuntu.com* ]]
   [[ "$(gsettings get org.gnome.desktop.interface gtk-theme)" == "'\''SamvivanGlass-Dark'\''" ]]
-  [[ -d "$HOME/.themes/SamvivanGlass-Dark" && -d "$HOME/.local/share/gnome-shell/extensions/$1" ]]
+  [[ -d "$HOME/.themes/SamvivanGlass-Dark" ]]
+  # Only copied where the computer does not have it for everyone.
+  if [[ -d "/usr/share/gnome-shell/extensions/$1" ]]; then
+    [[ ! -e "$HOME/.local/share/gnome-shell/extensions/$1" ]]
+  else
+    [[ -d "$HOME/.local/share/gnome-shell/extensions/$1" ]]
+  fi
   "$HOME/theme/trial.sh" --as-user off
   [[ "$(dconf dump /)" == "$before" ]]
   [[ ! -e "$HOME/.themes/SamvivanGlass-Dark" && ! -e "$HOME/.local/share/gnome-shell/extensions/$1" ]]
