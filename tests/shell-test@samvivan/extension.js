@@ -9,6 +9,7 @@ import St from 'gi://St';
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as AltTab from 'resource:///org/gnome/shell/ui/altTab.js';
 import * as Dialog from 'resource:///org/gnome/shell/ui/dialog.js';
+import { AppFolderDialog } from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as ModalDialog from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
@@ -508,6 +509,17 @@ async function checkWindows() {
 	const idle = () => sleep(3000);
 
 	console.log(`GPU with glass: idle ${await measure(idle)}%, dragging ${await measure(drag)}%`);
+
+	const preferences = Main.extensionManager.lookup(GLASS).stateObj._settings;
+
+	preferences.set_string('save-power', 'always');
+	await sleep(1500);
+	check(checkGlass(files, 'saving power')._clones.size === 0, 'saving power: windows behind the glass');
+	await shoot('window-frugal');
+	console.log(`GPU saving power: idle ${await measure(idle)}%, dragging ${await measure(drag)}%`);
+	preferences.reset('save-power');
+	await sleep(1500);
+	checkGlass(files, 'no longer saving power');
 	Main.extensionManager.lookup(GLASS).stateObj._windows.destroy();
 	await sleep(500);
 	console.log(`GPU without glass: idle ${await measure(idle)}%, dragging ${await measure(drag)}%`);
@@ -990,6 +1002,44 @@ async function run() {
 
 	check(bigDock.iconSize === 64, `settings: icons at ${bigDock.iconSize}`);
 	check(!bigDock._places.some(({ uri }) => uri === 'trash:///'), 'settings: Trash still there');
+
+	// Dark Style takes the Shell and older apps along, and a theme from elsewhere stays.
+	const style = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+	const scheme = style.get_string('color-scheme');
+	const theme = style.get_string('gtk-theme');
+	const other = theme.endsWith('Dark') ? 'SamvivanGlass-Light' : 'SamvivanGlass-Dark';
+	const themes = () => Main.extensionManager.lookup('user-theme@gnome-shell-extensions.gcampax.github.com').stateObj.getSettings();
+
+	style.set_string('color-scheme', other.endsWith('Dark') ? 'prefer-dark' : 'default');
+	await sleep(1500);
+	check(style.get_string('gtk-theme') === other, `style: apps stay on ${style.get_string('gtk-theme')}`);
+	check(themes().get_string('name') === other, `style: the Shell stays on ${themes().get_string('name')}`);
+	style.set_string('gtk-theme', 'Adwaita');
+	style.set_string('color-scheme', scheme);
+	await sleep(1500);
+	check(style.get_string('gtk-theme') === 'Adwaita', 'style: took over another theme');
+	check(themes().get_string('name') === theme, 'style: the Shell did not come back');
+	style.set_string('gtk-theme', theme);
+
+	// Every motion can go.
+	for (const key of ['waterfall', 'magic-lamp', 'folder-depth']) {
+		settings.set_boolean(key, false);
+	}
+
+	settings.set_int('motion-strength', 0);
+	quickSettings.menu.open();
+	await sleep(60);
+	check(quickBox.scale_y === 1, 'settings: still swings');
+	check(quickSettings.menu._grid.get_children().every(item => item.translation_y === 0), 'settings: still a waterfall');
+	check(Main.extensionManager.lookup(GLASS).stateObj._motions.length === 2, 'settings: motions left');
+	await sleep(600);
+	quickSettings.menu.close();
+
+	for (const key of ['waterfall', 'magic-lamp', 'folder-depth', 'motion-strength']) {
+		settings.reset(key);
+	}
+
+	await sleep(500);
 	Main.extensionManager.openExtensionPrefs(GLASS, '', {});
 	await sleep(3000);
 	check(global.display.focus_window?.title === 'Glass Surfaces', `settings: ${global.display.focus_window?.title} has the focus`);
@@ -1014,6 +1064,8 @@ async function run() {
 	quickSettings.menu.close();
 	await sleep(500);
 	check(!Main.layoutManager.uiGroup.get_children().includes(dockRoot), 'disabled: dock left behind');
+	// The settings changed often enough above for hooks to pile up.
+	check(AppFolderDialog.prototype.popup.toString().includes('_grabHelper'), 'disabled: folders still hooked');
 	quickSettings.menu.open();
 	await sleep(700);
 	check(!quickSettings.menu.box.has_style_class_name('glass-surface'), 'disabled: still glass');

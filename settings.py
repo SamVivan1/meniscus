@@ -84,12 +84,15 @@ def turn_off():
             saved = dict(line.rstrip('\n').partition('\t')[::2] for line in file)
 
     # Whatever was changed since is not ours to undo.
-    if 'SamvivanGlass' in run('dconf', 'read', GTK):
+    themed = 'SamvivanGlass' in run('dconf', 'read', GTK)
+
+    if themed:
         restore(GTK, saved.get(GTK))
-        if SCHEME in saved:
-            restore(SCHEME, saved[SCHEME])
     if 'SamvivanGlass' in run('dconf', 'read', SHELL):
         restore(SHELL, saved.get(SHELL))
+    # Last, because the extension answers by switching those of our themes that are still on.
+    if themed and SCHEME in saved:
+        restore(SCHEME, saved[SCHEME])
 
     was_enabled, was_disabled = (parse(saved.get(key, '')) for key in (ENABLED, DISABLED))
     gone = [OURS] + ([THEMES] if saved and THEMES not in was_enabled else [])

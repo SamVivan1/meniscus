@@ -10,6 +10,7 @@ import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { BlurredWallpaper } from './blur.js';
 import { GlassSheet, LENS_MARGIN } from './pane.js';
 
 // Text sits right on this glass, so what is behind it has to be calmer than behind a menu.
@@ -26,7 +27,8 @@ const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 
 const WindowPane = GObject.registerClass(
 	class GlassSurfacesWindowPane extends GlassSheet {
-		_init(actor, dark, insets, solid) {
+		/** @param {?Clutter.Actor} wallpaper blurred already, to look at instead of what is really behind the window */
+		_init(actor, dark, insets, solid, wallpaper) {
 			super._init(LENS_MARGIN, BLUR_RADIUS);
 
 			this._actor = actor;
@@ -35,7 +37,13 @@ const WindowPane = GObject.registerClass(
 			// Surface of a window behind this one -> its clone.
 			this._clones = new Map();
 			this._solid = solid;
-			this._backdrop.add_child(new Clutter.Clone({source: Main.layoutManager._backgroundGroup}));
+			this._wallpaper = wallpaper;
+
+			if (wallpaper) {
+				this._frost.clear_effects();
+			}
+
+			this._backdrop.add_child(new Clutter.Clone({ source: wallpaper ?? Main.layoutManager._backgroundGroup }));
 			actor.insert_child_at_index(this, 0);
 		}
 
@@ -61,6 +69,10 @@ const WindowPane = GObject.registerClass(
 			}
 
 			this._look(x, y, width, height);
+
+			if (this._wallpaper) {
+				return;
+			}
 
 			// Only the surfaces: a clone of the whole window would bring its own glass, and that the next one.
 			const surfaces = new Map(behind.map(actor => [surfaceOf(actor), actor]));
@@ -200,9 +212,19 @@ async function readInsets(actor) {
 }
 
 export class WindowGlass {
-	/** @param {boolean} solid plain backing instead of glass */
-	constructor(solid) {
+	/**
+	 * @param {boolean} solid plain backing instead of glass
+	 * @param {boolean} frugal only the wallpaper behind the glass, which is blurred once for all windows
+	 */
+	constructor(solid, frugal) {
 		this._solid = solid;
+
+		if (frugal && !solid) {
+			this._wallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
+			this._wallpaper.hide();
+			Main.uiGroup.insert_child_at_index(this._wallpaper, 0);
+		}
+
 		// Window actor -> its pane, or null while it has none.
 		this._panes = new Map();
 		this._timeouts = new Set();
@@ -234,6 +256,8 @@ export class WindowGlass {
 		}
 
 		this._panes = null;
+		this._wallpaper?.destroy();
+		this._wallpaper = null;
 	}
 
 	_later(delay, callback) {
@@ -306,7 +330,7 @@ export class WindowGlass {
 		}
 
 		this._panes.get(actor)?.destroy();
-		this._panes.set(actor, dark === null ? null : new WindowPane(actor, dark, insets, this._solid));
+		this._panes.set(actor, dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper));
 		this._queueSync();
 	}
 
