@@ -47,6 +47,14 @@ window.csd.background:not(.popup) {
     }
   }
 
+  // Settings has no class of its own, only this nesting. Its pages have no glass behind the title.
+  navigation-split-view > .content-pane navigation-view toolbarview > .top-bar {
+    &, &:backdrop {
+      background: none;
+      box-shadow: none;
+    }
+  }
+
   // In Files the path bar and the buttons are glass by themselves.
   &.nautilus-window .content-pane toolbarview > .top-bar {
     margin: 0;
