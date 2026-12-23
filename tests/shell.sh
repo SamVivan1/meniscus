@@ -79,7 +79,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
       "${display[@]}" org.gnome.Mutter.DisplayConfig.ApplyMonitorsConfig "$serial" 1 \
         "[(0, 0, $GLASS_TEST_SCALE, 0, true, [(\"Meta-0\", \"$mode\", {})])]" {}
     ) &
-    exec gnome-shell --headless --no-x11 --wayland-display glass-test --virtual-monitor 1600x1000 $SECOND
+    exec gnome-shell --headless --no-x11 --force-animations --wayland-display glass-test --virtual-monitor 1600x1000 $SECOND
   ' > "$out/shell.log" 2>&1 || true
 
 cat "$out/result.txt" 2>/dev/null || { echo "FAIL: the Shell stopped early, see $out/shell.log"; exit 1; }
