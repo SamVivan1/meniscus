@@ -365,7 +365,8 @@ async function checkWindows() {
 
 		GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland ${command}`);
 
-		for (let i = 0; i < 100; i++) {
+		// On a busy computer without a graphics card, Files alone takes over 10 seconds.
+		for (let i = 0; i < 300; i++) {
 			await sleep(100);
 
 			const actor = windows().find(candidate => !before.includes(candidate));
@@ -382,14 +383,20 @@ async function checkWindows() {
 	};
 	/** An app may refuse to become that small, but it has to go there. */
 	const place = async (actor, x, y, width, height) => {
-		actor.meta_window.move_resize_frame(true, x, y, width, height);
+		const { meta_window: window } = actor;
+		const there = () => window.get_frame_rect().x === x && window.get_frame_rect().y === y;
+
+		window.move_resize_frame(true, x, y, width, height);
 		await sleep(400);
+
+		// The window only moves once the app has drawn the new size.
+		for (let i = 0; i < 100 && !there(); i++) {
+			await sleep(100);
+		}
+
+		check(there(), `${window.title} did not go to ${x},${y}`);
 		await rest(actor);
-
-		const frame = actor.meta_window.get_frame_rect();
-
-		check(frame.x === x && frame.y === y, `${actor.meta_window.title} is at ${frame.x},${frame.y} instead of ${x},${y}`);
-		return frame;
+		return window.get_frame_rect();
 	};
 	const checkGlass = (actor, name) => {
 		const pane = glass()._panes.get(actor);
