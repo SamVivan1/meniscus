@@ -1600,11 +1600,13 @@ async function checkMedia() {
 	check(capsule().mapped && title.child !== null && title.width > 60, `media: title is ${title.width} wide`);
 	check(cover._surface, 'media: no cover');
 	check(controls.width === 0, 'media: buttons without a pointer');
-	check(!equalizer._timer, 'media: dances while paused');
+	check(!equalizer._listener, 'media: listens while paused');
 	await shoot('media-paused');
 	one.set('PlaybackStatus', 'Playing');
 	await sleep(400);
-	check(equalizer._timer, 'media: does not dance');
+	check(equalizer._listener, 'media: does not listen');
+	const heights = new Set(await watch(() => equalizer.get_first_child().scale_y, 900));
+	check(heights.size > 12, `media: dances in ${heights.size} steps`);
 
 	// The pointer brings out the buttons, which do not open the card.
 	const pointer = global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
@@ -1635,6 +1637,8 @@ async function checkMedia() {
 	check(!capsule().menu.isOpen, 'media: a button in the capsule opened the card');
 	await click(controls.get_first_child().get_children()[1]);
 	check(one.state.PlaybackStatus === 'Paused', 'media: does not pause');
+	await sleep(300);
+	check(!equalizer._listener && equalizer.get_children().every(bar => bar.scale_y === 0.25), 'media: bars do not settle');
 	one.set('PlaybackStatus', 'Playing');
 
 	const volume = [];
@@ -1906,6 +1910,24 @@ async function checkTogether() {
 	check(right(Main.panel._centerBox) <= left(Main.panel._rightBox) + 1, 'together: the right side runs into the clock');
 	checkPills(6);
 	await shoot('together');
+
+	// Nobody sees the top bar below a fullscreen window, so nothing of it runs.
+	const window = global.get_window_actors().map(actor => actor.meta_window).find(({ window_type: type }) => type === Meta.WindowType.NORMAL);
+
+	if (window) {
+		const equalizer = capsules()[1].get_first_child().get_children()[2];
+		const numbers = glass._modules._running.find(([key]) => key === 'show-vitals')[1];
+		const recorder = equalizer._listener?._process;
+
+		check(recorder?.get_identifier() && numbers._timer, 'together: nothing runs to begin with');
+		window.make_fullscreen();
+		await sleep(1200);
+		check(!equalizer.mapped && !equalizer._listener && !recorder.get_identifier(), 'fullscreen: still listens');
+		check(!numbers._timer && !numbers._second, 'fullscreen: still reads the sensors');
+		window.unmake_fullscreen();
+		await sleep(1200);
+		check(equalizer._listener?._process.get_identifier() && numbers._timer, 'fullscreen: does not go on afterwards');
+	}
 
 	// The glass swells below the pointer on a spring, and gives when pressed.
 	const mouse = global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
