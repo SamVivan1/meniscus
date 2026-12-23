@@ -69,7 +69,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
       exit
     fi
     gsettings set org.gnome.desktop.interface color-scheme "$SCHEME"
-    gsettings set org.gnome.desktop.interface gtk-theme "SamvivanGlass-$VARIANT"
+    gsettings set org.gnome.desktop.interface gtk-theme "Meniscus-$VARIANT"
     gsettings set org.gnome.desktop.app-folders folder-children "[\"Test\"]"
     folder=org.gnome.desktop.app-folders.folder:/org/gnome/desktop/app-folders/folders/Test/
     gsettings set $folder name Test
@@ -80,7 +80,7 @@ env -u WAYLAND_DISPLAY -u DISPLAY -u DBUS_SESSION_BUS_ADDRESS \
     gsettings set org.gnome.shell enabled-extensions "[\"$THEMES\", \"glass-surfaces@samvivan\", \"shell-test@samvivan\"]"
     gsettings set org.gnome.desktop.background picture-uri "file://$WALLPAPER"
     gsettings set org.gnome.desktop.background picture-uri-dark "file://$WALLPAPER"
-    dconf write /org/gnome/shell/extensions/user-theme/name "\"SamvivanGlass-$VARIANT\""
+    dconf write /org/gnome/shell/extensions/user-theme/name "\"Meniscus-$VARIANT\""
     [[ -n "${GLASS_TEST_APP:-}" ]] && (sleep 4; WAYLAND_DISPLAY=glass-test $GLASS_TEST_APP) &
     [[ -n "${GLASS_TEST_SCALE:-}" ]] && (
       sleep 2

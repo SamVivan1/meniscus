@@ -1,12 +1,12 @@
-# Samvivan Glass
+# Meniscus
 
 A liquid glass theme for GNOME 51: see-through windows, menus and controls that bend the light behind them, a dock that flows, a top bar that opens like a drop, and motion on springs.
 
 ![The top bar in pills of glass, with the cards of the music and the vitals, dark and light](docs/topbar.png)
 
 ```bash
-git clone https://github.com/SamVivan1/samvivan-glass-theme.git
-cd samvivan-glass-theme
+git clone https://github.com/SamVivan1/meniscus.git
+cd meniscus
 ./install.sh
 ```
 
@@ -172,6 +172,8 @@ git pull
 ./install.sh
 ```
 
+Up to 0.14 this was called Samvivan Glass. An update takes your settings and the theme you picked along; app windows are solid until you log in again. For Snaps, run `./snap.sh install` once more.
+
 To remove, run `./install.sh` and choose *Remove*. It brings back the theme, extensions and dock you had before. `./uninstall.sh` removes the files without asking, but leaves your settings alone.
 
 ## Troubleshooting
@@ -186,7 +188,7 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 | The Shell kept its old look | The User Themes extension is missing or off |
 | A Snap kept its old look | Run `./snap.sh install`, then restart the app. Needed again after every new Snap and every update of the theme |
 | One app stays solid | It draws its own interface. See [what reaches which app](#what-reaches-which-app) |
-| The installer stopped | Its log is in `~/.cache/samvivan-glass-wizard.log` |
+| The installer stopped | Its log is in `~/.cache/meniscus-wizard.log` |
 | The installer says it needs GNOME 51 | The glass does not load on other versions. After an upgrade of GNOME you can still remove the theme, with `./install.sh` or `./uninstall.sh` |
 
 ### What reaches which app

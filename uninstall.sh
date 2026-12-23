@@ -4,6 +4,7 @@ set -euo pipefail
 
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+# samvivan-glass is what the project was called up to 0.14. What people cannot see keeps it, so that updates find it.
 backup="$gtk4/samvivan-glass-backup"
 apps="$data/samvivan-glass"
 flatpak_added="$data/samvivan-glass-flatpak"
@@ -27,7 +28,7 @@ if [[ -d "$backup" ]]; then
   rmdir "$backup"
 fi
 
-rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/SamvivanGlass-"{Dark,Light}{,-Clear} "$apps"
+rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/"{Meniscus,SamvivanGlass}-{Dark,Light}{,-Clear} "$apps"
 rm -f "$units/$unit" "$units/graphical-session-pre.target.wants/$unit"
 systemctl --user daemon-reload 2>/dev/null || true
 

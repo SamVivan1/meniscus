@@ -1,7 +1,7 @@
 {
   "uuid": "glass-surfaces@samvivan",
   "name": "Glass Surfaces",
-  "description": "Blurred overview and top bar, and liquid glass behind app windows, menus, quick settings, the calendar, notifications, OSDs and the dash, plus a liquid glass dock and, if you like, the music, background apps, vitals and a logo menu in the top bar. Companion of the Samvivan Glass theme.",
+  "description": "Blurred overview and top bar, and liquid glass behind app windows, menus, quick settings, the calendar, notifications, OSDs and the dash, plus a liquid glass dock and, if you like, the music, background apps, vitals and a logo menu in the top bar. Companion of the Meniscus theme.",
   "settings-schema": "org.gnome.shell.extensions.glass-surfaces",
   "shell-version": ["51"],
   "session-modes": ["user", "unlock-dialog"],

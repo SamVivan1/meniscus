@@ -16,19 +16,19 @@ rm -rf "$out"
 gtk_css() { { echo "\$clear: $3;"; cat "$src/gtk$1-$2.scss"; } | sassc -s -I "$src" -M -t expanded; }
 
 for variant in Light Dark; do
-  theme="$out/themes/SamvivanGlass-$variant"
+  theme="$out/themes/Meniscus-$variant"
   shell="$theme/gnome-shell"
   mkdir -p "$shell/assets"
 
   cat > "$theme/index.theme" <<INDEX
 [Desktop Entry]
 Type=X-GNOME-Metatheme
-Name=SamvivanGlass-$variant
+Name=Meniscus-$variant
 Comment=Liquid glass theme for GNOME, based on MacTahoe
 Encoding=UTF-8
 
 [X-GNOME-Metatheme]
-GtkTheme=SamvivanGlass-$variant
+GtkTheme=Meniscus-$variant
 INDEX
 
   sassc -M -t expanded "$src/gnome-shell-$variant.scss" "$shell/gnome-shell.css"
@@ -55,7 +55,7 @@ INDEX
   # The same for GTK with see-through windows. The extension picks it while it runs.
   mkdir "$theme-Clear"
   cp -r "$theme/gtk-"* "$theme-Clear/"
-  sed "s/SamvivanGlass-$variant/&-Clear/" "$theme/index.theme" > "$theme-Clear/index.theme"
+  sed "s/Meniscus-$variant/&-Clear/" "$theme/index.theme" > "$theme-Clear/index.theme"
   for gtk in 3 4; do
     gtk_css "$gtk" "$variant" true > "$theme-Clear/gtk-$gtk.0/gtk.css"
     gtk_css "$gtk" Dark true > "$theme-Clear/gtk-$gtk.0/gtk-dark.css"
@@ -63,7 +63,7 @@ INDEX
 done
 
 # What libadwaita reads: one file per preferred variant that follows the system to the other one.
-gtk4_css() { echo "$out/themes/SamvivanGlass-$1/gtk-4.0/gtk.css"; }
+gtk4_css() { echo "$out/themes/Meniscus-$1/gtk-4.0/gtk.css"; }
 mkdir -p "$out/libadwaita"
 for clear in '' -Clear; do
   dark="$(gtk4_css "Dark$clear")" light="$(gtk4_css "Light$clear")"
@@ -73,7 +73,7 @@ done
 
 # After that, because these are not for libadwaita, which has its own.
 for theme in {Light,Dark}{,-Clear}; do
-  dir="$out/themes/SamvivanGlass-$theme/gtk-4.0"
+  dir="$out/themes/Meniscus-$theme/gtk-4.0"
   variant="${theme%-Clear}"
   gtk_css 4 plain "false; \$variant: '${variant,,}'" >> "$dir/gtk.css"
   gtk_css 4 plain "false; \$variant: 'dark'" >> "$dir/gtk-dark.css"

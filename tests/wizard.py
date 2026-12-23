@@ -147,7 +147,7 @@ def font_list(families):
 
 def inside():
     home = os.environ['HOME']
-    ours = [f'{home}/.themes/SamvivanGlass-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
+    ours = [f'{home}/.themes/Meniscus-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
     subprocess.run(['dconf', 'write', '/org/gnome/shell/enabled-extensions', "['blur-my-shell@aunetx']"], check=True)
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/color-scheme', "'default'"], check=True)
     before = read('dconf', 'dump', '/')
@@ -187,7 +187,7 @@ def inside():
     assert all(map(os.path.isdir, ours))
     assert os.path.exists(f'{home}/.config/gtk-4.0/gtk.css')
     assert all('SF Pro Display' in font for font in fonts()), fonts()
-    assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
+    assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'Meniscus-Dark'"
     assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
 
     # Another GNOME cannot install, and says why. Removing still works there.
@@ -227,7 +227,7 @@ def main():
                'GVFS_DISABLE_FUSE': '1', 'GIO_USE_VFS': 'local'}
         done = subprocess.run(['dbus-run-session', '--', sys.executable, os.path.realpath(__file__), 'inside'], env=env)
         if done.returncode:
-            log = f'{home}/.cache/samvivan-glass-wizard.log'
+            log = f'{home}/.cache/meniscus-wizard.log'
             print(open(log).read()[-3000:] if os.path.exists(log) else 'No log', file=sys.stderr)
             sys.exit(1)
         if os.path.exists(f'{home}/asked'):

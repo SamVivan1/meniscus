@@ -8,6 +8,7 @@ set -euo pipefail
 root="$(dirname "$(readlink -f "$0")")"
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 gtk4="${XDG_CONFIG_HOME:-$HOME/.config}/gtk-4.0"
+# samvivan-glass is what the project was called up to 0.14. What people cannot see keeps it, so that updates find it.
 backup="$gtk4/samvivan-glass-backup"
 apps="$data/samvivan-glass"
 units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -44,6 +45,16 @@ for theme in "$root/build/themes/"*; do
   mkdir -p "$HOME/.themes"
   cp -r "$theme" "$HOME/.themes/"
 done
+
+# Up to 0.14 they were called SamvivanGlass. The extension that runs now only knows that name, so they are solid until the next login.
+for key in /org/gnome/desktop/interface/gtk-theme /org/gnome/shell/extensions/user-theme/name; do
+  now="$(dconf read "$key" 2>/dev/null || true)"
+  if [[ "$now" == *SamvivanGlass-* ]]; then
+    now="${now/SamvivanGlass/Meniscus}"
+    dconf write "$key" "${now/-Clear/}"
+  fi
+done
+rm -rf "$HOME/.themes/SamvivanGlass-"{Dark,Light}{,-Clear}
 
 rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
