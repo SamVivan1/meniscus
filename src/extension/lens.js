@@ -1,5 +1,5 @@
 // Lens shader, taken from lib/glass.js of samvivan-gnome-widget: keep the two in step.
-// The liquid part (sideways growth, the drop and the shadow) is only here, and off while its uniforms are 0.
+// The liquid part (growth along the dock, the drop and the shadow) is only here, and off while its uniforms are 0.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
@@ -14,15 +14,18 @@ uniform float lens_height;
 uniform float glass_margin;
 uniform float glass_radius;
 uniform float glass_dark;
-uniform float glass_shift;
-uniform float glass_grow;
+uniform float glass_shift_x;
+uniform float glass_shift_y;
+uniform float glass_grow_x;
+uniform float glass_grow_y;
 uniform float glass_shadow;
 uniform float glass_bulge_x;
 uniform float glass_bulge_y;
 uniform float drop_x;
 uniform float drop_y;
 uniform float drop_radius;
-uniform float drop_stretch;
+uniform float drop_stretch_x;
+uniform float drop_stretch_y;
 
 float glass_distance(vec2 point, vec2 half_size) {
 	vec2 q = abs(point) - half_size + glass_radius;
@@ -45,13 +48,14 @@ vec2 bulged(vec2 point, vec2 half_size) {
 
 // Seen from the drop, which gets longer and flatter the faster it moves.
 vec2 drop_point(vec2 point) {
-	return (point - vec2(drop_x, drop_y)) / vec2(1.0 + drop_stretch, 1.0 - 0.5 * drop_stretch);
+	return (point - vec2(drop_x, drop_y)) 
+		/ vec2(1.0 + drop_stretch_x - 0.5 * drop_stretch_y, 1.0 + drop_stretch_y - 0.5 * drop_stretch_x);
 }
 
 // The drop melts into the pane instead of crossing it with a crease.
 float liquid_distance(vec2 point, vec2 half_size) {
 	half_size = bulged(point, half_size);
-	float pane = glass_distance(point - vec2(glass_shift, 0.0), half_size + vec2(glass_grow, 0.0));
+	float pane = glass_distance(point - vec2(glass_shift_x, glass_shift_y), half_size + vec2(glass_grow_x, glass_grow_y));
 	if (drop_radius < 1.0) {
 		return pane;
 	}
@@ -63,7 +67,8 @@ float liquid_distance(vec2 point, vec2 half_size) {
 
 vec2 liquid_normal(vec2 point, vec2 half_size) {
 	if (drop_radius < 1.0) {
-		return glass_normal(point - vec2(glass_shift, 0.0), bulged(point, half_size) + vec2(glass_grow, 0.0));
+		return glass_normal(point - vec2(glass_shift_x, glass_shift_y),
+			bulged(point, half_size) + vec2(glass_grow_x, glass_grow_y));
 	}
 	vec2 slope = vec2(
 		liquid_distance(point + vec2(1.0, 0.0), half_size) - liquid_distance(point - vec2(1.0, 0.0), half_size),

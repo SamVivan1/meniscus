@@ -77,7 +77,10 @@ export default class GlassSurfacesExtension extends Extension {
 		this._clear();
 
 		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
-			this._dock = new LiquidDock(this._settings);
+			const { monitors, primaryMonitor } = Main.layoutManager;
+			const chosen = this._settings.get_boolean('dock-everywhere') ? monitors : [primaryMonitor];
+
+			this._docks = chosen.map(monitor => new LiquidDock(this._settings, monitor, chosen.length === 1));
 		}
 
 		// High Contrast keeps the solid surfaces of the theme.
@@ -166,8 +169,8 @@ export default class GlassSurfacesExtension extends Extension {
 		this._windows = null;
 		this._style?.destroy();
 		this._style = null;
-		this._dock?.remove();
-		this._dock = null;
+		this._docks?.forEach(dock => dock.remove());
+		this._docks = [];
 	}
 
 	/** Blurred wallpaper instead of plain grey, wherever the Shell shows what is behind the workspaces. */
@@ -274,12 +277,12 @@ export default class GlassSurfacesExtension extends Extension {
 			this._attachDash();
 		}
 
-		if (this._dock) {
-			const { _background: background } = this._dock;
+		for (const dock of this._docks) {
+			const { _background: background } = dock;
 
 			this._attach(background,
-				pane => background.insert_child_at_index(pane, 0), {margin: this._dock.glassMargin});
-			this._dock.setPane(this._panes.get(background) ?? null);
+				pane => background.insert_child_at_index(pane, 0), {margin: dock.glassMargin});
+			dock.setPane(this._panes.get(background) ?? null);
 		}
 	}
 

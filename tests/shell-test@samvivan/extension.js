@@ -222,7 +222,7 @@ async function checkDockInput(dock, tiles, window, move, press) {
 }
 
 async function checkDock() {
-	const { _dock: dock } = Main.extensionManager.lookup(GLASS).stateObj;
+	const { _docks: [dock] } = Main.extensionManager.lookup(GLASS).stateObj;
 	const pointer = global.stage.context.get_backend().get_default_seat()
 		.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
 	const { primaryMonitor: monitor } = Main.layoutManager;
@@ -757,6 +757,136 @@ async function checkCalendar(dateMenu) {
 	await sleep(400);
 }
 
+/** The dock on the other edges, and on every monitor. */
+async function checkSides() {
+	const glass = Main.extensionManager.lookup(GLASS).stateObj;
+	const { _settings: settings } = glass;
+	const { primaryMonitor: monitor, monitors } = Main.layoutManager;
+	const pointer = global.stage.context.get_backend().get_default_seat()
+		.create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+	const move = (x, y) => pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+	const press = pressed => pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY,
+		pressed ? Clutter.ButtonState.PRESSED : Clutter.ButtonState.RELEASED);
+	const favorites = () => global.settings.get_strv('favorite-apps');
+
+	Main.overview.hide();
+
+	for (const position of ['left', 'right']) {
+		settings.set_string('dock-position', position);
+		move(monitor.x + 800, monitor.y + 200);
+		await sleep(2000);
+
+		const [dock] = glass._docks;
+		const left = position === 'left';
+		const edge = left ? monitor.x : monitor.x + monitor.width - 1;
+		const inward = left ? 1 : -1;
+		const tiles = () => dock._row().filter(({ item }) => item.child);
+		const spot = ({ center }) => [edge + inward * 45, dock.get_transformed_position()[1] + center];
+		const [x] = dock._background.get_transformed_position();
+		const { width, height } = dock._background;
+
+		check(dock.visible && dock.translation_x === 0, `${position}: not shown`);
+		check(height > width * 3, `${position}: ${width}x${height} does not stand up`);
+		check(Math.abs(left ? x - monitor.x : monitor.x + monitor.width - x - width) < 20, `${position}: glass at ${x}`);
+		checkPane(dock._background, position);
+		await shoot(`dock-${position}`);
+
+		const target = tiles()[1];
+
+		move(...spot(target));
+		await sleep(1500);
+		check(dock.hover && target.item.child.scale_x > 1.3, `${position}: icon at ${target.item.child.scale_x}`);
+		check(Math.abs(target.item.translation_y) < 2, `${position}: icon slid ${target.item.translation_y} away`);
+
+		const { label } = target.item;
+
+		check(label.visible && (left ? label.x > x + width : label.x + label.width < x), `${position}: label at ${label.x}`);
+		await shoot(`dock-${position}-hover`);
+		target.item.child.popupMenu();
+		await sleep(700);
+		await shoot(`dock-${position}-menu`);
+
+		const menu = target.item.child._menu;
+		const [menuX] = menu.box.get_transformed_position();
+
+		check(left ? menuX > x + width : menuX + menu.box.width < x, `${position}: menu at ${menuX}`);
+		menu.close();
+		await sleep(500);
+
+		// Drag the first icon past the middle of the fourth.
+		const before = favorites();
+		const id = tiles()[0].item.child.app.get_id();
+		const [from, , , to] = tiles().map(spot);
+
+		move(...from);
+		await sleep(800);
+		press(true);
+
+		for (let part = 0; part <= 20; part++) {
+			move(from[0], from[1] + (to[1] + 20 - from[1]) * part / 20);
+			await sleep(30);
+		}
+
+		await shoot(`dock-${position}-drag`);
+		press(false);
+		await sleep(1500);
+		check(favorites().indexOf(id) === 3, `${position}: favorites are ${favorites()}`);
+		global.settings.set_strv('favorite-apps', before);
+		move(monitor.x + 800, monitor.y + 200);
+		await sleep(1200);
+
+		const window = global.get_window_actors().map(actor => actor.meta_window)
+			.find(candidate => candidate.window_type === Meta.WindowType.NORMAL);
+
+		if (!window) {
+			continue;
+		}
+
+		// Into the icon at the side, away from a window, and back at the edge of the screen.
+		const actor = window.get_compositor_private();
+		const frame = window.get_frame_rect();
+
+		window.move_frame(true, monitor.x + 600, monitor.y + 200);
+		await sleep(1200);
+		window.minimize();
+		await sleep(100);
+		check(actor.get_effects().length === 1, `${position}: lamp does not run`);
+		await sleep(80);
+		await shoot(`lamp-${position}`);
+		await sleep(700);
+		window.activate(global.get_current_time());
+		await sleep(1200);
+		window.move_frame(true, left ? monitor.x : monitor.x + monitor.width - frame.width, monitor.y + 300);
+		await sleep(1800);
+		check(!dock.visible, `${position}: still there below a window`);
+		move(edge, monitor.y + monitor.height / 2);
+		await sleep(1800);
+		check(dock.visible && dock.translation_x === 0, `${position}: the screen edge did not bring it back`);
+		move(monitor.x + 800, monitor.y + 100);
+		await sleep(1500);
+		window.move_frame(true, monitor.x + 600, monitor.y + 200);
+		await sleep(1000);
+	}
+
+	settings.set_boolean('dock-everywhere', true);
+	settings.set_string('dock-position', 'bottom');
+	await sleep(2000);
+	check(glass._docks.length === monitors.length, `everywhere: ${glass._docks.length} docks`);
+
+	glass._docks.forEach((dock, index) => {
+		const { x, width } = monitors[index];
+		const middle = dock._background.get_transformed_position()[0] + dock._background.width / 2;
+
+		check(dock.visible && Math.abs(middle - x - width / 2) < 2, `everywhere: dock ${index} at ${middle}`);
+		checkPane(dock._background, `dock ${index}`);
+	});
+	await shoot('docks');
+	settings.reset('dock-everywhere');
+	settings.reset('dock-position');
+	await sleep(500);
+	check(glass._docks.length === 1, 'everywhere: docks left behind');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -772,6 +902,11 @@ async function run() {
 
 	check(Main.extensionManager.lookup(GLASS)?.stateObj?._panes, `${GLASS} did not start`);
 	await sleep(1500);
+
+	if (GLib.getenv('GLASS_TEST_SIDES')) {
+		await checkSides();
+		return;
+	}
 
 	if (GLib.getenv('GLASS_TEST_WINDOWS')) {
 		await checkWindows();
@@ -988,7 +1123,7 @@ async function run() {
 	checkPane(Main.overview.dash._background, 'dash after high contrast');
 	Main.overview.hide();
 	await sleep(1500);
-	check(Main.extensionManager.lookup(GLASS).stateObj._dock.visible, 'dock: gone after high contrast');
+	check(Main.extensionManager.lookup(GLASS).stateObj._docks[0].visible, 'dock: gone after high contrast');
 
 	// Settings apply at once.
 	const settings = Main.extensionManager.lookup(GLASS).stateObj._settings;
@@ -998,7 +1133,7 @@ async function run() {
 	settings.set_int('magnification', 80);
 	await sleep(2000);
 
-	const { _dock: bigDock } = Main.extensionManager.lookup(GLASS).stateObj;
+	const { _docks: [bigDock] } = Main.extensionManager.lookup(GLASS).stateObj;
 
 	check(bigDock.iconSize === 64, `settings: icons at ${bigDock.iconSize}`);
 	check(!bigDock._places.some(({ uri }) => uri === 'trash:///'), 'settings: Trash still there');
@@ -1047,11 +1182,11 @@ async function run() {
 	global.display.focus_window.delete(global.get_current_time());
 	await sleep(500);
 	settings.set_boolean('show-dock', false);
-	check(!Main.extensionManager.lookup(GLASS).stateObj._dock, 'settings: the dock is still there');
+	check(!Main.extensionManager.lookup(GLASS).stateObj._docks.length, 'settings: the dock is still there');
 	settings.set_boolean('show-dock', true);
 	await sleep(1500);
 
-	const { _root: dockRoot } = Main.extensionManager.lookup(GLASS).stateObj._dock;
+	const { _root: dockRoot } = Main.extensionManager.lookup(GLASS).stateObj._docks[0];
 
 	// Disabling leaves nothing behind, not even in the middle of a swing.
 	quickSettings.menu.open();

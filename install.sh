@@ -68,10 +68,14 @@ if command -v flatpak >/dev/null; then
   done
 fi
 
+scheme=default
+[[ $variant == Dark ]] && scheme=prefer-dark
+
 cat <<DONE
 
 Installed. Log out and back in so the Shell finds the extension, then turn everything on:
 
+  gsettings set org.gnome.desktop.interface color-scheme $scheme
   gsettings set org.gnome.desktop.interface gtk-theme SamvivanGlass-$variant
   dconf write /org/gnome/shell/extensions/user-theme/name "'SamvivanGlass-$variant'"
   gnome-extensions enable $uuid
