@@ -719,9 +719,10 @@ class Wizard:
         canvas.glass(x, y * 2, room, 2, 1, (255, 255, 255), 0.12 + 0.3 * light)
         if part * room >= 1:
             canvas.glass(x, y * 2, part * room, 2, 1, RED if self.job.failed else ACCENT if part < 1 else GREEN, 0.95, 0.3)
-        lines = max(0, min(6 if self.job.failed else 3, bottom - y - 2))
+        # What the scripts say is for people who run them by hand. Here it only helps after a failure.
+        lines = max(0, min(6, bottom - y - 2)) if self.job.failed else 0
         for i, line in enumerate(self.job.lines[-lines:] if lines else []):
-            canvas.write(x, y + 2 + i, short(line, room), faint, False, 1 if self.job.failed else 0.55 + 0.15 * i)
+            canvas.write(x, y + 2 + i, short(line, room), faint)
 
 
 def short(text, room):
