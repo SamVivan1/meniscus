@@ -205,7 +205,7 @@ GLASS_TEST_WINDOWS=1 tests/shell.sh Dark              # glass behind real app wi
 GLASS_TEST_SIDES=1 GLASS_TEST_MONITORS=2 tests/shell.sh Dark   # the dock at the other edges and on every monitor
 ```
 
-GitHub builds and installs every push to `main` too, but has no GNOME 51 to open it in. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.11.0`: the downloads are made from it.
+GitHub builds, installs and removes every push to `main` and every pull request too, but does not open the Shell. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.11.0`: the downloads are made from it.
 
 ## Credits
 
