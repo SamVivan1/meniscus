@@ -357,13 +357,16 @@ class System:
         missing = [package for tool, package in packages.items() if not shutil.which(tool)]
         themes = 'user-theme@gnome-shell-extensions.gcampax.github.com'
         found = any(os.path.isdir(f'{data}/gnome-shell/extensions/{themes}') for data in (DATA, '/usr/share'))
+        font = any('SF Pro Display' in line.split(',') for line in output('fc-list', ':', 'family').splitlines())
         free = shutil.disk_usage(os.path.expanduser('~')).free // 2 ** 20
         return [
-            ('GNOME Shell 51', f'Version {shell} is running' if shell == '51'
-                else f'Found {shell or "none"}. The glass extension only loads on 51', shell == '51' or None),
+            ('GNOME Shell 51', f'Version {shell} is here' if shell == '51'
+                else f'{f"Found {shell}" if shell else "Not found"}. The glass only works on 51', shell == '51'),
             ('Build tools', f'sudo apt install {" ".join(missing)}' if missing else 'Everything is here', not missing),
             ('User Themes extension', 'Gives the Shell its new look' if found
-                else 'Missing: get it from extensions.gnome.org first, or the Shell keeps its look', found or None),
+                else 'Missing: extensions.gnome.org has it', found or None),
+            ('SF Pro Display', 'Becomes the font of the system' if font
+                else 'Not installed, so your font stays as it is', font or None),
             ('Disk space', f'{free / 1024:.0f} GB free' if free > 1024 else f'{free} MB free, 200 MB needed', free > 200),
         ]
 
@@ -413,7 +416,8 @@ class Wizard:
         blocked = any(state is False for *_, state in self.checks)
         rows = [('state', state, title, detail, None) for title, detail, state in self.checks]
         buttons = [('Back', self.back), ('Check again', self.look)] if blocked else [('Back', self.back), ('Continue', lambda: self.open('style'))]
-        return 'Is everything ready?', 'Something is missing.' if blocked else 'This computer can run it.', rows, buttons
+        summary = 'This computer can run it.' if not blocked else 'Something is missing.' if self.checks[0][2] else 'This theme needs GNOME 51.'
+        return 'Is everything ready?', summary, rows, buttons
 
     def _style(self):
         rows = [('pick', self.dark, 'Dark', 'Smoky glass with light text', lambda: self.pick(True)),
@@ -431,12 +435,15 @@ class Wizard:
     def _review(self):
         style = 'Dark' if self.dark else 'Light'
         active = self.use['activate']
+        font = any(title == 'SF Pro Display' and state for title, _, state in self.checks)
         rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
                 ('state', True, 'Glass Surfaces extension', 'Glass, blur, dock and motion', None),
-                ('state', True, 'Flatpak apps may read the theme', 'Read only', None),
+                ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
+                 'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
-                 ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions') if active
-                 else 'Do that yourself in GNOME Tweaks', None)]
+                 ('Replaces other docks and blurs' if self.use['others'] else 'Next to your other extensions')
+                 + (', and sets the font' if font else '') if active
+                 else f'Do that later with ./settings.py on {style.lower()}', None)]
         if self.use['snap']:
             rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
         return 'Ready to install', 'Nothing has changed so far.', rows, [('Back', self.back), ('Install', self.install)]
@@ -501,7 +508,7 @@ class Wizard:
         steps = [('Build and copy the theme', ['./install.sh', style], False)]
         if self.use['activate']:
             steps.append(('Save your settings and turn it on',
-                          ['./settings.py', 'on', style] + ([] if self.use['others'] else ['--keep-others']), False))
+                          ['./settings.py', 'on', style, '--font'] + ([] if self.use['others'] else ['--keep-others']), False))
         self.begin(steps, ('Share it with Snap apps', ['./snap.sh', 'install'], True) if self.use['snap'] else None)
 
     def remove(self):
@@ -586,7 +593,7 @@ class Wizard:
         if self.job:
             self.job.poll()
             self.progress.target = self.job.part
-            if self.job.done and not self.job.failed and self.focus == 0:
+            if self.job.done and self.focus == 0:
                 self.focus = len(self.job.steps)
         for spring in self.springs():
             spring.jump(spring.target) if self.system.still else spring.step(seconds)
@@ -712,9 +719,10 @@ class Wizard:
         canvas.glass(x, y * 2, room, 2, 1, (255, 255, 255), 0.12 + 0.3 * light)
         if part * room >= 1:
             canvas.glass(x, y * 2, part * room, 2, 1, RED if self.job.failed else ACCENT if part < 1 else GREEN, 0.95, 0.3)
-        lines = max(0, min(6 if self.job.failed else 3, bottom - y - 2))
+        # What the scripts say is for people who run them by hand. Here it only helps after a failure.
+        lines = max(0, min(6, bottom - y - 2)) if self.job.failed else 0
         for i, line in enumerate(self.job.lines[-lines:] if lines else []):
-            canvas.write(x, y + 2 + i, short(line, room), faint, False, 1 if self.job.failed else 0.55 + 0.15 * i)
+            canvas.write(x, y + 2 + i, short(line, room), faint)
 
 
 def short(text, room):

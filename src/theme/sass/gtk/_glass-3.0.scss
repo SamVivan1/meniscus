@@ -1,7 +1,9 @@
 // See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
-$glass_window: if($variant == 'light', 0.3, 0.34);
+// Without it they have to be solid: build.sh compiles both, with $clear for while the extension runs.
+$clear: false !default;
+$glass_window: if($clear, if($variant == 'light', 0.3, 0.34), 1);
 $glass_content: if($variant == 'light', 0.36, 0.34); // on top of the window
-$glass_popover: if($variant == 'light', 0.34, 0.38);
+$glass_popover: if($clear, if($variant == 'light', 0.34, 0.38), 1);
 
 .background.csd:not(.popup) {
   &, &:backdrop { background-color: rgba($base_color, $glass_window); }

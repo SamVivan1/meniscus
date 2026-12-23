@@ -337,27 +337,66 @@ async function checkWindows() {
 	const glass = () => Main.extensionManager.lookup(GLASS).stateObj._windows;
 	const windows = () => global.get_window_actors().filter(({ meta_window: window }) =>
 		[Meta.WindowType.NORMAL, Meta.WindowType.DIALOG].includes(window.window_type));
+	// Until the app has drawn, the Shell has put its window somewhere and the window has stopped swinging.
+	// Before that a move is lost, and the glass is measured halfway.
+	const rest = async actor => {
+		const { meta_window: window } = actor;
+		let last = '';
+
+		for (let i = 0, still = 0; i < 200; i++) {
+			const { x, y, width, height } = window.get_frame_rect();
+			const now = [x, y, width, height].join();
+
+			still = now === last && actor.mapped && width && actor.scale_x === 1 && actor.scale_y === 1 ? still + 1 : 0;
+			last = now;
+
+			if (still === 6) {
+				return;
+			}
+
+			await sleep(50);
+		}
+
+		throw new Error(`${window.title} does not come to rest: ${last}, scale ${actor.scale_x},${actor.scale_y}`);
+	};
 	const start = async command => {
 		const before = windows();
+		const begin = GLib.get_monotonic_time();
 
 		GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland ${command}`);
 
-		for (let i = 0; i < 100; i++) {
+		// On a busy computer without a graphics card, Files alone takes over 10 seconds.
+		for (let i = 0; i < 300; i++) {
 			await sleep(100);
 
 			const actor = windows().find(candidate => !before.includes(candidate));
 
 			if (actor) {
-				await sleep(1800);
+				console.log(`TEST ${command} opened after ${Math.round((GLib.get_monotonic_time() - begin) / 1000)} ms`);
+				await rest(actor);
+				await sleep(1200);
 				return actor;
 			}
 		}
 
 		throw new Error(`${command} did not open a window`);
 	};
+	/** An app may refuse to become that small, but it has to go there. */
 	const place = async (actor, x, y, width, height) => {
-		actor.meta_window.move_resize_frame(true, x, y, width, height);
-		await sleep(700);
+		const { meta_window: window } = actor;
+		const there = () => window.get_frame_rect().x === x && window.get_frame_rect().y === y;
+
+		window.move_resize_frame(true, x, y, width, height);
+		await sleep(400);
+
+		// The window only moves once the app has drawn the new size.
+		for (let i = 0; i < 100 && !there(); i++) {
+			await sleep(100);
+		}
+
+		check(there(), `${window.title} did not go to ${x},${y}`);
+		await rest(actor);
+		return window.get_frame_rect();
 	};
 	const checkGlass = (actor, name) => {
 		const pane = glass()._panes.get(actor);
@@ -374,7 +413,7 @@ async function checkWindows() {
 
 	Main.overview.hide();
 	const files = await start('nautilus --new-window /usr/share');
-	await place(files, 60, 60, 900, 600);
+	const filesFrame = await place(files, 60, 60, 900, 600);
 	checkGlass(files, 'files');
 	await shoot('window-files');
 
@@ -448,7 +487,7 @@ async function checkWindows() {
 	}
 
 	await sleep(500);
-	await place(editor, 980, 300, 600, 560);
+	await place(editor, filesFrame.x + filesFrame.width + 20, 300, 600, 560);
 	check(pane._clones.size === 0, 'editor: still sees a window it no longer overlaps');
 
 	const settings = await start('gnome-control-center background');
@@ -1142,18 +1181,19 @@ async function run() {
 	const style = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 	const scheme = style.get_string('color-scheme');
 	const theme = style.get_string('gtk-theme');
-	const other = theme.endsWith('Dark') ? 'SamvivanGlass-Light' : 'SamvivanGlass-Dark';
+	const [own, other] = scheme === 'prefer-dark' ? ['SamvivanGlass-Dark', 'SamvivanGlass-Light'] : ['SamvivanGlass-Light', 'SamvivanGlass-Dark'];
 	const themes = () => Main.extensionManager.lookup('user-theme@gnome-shell-extensions.gcampax.github.com').stateObj.getSettings();
 
+	check(theme === `${own}-Clear`, `style: apps start on ${theme}`);
 	style.set_string('color-scheme', other.endsWith('Dark') ? 'prefer-dark' : 'default');
 	await sleep(1500);
-	check(style.get_string('gtk-theme') === other, `style: apps stay on ${style.get_string('gtk-theme')}`);
+	check(style.get_string('gtk-theme') === `${other}-Clear`, `style: apps stay on ${style.get_string('gtk-theme')}`);
 	check(themes().get_string('name') === other, `style: the Shell stays on ${themes().get_string('name')}`);
 	style.set_string('gtk-theme', 'Adwaita');
 	style.set_string('color-scheme', scheme);
 	await sleep(1500);
 	check(style.get_string('gtk-theme') === 'Adwaita', 'style: took over another theme');
-	check(themes().get_string('name') === theme, 'style: the Shell did not come back');
+	check(themes().get_string('name') === own, 'style: the Shell did not come back');
 	style.set_string('gtk-theme', theme);
 
 	// Every motion can go.

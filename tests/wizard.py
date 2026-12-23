@@ -47,6 +47,52 @@ def read(*command):
     return subprocess.run(command, check=True, capture_output=True, text=True).stdout.strip()
 
 
+def shell(version):
+    """Puts another GNOME Shell first in the PATH, or takes it away again."""
+    path = f'{os.environ["HOME"]}/bin/gnome-shell'
+    if version:
+        with open(path, 'w') as file:
+            file.write(f'#!/bin/sh\necho "{version}"\n')
+        os.chmod(path, 0o755)
+    else:
+        os.remove(path)
+
+
+def check_page():
+    sys.path.insert(0, f'{os.environ["HOME"]}/theme/tools')
+    import wizard
+
+    page = wizard.Wizard(wizard.System())
+    page.open('check')
+    _, summary, rows, buttons = page.describe()
+    return summary, rows[0][1], rows[0][3], [title for title, _ in buttons]
+
+
+def says_font():
+    """Whether the last page before installing promises the font."""
+    sys.path.insert(0, f'{os.environ["HOME"]}/theme/tools')
+    import wizard
+
+    page = wizard.Wizard(wizard.System())
+    page.open('check')
+    page.open('review')
+    return any('sets the font' in row[3] for row in page.describe()[2])
+
+
+def fonts():
+    return [read('gsettings', 'get', *key.split()) for key in (
+        'org.gnome.desktop.interface font-name', 'org.gnome.desktop.interface document-font-name',
+        'org.gnome.desktop.wm.preferences titlebar-font')]
+
+
+def font_list(families):
+    """What the computer says its fonts are. The real one may not have SF Pro Display."""
+    path = f'{os.environ["HOME"]}/bin/fc-list'
+    with open(path, 'w') as file:
+        file.write(f'#!/bin/sh\necho "{families}"\n')
+    os.chmod(path, 0o755)
+
+
 def inside():
     home = os.environ['HOME']
     ours = [f'{home}/.themes/SamvivanGlass-Dark', f'{home}/.local/share/gnome-shell/extensions/glass-surfaces@samvivan']
@@ -54,14 +100,56 @@ def inside():
     subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/color-scheme', "'default'"], check=True)
     before = read('dconf', 'dump', '/')
 
-    # Install, continue, up to Dark and take it, continue, up around to Continue, install.
+    # Install, continue, up to Dark and take it, continue, turn "Turn it on" off, up around to Continue, install.
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert all(map(os.path.isdir, ours))
+    assert read('dconf', 'dump', '/') == before
+    assert not os.path.exists(f'{home}/.config/gtk-4.0/gtk.css'), 'Apps changed without being asked'
+    drive([DOWN, ENTER, DOWN, ENTER])
+
+    # Turned on without the font: whatever is in use stays.
+    subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
+    before, own = read('dconf', 'dump', '/'), fonts()
+    font_list('Other Sans')
+    assert not says_font()
+    drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts() == own, fonts()
+
+    # Updated after the font came: it is set, in the size from before.
+    font_list('SF Pro Display,SF Pro Display Medium')
+    assert says_font()
+    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts()[0] == "'SF Pro Display 13'", fonts()
+    assert fonts()[2].startswith("'SF Pro Display Bold "), fonts()
+
+    # One picked since is not replaced by an update.
+    subprocess.run(['dconf', 'write', '/org/gnome/desktop/interface/font-name', "'Mine 13'"], check=True)
+    drive([ENTER, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
+    assert fonts()[0] == "'Mine 13'", fonts()
+    drive([DOWN, ENTER, DOWN, ENTER])
+    assert read('dconf', 'dump', '/') == before
+
+    # The same with everything here from the start.
     drive([ENTER, ENTER, UP, ENTER, ENTER, ENTER, UP, ENTER, ENTER])
     assert all(map(os.path.isdir, ours))
+    assert os.path.exists(f'{home}/.config/gtk-4.0/gtk.css')
+    assert all('SF Pro Display' in font for font in fonts()), fonts()
     assert read('gsettings', 'get', 'org.gnome.desktop.interface', 'gtk-theme') == "'SamvivanGlass-Dark'"
     assert read('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions') == f"['{THEMES}', 'glass-surfaces@samvivan']"
 
+    # Another GNOME cannot install, and says why. Removing still works there.
+    summary, _, _, buttons = check_page()
+    assert summary == 'This computer can run it.' and 'Continue' in buttons, (summary, buttons)
+    for version, reason in (('GNOME Shell 50.2', 'Found 50.'), ('GNOME Shell 52.0', 'Found 52.'), ('', 'Not found.')):
+        shell(version or 'nothing')
+        summary, state, detail, buttons = check_page()
+        assert summary == 'This theme needs GNOME 51.' and state is False and 'Continue' not in buttons, (version, summary, state, buttons)
+        assert detail.startswith(reason), detail
+    shell('GNOME Shell 52.0')
+
     # Remove starts on Keep it.
     drive([DOWN, ENTER, DOWN, ENTER])
+    shell(None)
     assert not any(map(os.path.exists, ours))
     assert read('dconf', 'dump', '/') == before
 

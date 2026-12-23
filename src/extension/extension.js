@@ -6,6 +6,7 @@ import St from 'gi://St';
 import * as AppDisplay from 'resource:///org/gnome/shell/ui/appDisplay.js';
 import * as BoxPointer from 'resource:///org/gnome/shell/ui/boxpointer.js';
 import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
+import { ExtensionState } from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Message, NotificationMessageGroup } from 'resource:///org/gnome/shell/ui/messageList.js';
 import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
@@ -14,6 +15,7 @@ import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
 import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 
+import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
@@ -43,6 +45,19 @@ function clipStacked(group, item) {
 
 export default class GlassSurfacesExtension extends Extension {
 	enable() {
+		try {
+			this._start();
+		} catch (error) {
+			// Locking left apps see-through, and after an error the Shell never calls disable().
+			makeSolid();
+			throw error;
+		}
+
+		// Last: if anything above fails, apps stay solid.
+		this._apps = new AppStyle();
+	}
+
+	_start() {
 		// target actor -> GlassPane
 		this._panes = new Map();
 		this._injections = new InjectionManager();
@@ -60,6 +75,14 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	disable() {
+		// The lock screen comes here too, and so does the Shell when it restarts extensions in order.
+		// Then it is still turned on, and apps keep their look. A removed one is still turned on too, but only
+		// then is it the one being deactivated (in a restart that is another extension) without a lock.
+		const { enabled, state } = Main.extensionManager.lookup(this.uuid) ?? {};
+		const removed = state === ExtensionState.DEACTIVATING && !Main.sessionMode.isLocked;
+
+		this._apps?.destroy(!enabled || removed);
+		this._apps = null;
 		St.Settings.get().disconnectObject(this);
 		Main.layoutManager.disconnectObject(this);
 		St.ThemeContext.get_for_stage(global.stage).disconnectObject(this);
