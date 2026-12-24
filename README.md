@@ -22,7 +22,7 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | **Liquid dock** | Rises from the bottom, left or right edge as a drop, on one monitor or on all, and a drop of glass follows your pointer |
 | **Top bar, if you want it** | What is playing with its lyrics, the icons of background apps, the vitals of your computer and a logo menu, in one glass style. When it gets crowded they shrink, so your battery stays readable |
 | **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
-| **Motion on springs** | Windows open and close on a spring. What you press gives and swings back. Lists come in one by one, like a waterfall, and one highlight glides over them, also in the lists, grids, sidebars and menus of GTK 4 apps |
+| **Motion on springs** | Windows open and close on a spring. What you press gives and swings back. Lists come in one by one, like a waterfall, and one highlight glides over them, also in the sidebars and menus of GTK 4 apps |
 | **Depth** | Open an app folder and everything behind it draws back and out of focus |
 | **Blurred backgrounds** | The overview, the app grid and, if you like, a strip behind the top bar, in place of Blur my Shell |
 | **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
