@@ -149,8 +149,8 @@
           }
         }
 
-        &:nth-child(odd):not(:disabled) {
-          background-image: image(gtkalpha(currentColor, 0.03));
+        &:nth-child(odd):not(:disabled):not(:hover):not(:selected):not(:active) {
+          background-color: gtkalpha(currentColor, 0.03);
         }
       }
     }

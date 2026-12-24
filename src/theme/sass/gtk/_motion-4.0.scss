@@ -18,7 +18,7 @@ $glide_way: 40px; // about as high as a row
   @return $list;
 }
 
-@mixin glide($parent, $row, $lit, $color) {
+@mixin glide($parent, $row, $lit, $color, $way: $glide_way) {
   #{$parent} > #{$row} {
     background-image: linear-gradient(to bottom, gtkalpha($color, 0), gtkalpha($color, 0));
     background-repeat: no-repeat;
@@ -31,8 +31,8 @@ $glide_way: 40px; // about as high as a row
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    #{$parent}:hover > #{$row} { background-position: 0 $glide_way; }
-    #{$parent}:hover > #{$row}#{$lit} ~ #{$row} { background-position: 0 (-$glide_way); }
+    #{$parent}:hover > #{$row} { background-position: 0 $way; }
+    #{$parent}:hover > #{$row}#{$lit} ~ #{$row} { background-position: 0 (-$way); }
     #{$parent}:hover > #{$row}#{$lit} { background-position: 0 0; }
   }
 }
@@ -46,11 +46,27 @@ $glide_way: 40px; // about as high as a row
 
 @include glide('.navigation-sidebar', 'row', ':hover', gtkalpha(currentColor, 0.1));
 
+// Boxed lists in Settings and other apps have rows with a subtitle, so their drop travels a little further to clear it.
+$boxed_way: 72px;
+list.boxed-list > row:hover:not(:selected):not(:active),
+row.expander list.nested > row:hover:not(:selected):not(:active) { background-color: transparent; }
+@include glide('list.boxed-list', 'row', ':hover', $fill_color, $boxed_way);
+@include glide('row.expander list.nested', 'row', ':hover', $fill_color, $boxed_way);
+
 popover.menu modelbutton {
   &:hover, &:hover:focus { background-color: transparent; }
 }
 
 @include glide('popover.menu box', 'modelbutton', ':hover', $selected_bg_color);
+
+// Files glides the highlight between the cards of its icon grid, and between the rows of its list.
+$grid_way: 200px;
+@each $window in '.nautilus-window', '#NautilusFileChooser', '.nautilus-file-chooser' {
+  #{$window} .nautilus-grid-view gridview > child.activatable:hover:not(:selected):not(:active) { background-color: transparent; }
+  #{$window} .nautilus-list-view columnview > listview.view > row.activatable:hover:not(:selected):not(:active) { background-color: transparent; }
+  @include glide('#{$window} .nautilus-grid-view gridview', 'child.activatable', ':hover', $fill_color, $grid_way);
+  @include glide('#{$window} .nautilus-list-view columnview > listview.view', 'row.activatable', ':hover', $fill_color, $boxed_way);
+}
 
 @media (prefers-reduced-motion: no-preference) {
   button:active, modelbutton:active, tabbar tab:active, notebook > header tab:active { transform: scale(0.96); }
