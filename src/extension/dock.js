@@ -576,23 +576,8 @@ export const LiquidDock = GObject.registerClass(
 			return item._hopping !== undefined;
 		}
 
-		_beginFg() {
-			if (!this._fg) {
-				this._fg = true;
-				perf.beginForeground();
-			}
-		}
-
-		_endFg() {
-			if (this._fg) {
-				this._fg = false;
-				perf.endForeground();
-			}
-		}
-
 		_wake() {
 			if (this._timeline && !this._timeline.is_playing()) {
-				this._beginFg();
 				this._timeline.start();
 			}
 		}
@@ -601,7 +586,6 @@ export const LiquidDock = GObject.registerClass(
 			if (!this.mapped) {
 				// Mapping wakes the dock again.
 				this._timeline.stop();
-				this._endFg();
 				return;
 			}
 
@@ -699,7 +683,6 @@ export const LiquidDock = GObject.registerClass(
 
 			if (rests) {
 				this._timeline.stop();
-				this._endFg();
 				this._onRest();
 			}
 		}
@@ -786,7 +769,6 @@ export const LiquidDock = GObject.registerClass(
 		}
 
 		_onDestroy() {
-			this._endFg();
 			this._timeline.stop();
 			this._timeline = null;
 			Main.overview.disconnectObject(this._root);

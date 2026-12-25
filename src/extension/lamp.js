@@ -30,9 +30,13 @@ const LampEffect = GObject.registerClass(
 		/**
 		 * @param {{x: number, y: number, width: number, height: number}} icon on the stage
 		 * @param {boolean} sideways whether the icon is at the left or right of the screen
+		 * @param {boolean} [coarse] lighter mesh tessellation under heavy load
 		 */
-		_init(icon, sideways) {
-			super._init({ x_tiles: sideways ? ROWS : COLUMNS, y_tiles: sideways ? COLUMNS : ROWS });
+		_init(icon, sideways, coarse = false) {
+			const columns = coarse ? 3 : COLUMNS;
+			const rows = coarse ? 12 : ROWS;
+
+			super._init({ x_tiles: sideways ? rows : columns, y_tiles: sideways ? columns : rows });
 			this._icon = icon;
 			this._sideways = sideways;
 			// 0 for the whole window, 1 for all of it in the icon.
@@ -121,64 +125,37 @@ export class MagicLamp {
 		flight?.draw();
 
 		const icon = this._iconOf(actor.meta_window);
+		const effect = new LampEffect(icon, this._isSideways(actor.meta_window, icon), perf.state === 'heavy');
 		const to = minimize ? 1 : 0;
 		// Turned around halfway, it goes back from there.
 		const from = this._left ?? 1 - to;
-		const simple = perf.state === 'heavy';
-		const effect = simple ? null : new LampEffect(icon, this._isSideways(actor.meta_window, icon));
-		const duration = Math.max((simple ? 220 : DURATION) * Math.abs(to - from), 1);
-		const timeline = new Clutter.Timeline({ actor, duration });
+		const timeline = new Clutter.Timeline({ actor, duration: Math.max(DURATION * Math.abs(to - from), 1) });
 		const draw = () => {
-			const progress = mix(from, to, timeline.get_progress());
-
-			this._progress = progress;
-
-			if (effect) {
-				effect.progress = progress;
-				// What is left behind the icon in the end.
-				actor.opacity = 255 * (1 - ease(progress, 0.85, 1));
-				effect.invalidate();
-				global.stage.queue_redraw();
-			} else {
-				const scale = mix(1, 0.25, ease(progress, 0, 1));
-
-				actor.set_pivot_point(0.5, 0.5);
-				actor.set_scale(scale, scale);
-				actor.opacity = 255 * (1 - ease(progress, 0, 1));
-			}
+			effect.progress = mix(from, to, timeline.get_progress());
+			// What is left behind the icon in the end.
+			actor.opacity = 255 * (1 - ease(effect.progress, 0.85, 1));
+			effect.invalidate();
+			global.stage.queue_redraw();
 		};
 		const finish = () => {
 			if (!this._running.delete(actor)) {
 				return;
 			}
 
-			this._left = effect ? effect.progress : this._progress;
+			this._left = effect.progress;
 			timeline.stop();
-			actor.disconnectObject(key);
+			actor.disconnectObject(effect);
 			WindowGlass.setActorMotionFrugal(actor, false);
 			perf.endForeground();
 
 			if (minimize) {
 				Main.wm._minimizeWindowDone(global.window_manager, actor);
-
-				if (effect) {
-					actor.remove_effect(effect);
-				} else {
-					actor.set_scale(1, 1);
-					actor.opacity = 255;
-				}
+				actor.remove_effect(effect);
 			} else {
-				if (effect) {
-					actor.remove_effect(effect);
-				} else {
-					actor.set_scale(1, 1);
-					actor.opacity = 255;
-				}
-
+				actor.remove_effect(effect);
 				Main.wm._unminimizeWindowDone(global.window_manager, actor);
 			}
 		};
-		const key = effect ?? timeline;
 
 		this._running.set(actor, finish);
 		timeline.connect('new-frame', draw);
@@ -189,14 +166,10 @@ export class MagicLamp {
 				WindowGlass.setActorMotionFrugal(actor, false);
 				perf.endForeground();
 			}
-		}, key);
+		}, effect);
 		WindowGlass.setActorMotionFrugal(actor, true);
 		perf.beginForeground();
-
-		if (effect) {
-			actor.add_effect(effect);
-		}
-
+		actor.add_effect(effect);
 		draw();
 		timeline.start();
 	}

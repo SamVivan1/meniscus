@@ -41,7 +41,6 @@ export class Flight {
 				this._endFg();
 			}, this);
 		flights.set(actor, this);
-		this._skipFirst = true;
 		this._fg = true;
 		perf.beginForeground();
 		this._timeline.start();
@@ -143,12 +142,6 @@ export class Flight {
 		if (this._actor.get_transition('scale-x')) {
 			// Someone else animates it now.
 			this.end();
-			return;
-		}
-
-		if (this._skipFirst) {
-			this._skipFirst = false;
-			this.draw();
 			return;
 		}
 

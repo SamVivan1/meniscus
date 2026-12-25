@@ -1,7 +1,7 @@
 // Frame-budget governor, free of any Shell import so that Node can test it.
 
 const EMA_ALPHA = 0.2;
-const COOLDOWN_MS = 2500;
+const COOLDOWN_MS = 1500;
 
 /** Tracks actual frame time with hysteresis so effects shed smoothly and never flap. */
 export class Budget {
@@ -47,10 +47,10 @@ export class Budget {
 		this.ema += (seconds * 1000 - this.ema) * EMA_ALPHA;
 
 		if (this.state === 'full') {
-			if (this.ema > this._frameMs * 1.45) {
+			if (this.ema > this._frameMs * 1.65) {
 				this._low = 0;
 
-				if (++this._high >= 4) {
+				if (++this._high >= 8) {
 					this.state = 'pressured';
 					this._high = 0;
 				}
@@ -58,17 +58,17 @@ export class Budget {
 				this._high = 0;
 			}
 		} else if (this.state === 'pressured') {
-			if (this.ema > this._frameMs * 2.3) {
+			if (this.ema > this._frameMs * 2.8) {
 				this._low = 0;
 
-				if (++this._high >= 6) {
+				if (++this._high >= 12) {
 					this.state = 'heavy';
 					this._high = 0;
 				}
-			} else if (this.ema < this._frameMs * 1.15) {
+			} else if (this.ema < this._frameMs * 1.25) {
 				this._high = 0;
 
-				if (++this._low >= 90) {
+				if (++this._low >= 60) {
 					this.state = 'full';
 					this._low = 0;
 				}
@@ -76,8 +76,8 @@ export class Budget {
 				this._high = 0;
 				this._low = 0;
 			}
-		} else if (this.ema < this._frameMs * 1.6) {
-			if (++this._low >= 90) {
+		} else if (this.ema < this._frameMs * 1.8) {
+			if (++this._low >= 60) {
 				this.state = 'pressured';
 				this._low = 0;
 			}

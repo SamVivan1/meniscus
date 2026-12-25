@@ -41,12 +41,9 @@ const WindowPane = GObject.registerClass(
 			this._solid = solid;
 			this._frugal = frugal;
 			this._motionFrugal = false;
-			this._frugalClone = null;
-			this._frostEffect = this._frost.get_effects()[0] ?? null;
 
 			if (frugal) {
 				this._frost.clear_effects();
-				this._frostEffect = null;
 				this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
 			} else {
 				if (wallpaper) {
@@ -60,36 +57,16 @@ const WindowPane = GObject.registerClass(
 			actor.insert_child_at_index(this, 0);
 		}
 
-		/** Temporarily shows only a pre-blurred wallpaper while a window moves or animates under load. */
-		setMotionFrugal(on, frugalWallpaper = null) {
+		/** Temporarily hides overlapping window clones while a window moves or animates under load. */
+		setMotionFrugal(on) {
 			if (this._solid || this._frugal || on === this._motionFrugal) {
 				return;
 			}
 
 			this._motionFrugal = on;
 
-			if (on) {
-				if (frugalWallpaper && !this._frugalClone) {
-					this._frugalClone = new Clutter.Clone({ source: frugalWallpaper });
-					this._backdrop.insert_child_at_index(this._frugalClone, 0);
-					this._baseCount++;
-				}
-
-				for (const child of this._backdrop.get_children()) {
-					child.visible = child === this._frugalClone;
-				}
-
-				if (this._frostEffect) {
-					this._frostEffect.enabled = false;
-				}
-			} else {
-				for (const child of this._backdrop.get_children()) {
-					child.visible = child !== this._frugalClone;
-				}
-
-				if (this._frostEffect) {
-					this._frostEffect.enabled = true;
-				}
+			for (const clone of this._clones.values()) {
+				clone.visible = !on;
 			}
 		}
 
@@ -295,7 +272,6 @@ export class WindowGlass {
 		WindowGlass.current = this;
 		this._solid = solid;
 		this._frugal = frugal;
-		this._frugalWallpaper = null;
 
 		if (!solid) {
 			this._wallpaper = new BlurredWallpaper(frugal ? BLUR_RADIUS : 0, 1);
@@ -367,8 +343,6 @@ export class WindowGlass {
 		this._dragged = null;
 		this._panes = null;
 		this._tintCache.clear();
-		this._frugalWallpaper?.destroy();
-		this._frugalWallpaper = null;
 		this._wallpaper?.destroy();
 		this._wallpaper = null;
 	}
@@ -380,13 +354,7 @@ export class WindowGlass {
 			return;
 		}
 
-		if (on && !this._frugalWallpaper) {
-			this._frugalWallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
-			this._frugalWallpaper.hide();
-			Main.uiGroup.insert_child_at_index(this._frugalWallpaper, 0);
-		}
-
-		pane.setMotionFrugal(on, this._frugalWallpaper);
+		pane.setMotionFrugal(on);
 
 		if (!on) {
 			this._queueSync();

@@ -10,7 +10,6 @@ import Cairo from 'cairo';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Capsule } from './capsule.js';
-import { perf } from './perf.js';
 import { arrange, format, full, highest, level, part, short, widest } from './readings.js';
 import { CATEGORIES, Sensors } from './sensors.js';
 
@@ -338,7 +337,7 @@ export class Vitals {
 	}
 
 	_stop() {
-		for (const name of ['_timer', '_second', '_prefetchId', '_deferId']) {
+		for (const name of ['_timer', '_second', '_prefetchId']) {
 			if (this[name]) {
 				GLib.source_remove(this[name]);
 				this[name] = null;
@@ -413,15 +412,6 @@ export class Vitals {
 	}
 
 	async _refresh(extra = []) {
-		// Defer background polling while a foreground animation is running.
-		if (perf.foregroundBusy && this._sensors.ready && !extra.length) {
-			this._deferId ||= GLib.timeout_add_once(GLib.PRIORITY_LOW, 250, () => {
-				this._deferId = null;
-				this._refresh();
-			});
-			return;
-		}
-
 		// A chip that takes longer than the interval must not pile up readings.
 		if (this._reading) {
 			this._missed = true;

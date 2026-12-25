@@ -11,6 +11,23 @@ const TEXTURE_ORIGIN = 2;
 // A snippet cache lets all sheets share compiled fragment programs.
 const SNIPPETS = new Map();
 
+// Reset optional uniforms on every sheet so values never leak across pipelines sharing a snippet.
+const DEFAULT_UNIFORMS = {
+	glass_quality: 1,
+	glass_shift_x: 0,
+	glass_shift_y: 0,
+	glass_grow_x: 0,
+	glass_grow_y: 0,
+	glass_shadow: 0,
+	glass_bulge_x: 0,
+	glass_bulge_y: 0,
+	drop_x: 0,
+	drop_y: 0,
+	drop_radius: 0,
+	drop_stretch_x: 0,
+	drop_stretch_y: 0,
+};
+
 const GLASS_DECLARATIONS = `
 uniform float lens_width;
 uniform float lens_height;
@@ -195,8 +212,7 @@ function getSnippet(pills) {
 export const LensEffect = GObject.registerClass(
 	class GlassSurfacesLensEffect extends Clutter.OffscreenEffect {
 		setUniforms(uniforms) {
-			this._uniforms = uniforms?.glass_quality === undefined
-				? { ...uniforms, glass_quality: 1 } : uniforms;
+			this._uniforms = { ...DEFAULT_UNIFORMS, ...uniforms };
 			this.queue_repaint();
 		};
 
@@ -216,6 +232,10 @@ export const LensEffect = GObject.registerClass(
 					if (location === undefined) {
 						location = pipeline.get_uniform_location(name);
 						this._locations.set(name, location);
+					}
+
+					if (location < 0) {
+						continue;
 					}
 
 					if (Array.isArray(value)) {
