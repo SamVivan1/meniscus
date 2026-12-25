@@ -2537,6 +2537,329 @@ async function checkVitals() {
 	check(!capsule() && !last._timer && !last._second, 'disabled: vitals left behind');
 }
 
+async function checkAmbient() {
+	const extension = Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = extension._settings;
+	const monitors = Main.layoutManager.monitors;
+	const { perf } = await import(`file://${GLib.get_home_dir()}/.local/share/gnome-shell/extensions/${GLASS}/perf.js`);
+	const a11y = new Gio.Settings({ schema_id: 'org.gnome.desktop.a11y.interface' });
+	const backgrounds = () => {
+		const found = [];
+
+		const walk = actor => {
+			if (!actor?.get_children) {
+				return;
+			}
+
+			if (actor._backgroundGroup && actor._bgManager && actor._stateAdjustment) {
+				found.push(actor);
+			}
+
+			actor.get_children().forEach(child => walk(child));
+		};
+
+		walk(Main.layoutManager.overviewGroup);
+		return found;
+	};
+	const ambientChildren = group =>
+		group.get_children().filter(child => child.constructor.name.includes('AmbientSurface'));
+
+	check(!settings.get_boolean('ambient-wallpaper'), 'ambient: on by default');
+	check(!extension._ambient, 'ambient: there before it is on');
+	settings.set_boolean('ambient-wallpaper', true);
+	await sleep(900);
+
+	const controller = extension._ambient;
+	check(controller, 'ambient: did not start');
+	for (const [target, pane] of [...extension._panes]) {
+		if (pane?.mapped && !pane.ambientQuiet && target.constructor.name === 'NotificationMessage') {
+			target.close();
+		}
+	}
+	await sleep(500);
+	check(controller._timer, 'ambient: not moving');
+	check(controller._intervalMs === 100, `ambient: interval is ${controller._intervalMs}`);
+	const desktop = [...controller._surfaces].filter(surface => !surface.snapshot
+		&& surface.get_parent() === controller._backgroundGroup);
+	check(desktop.length === monitors.length, `ambient: ${desktop.length} surfaces for ${monitors.length} monitors`);
+
+	for (const monitor of monitors) {
+		const surface = desktop.find(candidate => candidate.monitorIndex === monitor.index);
+		check(surface && surface.get_parent() === controller._backgroundGroup, `ambient: no surface for monitor ${monitor.index}`);
+		check(surface.width === monitor.width && surface.height === monitor.height,
+			`ambient: monitor ${monitor.index} surface is ${surface.width}x${surface.height}, not ${monitor.width}x${monitor.height}`);
+		const [x, y] = surface.get_transformed_position();
+		check(Math.abs(x - monitor.x) < 1 && Math.abs(y - monitor.y) < 1,
+			`ambient: monitor ${monitor.index} surface at ${x},${y}, not ${monitor.x},${monitor.y}`);
+		const native = controller._backgroundGroup.get_children().findIndex(child => child instanceof Meta.BackgroundActor);
+		const index = controller._backgroundGroup.get_children().indexOf(surface);
+		check(native >= 0 && index > native, `ambient: monitor ${monitor.index} surface at ${index} is not above background ${native}`);
+		check(surface.visible && surface.opacity === 255, `ambient: monitor ${monitor.index} surface is hidden`);
+	}
+	check(desktop.every(surface => surface._uniforms.ambient_dark === (GLib.getenv('VARIANT') === 'Dark' ? 1 : 0)),
+		'ambient: palette is for the other style');
+	check(controller._quality === 1 && desktop.every(surface => surface._uniforms.ambient_quality === 1),
+		'ambient: low quality on line power');
+
+	const first = controller._time;
+	const firstUniform = desktop[0]._uniforms.ambient_time;
+	await sleep(700);
+	check(controller._time > first + 0.1, `ambient: time only moved ${(controller._time - first).toFixed(3)} in 0.7 s`);
+	check(desktop[0]._uniforms.ambient_time > firstUniform, 'ambient: time uniform did not follow');
+	await shoot('ambient-desktop');
+	console.log(`GPU ambient on: idle ${await measure(async () => sleep(2000))}%`);
+
+	// Motion is live, with no rebuild and no reset of the frame.
+	const beforeMotion = controller._time;
+	settings.set_int('ambient-motion', 0);
+	await sleep(300);
+	check(extension._ambient === controller && desktop.every(surface => surface.get_parent()),
+		'ambient: changing motion rebuilt the wallpaper');
+	check(!controller._timer && controller._intervalMs === 0, `ambient: moving at motion 0 (${controller._intervalMs})`);
+	const still = controller._time;
+	await sleep(500);
+	check(controller._time === still, `ambient: time moved ${controller._time - still} at motion 0`);
+	settings.set_int('ambient-motion', 100);
+	await sleep(500);
+	check(controller._timer && controller._intervalMs === 100, 'ambient: did not restart when motion returned');
+	check(controller._time > still + 0.25, `ambient: speed 100 moved only ${(controller._time - still).toFixed(3)} in 0.5 s`);
+	settings.set_int('ambient-motion', 50);
+	await sleep(200);
+
+	// The overview freezes the picture, and its workspace cards show that same frame instead of empty grey.
+	Main.overview.show();
+	await sleep(1400);
+	check(Main.overview.visible, 'ambient: overview did not open');
+	check(controller._frozen && !controller._timer && controller._active.size === 0, 'ambient: still moving in the overview');
+	const frozen = controller._time;
+	const cards = backgrounds();
+	check(cards.length > 0, 'ambient: no workspace backgrounds in the overview');
+	const snapshots = [...controller._surfaces].filter(surface => surface.snapshot);
+	check(snapshots.length === cards.length, `ambient: ${snapshots.length} snapshots for ${cards.length} workspace cards`);
+
+	for (const surface of controller._surfaces) {
+		check(surface._frame.time === frozen, `ambient: a ${surface.snapshot ? 'snapshot' : 'live'} surface is at ${surface._frame.time}, not ${frozen}`);
+	}
+
+	for (const card of cards) {
+		const children = ambientChildren(card._backgroundGroup);
+		check(children.length === 1, `ambient: workspace card has ${children.length} surfaces`);
+		const [surface] = children;
+		check(surface.snapshot, 'ambient: workspace card is not a snapshot');
+		const [x, y] = surface.get_transformed_position();
+		check(surface.mapped && x === 0 || x >= 0, `ambient: workspace card surface is at ${x},${y}`);
+		const content = card._bgManager?.backgroundActor?.content;
+		if (content && 'rounded_clip_radius' in content && 'rounded_clip_radius' in surface) {
+			check(Math.abs(surface.rounded_clip_radius - content.rounded_clip_radius) < 0.1,
+				`ambient: workspace card radius ${surface.rounded_clip_radius} is not ${content.rounded_clip_radius}`);
+		}
+	}
+
+	await sleep(500);
+	check(controller._time === frozen, 'ambient: time moved in the overview');
+	await shoot('ambient-overview');
+	await sleep(300);
+
+	Main.overview.hide();
+	await sleep(1100);
+	check(!controller._frozen && controller._timer, 'ambient: did not resume after the overview');
+	check(controller._time > frozen, 'ambient: time did not continue after the overview');
+	check(![...controller._surfaces].some(surface => surface.snapshot), 'ambient: overview snapshots left behind');
+
+	// Glass stops it while open; closing starts it again.
+	const { quickSettings, dateMenu } = Main.panel.statusArea;
+
+	quickSettings.menu.open();
+	await sleep(700);
+	check(quickSettings.menu.isOpen, 'ambient: quick settings did not open');
+	check(!controller._timer && controller._active.size === 0, 'ambient: moving under an open glass menu');
+	const underGlass = controller._time;
+	await sleep(400);
+	check(controller._time === underGlass, 'ambient: time moved under an open glass menu');
+	await shoot('ambient-glass');
+	quickSettings.menu.close();
+	await sleep(800);
+	check(controller._timer && controller._active.size === monitors.length, 'ambient: did not resume after the menu closed');
+
+	// A focused, maximized window covers its monitor and stops its frame; another monitor can keep going.
+	const before = new Set(global.get_window_actors());
+	GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland python3 ${GLib.getenv('GLASS_TEST_ROOT')}/tests/gtk3-app.py`);
+	let app = null;
+
+	for (let i = 0; i < 150 && !app; i++) {
+		await sleep(100);
+		app = global.get_window_actors().find(actor => !before.has(actor) && actor.meta_window?.title === 'GTK 3');
+	}
+
+	check(app, 'ambient: test window did not open');
+	app.meta_window.maximize(Meta.MaximizeFlags.HORIZONTAL | Meta.MaximizeFlags.VERTICAL);
+	app.meta_window.activate(global.get_current_time());
+	await sleep(800);
+	const coveredIndex = app.meta_window.get_monitor();
+	check(!controller._active.has(coveredIndex), `ambient: moving under maximized window on monitor ${coveredIndex}`);
+	const coveredSurface = desktop.find(surface => surface.monitorIndex === coveredIndex);
+	const coveredUniform = coveredSurface._uniforms.ambient_time;
+	await sleep(500);
+	check(coveredSurface._uniforms.ambient_time === coveredUniform, 'ambient: covered monitor frame changed');
+	if (monitors.length === 1) {
+		check(!controller._timer && controller._intervalMs === 0, 'ambient: timer still running behind maximized window');
+	} else {
+		check(controller._active.size === monitors.length - 1, `ambient: active monitors ${[...controller._active]}`);
+	}
+	await shoot('ambient-maximized');
+	app.meta_window.unmaximize(Meta.MaximizeFlags.HORIZONTAL | Meta.MaximizeFlags.VERTICAL);
+	await sleep(800);
+	check(controller._active.has(coveredIndex), 'ambient: monitor did not resume after unmaximize');
+	await sleep(400);
+	check(coveredSurface._uniforms.ambient_time > coveredUniform, 'ambient: covered monitor frame stayed frozen');
+	app.meta_window.delete(global.get_current_time());
+	await sleep(300);
+	if (global.get_window_actors().includes(app)) {
+		app.meta_window.kill();
+		await sleep(300);
+	}
+
+	// Battery: fewer frames and the low-quality shader.
+	const power = extension._power;
+	extension._power = { get_cached_property: () => ({ unpack: () => true }) };
+	extension._syncPower();
+	await sleep(300);
+	check(controller._onBattery && controller._quality === 0, 'ambient: battery did not lower quality');
+	check(controller._intervalMs === 200 && controller._timer, `ambient: battery interval is ${controller._intervalMs}`);
+	check(desktop.every(surface => surface._uniforms.ambient_quality === 0), 'ambient: battery shader still high');
+	await shoot('ambient-battery');
+	console.log(`GPU ambient battery: idle ${await measure(async () => sleep(2000))}%`);
+	extension._power = { get_cached_property: () => ({ unpack: () => false }) };
+	extension._syncPower();
+	extension._power = power;
+	await sleep(300);
+	check(!controller._onBattery && controller._quality === 1 && controller._intervalMs === 100 && controller._timer,
+		'ambient: line power did not restore quality and speed');
+
+	// The governor slows it when pressured and stops it when heavy.
+	perf.reset();
+	await sleep(200);
+	check(perf.state === 'full' && controller._intervalMs === 100, `ambient: governor starts ${perf.state} at ${controller._intervalMs}`);
+	for (let i = 0; i < 10 && perf.state !== 'pressured'; i++) {
+		perf.sample(0.06);
+	}
+	await sleep(250);
+	check(perf.state === 'pressured', `ambient: governor never got pressured (${perf.state})`);
+	check(controller._intervalMs === 125 && controller._timer, `ambient: pressured interval is ${controller._intervalMs}`);
+	for (let i = 0; i < 25 && perf.state !== 'heavy'; i++) {
+		perf.sample(0.09);
+	}
+	await sleep(300);
+	check(perf.state === 'heavy', `ambient: governor never got heavy (${perf.state})`);
+	check(controller._intervalMs === 0 && !controller._timer && controller._active.size === 0,
+		`ambient: heavy still runs ${controller._timer} at ${controller._intervalMs}`);
+	perf.reset();
+	await sleep(300);
+	check(perf.state === 'full' && controller._timer && controller._intervalMs === 100, 'ambient: did not come back after heavy');
+
+	// Reduced motion and disabled animations also stop it.
+	const interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+	const animations = interfaceSettings.get_boolean('enable-animations');
+	interfaceSettings.set_boolean('enable-animations', false);
+	await sleep(300);
+	check(!controller._timer, 'ambient: moving with animations off');
+	interfaceSettings.set_boolean('enable-animations', animations);
+	await sleep(300);
+	check(controller._timer, 'ambient: did not resume after animations on');
+
+	// Turning it off destroys everything, including the overview hook.
+	settings.set_boolean('ambient-wallpaper', false);
+	await sleep(500);
+	check(!extension._ambient, 'ambient: still there when switched off');
+	check(controller._destroyed && !controller._timer && controller._surfaces.size === 0, 'ambient: timer or surfaces left behind');
+	check(ambientChildren(controller._backgroundGroup).length === 0, 'ambient: desktop surface left behind');
+	Main.overview.show();
+	await sleep(900);
+	check(backgrounds().every(card => ambientChildren(card._backgroundGroup).length === 0),
+		'ambient: workspace card surface left behind after switch off');
+	await shoot('ambient-off-overview');
+	Main.overview.hide();
+	await sleep(900);
+	console.log(`GPU ambient off: idle ${await measure(async () => sleep(2000))}%`);
+
+	// High Contrast stays solid; turning it off brings the wallpaper back when it is on.
+	settings.set_boolean('ambient-wallpaper', true);
+	await sleep(600);
+	check(extension._ambient?._timer, 'ambient: did not come back when switched on');
+	a11y.set_boolean('high-contrast', true);
+	await sleep(500);
+	check(St.Settings.get().high_contrast && !extension._ambient, 'ambient: runs in High Contrast');
+	check(ambientChildren(controller._backgroundGroup).length === 0, 'ambient: left a surface in High Contrast');
+	a11y.set_boolean('high-contrast', false);
+	await sleep(700);
+	check(extension._ambient?._timer, 'ambient: did not return after High Contrast');
+	const second = extension._ambient;
+
+	// Disabling the extension removes the wallpaper and its timer.
+	Main.extensionManager.disableExtension(GLASS);
+	await sleep(500);
+	check(second._destroyed && !second._timer && second._surfaces.size === 0, 'ambient: disable left the wallpaper running');
+	check(ambientChildren(controller._backgroundGroup).length === 0, 'ambient: disable left a surface on the desktop');
+	console.log('TEST ambient done');
+}
+
+async function checkOsd() {
+	const osd = Main.osdWindowManager._osdWindows[0];
+	const icon = Gio.ThemedIcon.new('audio-volume-high-symbolic');
+	const bounds = actor => {
+		const [x, y] = actor.get_transformed_position();
+		const [width, height] = actor.get_transformed_size();
+
+		return { left: x, top: y, right: x + width, bottom: y + height, width, height };
+	};
+	const overflow = () => {
+		const [inner, pill] = [bounds(osd._icon), bounds(osd._hbox)];
+
+		return Math.max(pill.left - inner.left, pill.top - inner.top,
+			inner.right - pill.right, inner.bottom - pill.bottom);
+	};
+
+	Main.osdWindowManager.showAll(icon, null, 0.1, 1);
+	await sleep(900);
+
+	let worst = 0;
+	let paneMismatch = 0;
+	let clearance = Infinity;
+	let maxIcon = { scale: 0, width: 0, height: 0, pill: 0 };
+
+	// As holding down a volume key does.
+	for (let i = 0; i < 200; i++) {
+		Main.osdWindowManager.showAll(icon, null, 0.1 + 0.004 * i, 1);
+		await sleep(10);
+		worst = Math.max(worst, overflow());
+
+		const [iconSize, pill] = [bounds(osd._icon), bounds(osd._hbox)];
+
+		clearance = Math.min(clearance, iconSize.top - pill.top, pill.bottom - iconSize.bottom,
+			iconSize.left - pill.left, pill.right - iconSize.right);
+
+		if (osd._icon.scale_x > maxIcon.scale) {
+			maxIcon = {
+				scale: osd._icon.scale_x, width: iconSize.width, height: iconSize.height, pill: pill.height,
+				box: [osd._icon.width, osd._icon.height], hbox: [osd._hbox.width, osd._hbox.height],
+				pillScale: osd._hbox.scale_y,
+			};
+		}
+
+		const pane = Main.extensionManager.lookup(GLASS).stateObj._panes.get(osd._hbox);
+		const [hbox, glass] = [bounds(osd._hbox), bounds(pane)];
+
+		paneMismatch = Math.max(paneMismatch, Math.abs(hbox.left - glass.left), Math.abs(hbox.top - glass.top),
+			Math.abs(hbox.width - glass.width), Math.abs(hbox.height - glass.height));
+	}
+
+	console.log(`TEST osd overflow=${worst.toFixed(2)} clearance=${clearance.toFixed(2)} pane mismatch=${paneMismatch.toFixed(2)} icon=${JSON.stringify(maxIcon)}`);
+	await shoot('osd-rapid');
+	check(worst < 1, `osd: icon sticks out of its pill by ${worst.toFixed(1)} px`);
+	check(clearance >= 3, `osd: icon is only ${clearance.toFixed(1)} px inside its pill`);
+	check(paneMismatch < 1, `osd: pane is ${paneMismatch.toFixed(1)} px off its pill`);
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -2580,6 +2903,16 @@ async function run() {
 
 	if (GLib.getenv('GLASS_TEST_TOGETHER')) {
 		await checkTogether();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_OSD')) {
+		await checkOsd();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_AMBIENT')) {
+		await checkAmbient();
 		return;
 	}
 
@@ -2825,6 +3158,8 @@ async function run() {
 	Main.osdWindowManager.showAll(Gio.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.8, 1);
 	await sleep(500);
 	checkPane(Main.osdWindowManager._osdWindows[0]._hbox, 'reopened osd');
+	await sleep(1800);
+	await checkOsd();
 	await sleep(1800);
 
 	Main.overview.show();

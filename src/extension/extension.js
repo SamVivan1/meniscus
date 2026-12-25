@@ -15,7 +15,9 @@ import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
 import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
+import { WorkspaceBackground } from 'resource:///org/gnome/shell/ui/workspace.js';
 
+import { AmbientWallpaper, ambientView } from './ambient.js';
 import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { Melt } from './capsule.js';
@@ -33,7 +35,7 @@ import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
 
 // What a module looks after by itself. Anything else starts everything anew, which would close an open card.
-const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness'];
+const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion'];
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
@@ -83,6 +85,8 @@ export default class GlassSurfacesExtension extends Extension {
 		this._settings.connectObject('changed', (_settings, key) => {
 			if (key === 'adaptive-smoothness') {
 				perf.enabled = this._settings.get_boolean('adaptive-smoothness');
+			} else if (key === 'ambient-motion') {
+				this._ambient?.refresh();
 			} else if (!LIVE_KEYS.includes(key)) {
 				this._sync();
 			}
@@ -157,6 +161,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 		// High Contrast keeps the solid surfaces of the theme.
 		if (!St.Settings.get().high_contrast) {
+			this._startAmbient();
 			this._blurBackgrounds();
 			this._attachAll();
 		}
@@ -299,11 +304,55 @@ export default class GlassSurfacesExtension extends Extension {
 
 		if (onBattery !== this._onBattery) {
 			this._onBattery = onBattery;
+			this._ambient?.setPower(onBattery);
 
 			if (!this._locked && this._settings.get_string('save-power') === 'battery') {
 				this._syncWindows();
 			}
 		}
+	}
+
+	/** An optional wallpaper failure leaves the rest of the glass working. */
+	_startAmbient() {
+		if (!this._settings.get_boolean('ambient-wallpaper')) {
+			return;
+		}
+
+		try {
+			const extension = this;
+
+			this._ambient = new AmbientWallpaper(this._settings, {
+				battery: this._onBattery,
+				glassOpen: () => this._glassOpen(),
+			});
+			this._injections.overrideMethod(WorkspaceBackground.prototype, '_init', original => function (...args) {
+				original.apply(this, args);
+				try {
+					ambientView.attachWorkspace(this, args[0]);
+				} catch (error) {
+					console.warn(`${extension.uuid}: no wallpaper in the overview: ${error.message}`);
+				}
+			});
+		} catch (error) {
+			this._ambient?.destroy();
+			this._ambient = null;
+			console.warn(`${this.uuid}: no ambient wallpaper: ${error.message}`);
+		}
+	}
+
+	/** Menus and other temporary glass; the dock is always on the desktop and never stops the wallpaper. */
+	_glassOpen() {
+		if (!this._panes) {
+			return false;
+		}
+
+		for (const pane of this._panes.values()) {
+			if (pane?.mapped && !pane.ambientQuiet) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	_syncWindows() {
@@ -315,6 +364,8 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	_clear() {
+		this._ambient?.destroy();
+		this._ambient = null;
 		this._modules?.destroy();
 		this._modules = null;
 		// They hook the same methods, so they go in reverse order.
@@ -493,7 +544,7 @@ export default class GlassSurfacesExtension extends Extension {
 			const { _background: background } = dock;
 
 			this._attach(background,
-				pane => background.insert_child_at_index(pane, 0), {margin: dock.glassMargin});
+				pane => background.insert_child_at_index(pane, 0), {margin: dock.glassMargin, quiet: true});
 			dock.setPane(this._panes.get(background) ?? null);
 		}
 	}
@@ -549,8 +600,13 @@ export default class GlassSurfacesExtension extends Extension {
 		try {
 			const pane = new GlassPane(target, options);
 
+			pane.ambientQuiet = Boolean(options?.quiet);
 			this._panes.set(target, pane);
-			pane.connect('destroy', () => this._panes?.delete(target));
+			pane.connectObject('notify::mapped', () => this._ambient?.refresh(), this);
+			pane.connect('destroy', () => {
+				this._panes?.delete(target);
+				this._ambient?.refresh();
+			});
 			insert(pane);
 		} catch (error) {
 			// The surface keeps its solid theme background, so it stays readable.

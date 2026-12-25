@@ -6,6 +6,8 @@ import St from 'gi://St';
 import * as Background from 'resource:///org/gnome/shell/ui/background.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import { ambientView } from './ambient.js';
+
 const PANEL_RADIUS = 24;
 
 function blurEffect(radius, brightness) {
@@ -28,7 +30,9 @@ export const BlurredWallpaper = GObject.registerClass(
 				}
 
 				this.add_child(container);
-				return new Background.BackgroundManager({ container, monitorIndex: index, controlPosition: false });
+				const manager = new Background.BackgroundManager({ container, monitorIndex: index, controlPosition: false });
+				ambientView.attach(container, { monitorIndex: index, width, height });
+				return manager;
 			});
 			this.connect('destroy', () => this._managers.forEach(manager => manager.destroy()));
 		}

@@ -319,9 +319,8 @@ export class KineticMotion {
 			if (!shown) {
 				motion.flow([this._icon, this._vbox], 0, 12);
 			} else if (motionAllowed()) {
-				// Turned up or down while it shows.
-				motion.jelly(this._hbox)?.push(60 * motion.scale, -25 * motion.scale);
-				motion.jelly(this._icon)?.push(50 * motion.scale, 50 * motion.scale);
+				// Turned up or down while it shows. Wide and short, the pill would squash and the icon spill out if either grew.
+				motion.jelly(this._hbox)?.push(60 * motion.scale, 0);
 			}
 		});
 		this._injections.overrideMethod(SwitcherPopup.prototype, '_showImmediately', original => function () {

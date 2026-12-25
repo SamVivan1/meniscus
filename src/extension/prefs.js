@@ -88,6 +88,15 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(items, 'show-drives', 'Mounted drives', 'Right click to eject');
 		addSwitch(items, 'show-trash', 'Trash');
 
+		const wallpaper = new Adw.PreferencesGroup({
+			title: 'Wallpaper',
+			description: 'Subtle live breathing, drift and rim shimmer over the built-in Meniscus wallpaper or your own; rests on battery, in the overview and under full-screen windows',
+		});
+
+		addSwitch(wallpaper, 'ambient-wallpaper', 'Live wallpaper', 'Keep it off to use a static wallpaper with no extra GPU cost');
+		addChoice(wallpaper, 'ambient-source', 'Source', 'Built-in Meniscus Bloom or your active desktop wallpaper', { meniscus: 'Meniscus', current: 'Current wallpaper' });
+		addNumber(wallpaper, 'ambient-motion', 'Motion', 'Flow speed in percent; 0 holds it still', 0, 100, 5);
+
 		const blur = new Adw.PreferencesGroup({ title: 'Blur' });
 
 		addSwitch(blur, 'blur-overview', 'Overview', 'Blurred wallpaper instead of grey');
@@ -161,7 +170,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		});
 
 		for (const [title, icon_name, groups] of [
-			['Glass', 'preferences-desktop-appearance-symbolic', [general, blur, motion]],
+			['Glass', 'preferences-desktop-appearance-symbolic', [general, wallpaper, blur, motion]],
 			['Dock', 'view-app-grid-symbolic', [dock, items]],
 			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
 		]) {

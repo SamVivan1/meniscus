@@ -45,6 +45,23 @@
       <default>60</default>
       <summary>Brightness of the wallpaper behind the overview, in percent</summary>
     </key>
+    <key name="ambient-wallpaper" type="b">
+      <default>false</default>
+      <summary>Animate the built-in Meniscus wallpaper or your current desktop wallpaper</summary>
+    </key>
+    <key name="ambient-source" type="s">
+      <choices>
+        <choice value="meniscus"/>
+        <choice value="current"/>
+      </choices>
+      <default>'meniscus'</default>
+      <summary>Image source for the ambient wallpaper: Meniscus built-in or your current desktop wallpaper</summary>
+    </key>
+    <key name="ambient-motion" type="i">
+      <range min="0" max="100"/>
+      <default>50</default>
+      <summary>Flow speed of the ambient wallpaper in percent; 0 holds it still</summary>
+    </key>
     <key name="blur-panel" type="b">
       <default>false</default>
       <summary>Blur what is behind all of the top bar</summary>
