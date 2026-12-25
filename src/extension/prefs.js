@@ -144,12 +144,21 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(motion, 'window-pop', 'Window pop', 'Windows open and close on a spring, and icons bounce in the dock while their app starts');
 		addSwitch(motion, 'magic-lamp', 'Magic lamp', 'Minimized windows pour into the dock');
 		addSwitch(motion, 'folder-depth', 'Folder depth', 'What is behind an open app folder draws back');
+		addSwitch(motion, 'adaptive-smoothness', 'Adaptive smoothness', 'Eases secondary effects under heavy load so motion stays smooth');
 
 		const general = new Adw.PreferencesGroup({ title: 'General' });
 
 		addSwitch(general, 'follow-style', 'Follow Dark Style', 'Switches the Shell and older apps along');
 		addChoice(general, 'save-power', 'Save power', 'Only the wallpaper shows through windows',
 			{ never: 'Never', battery: 'On battery', always: 'Always' });
+		addChoice(general, 'notification-position', 'Notification popups', 'Where notification banners appear', {
+			'top-left': 'Top left',
+			'top-center': 'Top center',
+			'top-right': 'Top right',
+			'bottom-left': 'Bottom left',
+			'bottom-center': 'Bottom center',
+			'bottom-right': 'Bottom right',
+		});
 
 		for (const [title, icon_name, groups] of [
 			['Glass', 'preferences-desktop-appearance-symbolic', [general, blur, motion]],

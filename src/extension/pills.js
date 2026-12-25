@@ -1,6 +1,8 @@
 // The pills of glass that everything in the top bar sits in.
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -32,15 +34,30 @@ export const PanelGlass = GObject.registerClass(
 				box.connectObject(
 					'child-added', (_box, container) => this._watch(container),
 					'child-removed', (_box, container) => this._forget(container),
-					'notify::allocation', () => this._draw(),
+					'notify::allocation', () => this._queueDraw(),
 					this);
 				box.get_children().forEach(container => this._watch(container));
 			}
 
 			// Its text turns white in the overview, whichever style is on.
-			this._clock?.connectObject('style-changed', () => this._draw(), this);
-			this.connect('notify::allocation', () => this._draw());
-			this.connect('destroy', () => this._timeline?.stop());
+			this._clock?.connectObject('style-changed', () => this._queueDraw(), this);
+			this.connect('notify::allocation', () => this._queueDraw());
+			this.connect('destroy', () => {
+				this._timeline?.stop();
+
+				if (this._drawLaterId) {
+					global.compositor.get_laters().remove(this._drawLaterId);
+					this._drawLaterId = 0;
+				}
+			});
+		}
+
+		_queueDraw() {
+			this._drawLaterId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+				this._drawLaterId = 0;
+				this._draw();
+				return GLib.SOURCE_REMOVE;
+			});
 		}
 
 		get _clock() {
@@ -58,7 +75,7 @@ export const PanelGlass = GObject.registerClass(
 
 		_watch(container) {
 			const button = container.get_first_child();
-			const draw = () => this._draw();
+			const draw = () => this._queueDraw();
 
 			this._forget(container);
 			container.connectObject('notify::allocation', draw, 'notify::visible', draw, this);
@@ -151,6 +168,11 @@ export const PanelGlass = GObject.registerClass(
 		}
 
 		_draw() {
+			if (this._drawLaterId) {
+				global.compositor.get_laters().remove(this._drawLaterId);
+				this._drawLaterId = 0;
+			}
+
 			// Its parent is still being taken apart, or it has not been laid out yet.
 			if (!this.get_parent() || !this.has_allocation() || !this.get_stage()) {
 				return;

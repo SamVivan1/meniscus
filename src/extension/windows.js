@@ -12,6 +12,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { BlurredWallpaper } from './blur.js';
 import { GlassSheet, LENS_MARGIN } from './pane.js';
+import { perf } from './perf.js';
 
 // Text sits right on this glass, so what is behind it has to be calmer than behind a menu.
 const BLUR_RADIUS = 24;
@@ -22,14 +23,15 @@ const POPUP_RADIUS = 16;
 
 const POPUPS = [Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.WindowType.COMBO];
 const WINDOWS = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
+const MOVES = [Meta.GrabOp.MOVING, Meta.GrabOp.MOVING_UNCONSTRAINED, Meta.GrabOp.KEYBOARD_MOVING];
 
 const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 
 const WindowPane = GObject.registerClass(
 	class GlassSurfacesWindowPane extends GlassSheet {
 		/** @param {?Clutter.Actor} wallpaper blurred already, to look at instead of what is really behind the window */
-		_init(actor, dark, insets, solid, wallpaper) {
-			super._init(LENS_MARGIN, BLUR_RADIUS);
+		_init(actor, dark, insets, solid, wallpaper, frugal) {
+			super._init(LENS_MARGIN, BLUR_RADIUS, { clip_to_allocation: true });
 
 			this._actor = actor;
 			this._dark = dark;
@@ -37,14 +39,58 @@ const WindowPane = GObject.registerClass(
 			// Surface of a window behind this one -> its clone.
 			this._clones = new Map();
 			this._solid = solid;
-			this._wallpaper = wallpaper;
+			this._frugal = frugal;
+			this._motionFrugal = false;
+			this._frugalClone = null;
+			this._frostEffect = this._frost.get_effects()[0] ?? null;
 
-			if (wallpaper) {
+			if (frugal) {
 				this._frost.clear_effects();
+				this._frostEffect = null;
+				this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
+			} else {
+				if (wallpaper) {
+					this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
+				}
+
+				this._backdrop.add_child(new Clutter.Clone({ source: Main.layoutManager._backgroundGroup }));
 			}
 
-			this._backdrop.add_child(new Clutter.Clone({ source: wallpaper ?? Main.layoutManager._backgroundGroup }));
+			this._baseCount = this._backdrop.get_n_children();
 			actor.insert_child_at_index(this, 0);
+		}
+
+		/** Temporarily shows only a pre-blurred wallpaper while a window moves or animates under load. */
+		setMotionFrugal(on, frugalWallpaper = null) {
+			if (this._solid || this._frugal || on === this._motionFrugal) {
+				return;
+			}
+
+			this._motionFrugal = on;
+
+			if (on) {
+				if (frugalWallpaper && !this._frugalClone) {
+					this._frugalClone = new Clutter.Clone({ source: frugalWallpaper });
+					this._backdrop.insert_child_at_index(this._frugalClone, 0);
+					this._baseCount++;
+				}
+
+				for (const child of this._backdrop.get_children()) {
+					child.visible = child === this._frugalClone;
+				}
+
+				if (this._frostEffect) {
+					this._frostEffect.enabled = false;
+				}
+			} else {
+				for (const child of this._backdrop.get_children()) {
+					child.visible = child !== this._frugalClone;
+				}
+
+				if (this._frostEffect) {
+					this._frostEffect.enabled = true;
+				}
+			}
 		}
 
 		/** @param {Meta.WindowActor[]} behind windows that this one overlaps, lowest first */
@@ -70,7 +116,7 @@ const WindowPane = GObject.registerClass(
 
 			this._look(x, y, width, height);
 
-			if (this._wallpaper) {
+			if (this._frugal || this._motionFrugal) {
 				return;
 			}
 
@@ -84,7 +130,7 @@ const WindowPane = GObject.registerClass(
 				}
 			}
 
-			let index = 1;
+			let index = this._baseCount;
 
 			for (const [surface, actor] of surfaces) {
 				if (!surface) {
@@ -139,8 +185,16 @@ async function readPixels(actor, x, y, width, height) {
 		1, null, 0, 0, 1, stream);
 	stream.close(null);
 
-	const pixbuf = GdkPixbuf.Pixbuf.new_from_stream(
-		Gio.MemoryInputStream.new_from_bytes(stream.steal_as_bytes()), null);
+	const pixbuf = await new Promise((resolve, reject) => {
+		GdkPixbuf.Pixbuf.new_from_stream_async(
+			Gio.MemoryInputStream.new_from_bytes(stream.steal_as_bytes()), null, (_source, result) => {
+				try {
+					resolve(GdkPixbuf.Pixbuf.new_from_stream_finish(result));
+				} catch (error) {
+					reject(error);
+				}
+			});
+	});
 
 	return pixbuf.has_alpha
 		? { data: pixbuf.get_pixels(), width: pixbuf.width, height: pixbuf.height, stride: pixbuf.rowstride, scale }
@@ -175,30 +229,43 @@ async function readTint(actor) {
 /** GTK counts the room for a popover's arrow as part of it, on whichever side that is. */
 async function readInsets(actor) {
 	const { width, height } = actor.meta_window.get_frame_rect();
-	const image = await readPixels(actor, 0, 0, width, height);
+	const stripSize = Math.min(24, Math.floor(width / 2), Math.floor(height / 2));
 
-	if (!image) {
+	if (stripSize < 1) {
 		return NO_INSETS;
 	}
 
-	// More than a shadow, for most of the line.
-	const filled = (x, y) => image.data[y * image.stride + x * 4 + 3] > 80;
-	const lineFilled = (length, at) => {
-		let count = 0;
+	// Only four narrow edge strips are read instead of the whole popup surface.
+	const [leftImg, rightImg, topImg, bottomImg] = await Promise.all([
+		readPixels(actor, 0, 0, stripSize, height),
+		readPixels(actor, width - stripSize, 0, stripSize, height),
+		readPixels(actor, 0, 0, width, stripSize),
+		readPixels(actor, 0, height - stripSize, width, stripSize),
+	]);
 
-		for (let i = 0; i < length; i++) {
-			count += at(i) ? 1 : 0;
+	// More than a shadow, for most of the line.
+	const insetIn = (image, horizontal, fromEnd) => {
+		if (!image) {
+			return 0;
 		}
 
-		return count > length * 0.6;
-	};
-	const row = y => lineFilled(image.width, x => filled(x, y));
-	const column = x => lineFilled(image.height, y => filled(x, y));
-	const inset = isFilled => {
-		const limit = Math.round(24 * image.scale);
+		const filled = (x, y) => image.data[y * image.stride + x * 4 + 3] > 80;
+		const along = horizontal ? image.width : image.height;
+		const across = horizontal ? image.height : image.width;
+		const limit = Math.min(Math.round(24 * image.scale), along);
 		let depth = 0;
 
-		while (depth < limit && !isFilled(depth)) {
+		const lineFilled = pos => {
+			let count = 0;
+
+			for (let i = 0; i < across; i++) {
+				count += (horizontal ? filled(pos, i) : filled(i, pos)) ? 1 : 0;
+			}
+
+			return count > across * 0.6;
+		};
+
+		while (depth < limit && !lineFilled(fromEnd ? along - 1 - depth : depth)) {
 			depth++;
 		}
 
@@ -206,36 +273,74 @@ async function readInsets(actor) {
 	};
 
 	return {
-		left: inset(column), right: inset(depth => column(image.width - 1 - depth)),
-		top: inset(row), bottom: inset(depth => row(image.height - 1 - depth)),
+		left: insetIn(leftImg, true, false),
+		right: insetIn(rightImg, true, true),
+		top: insetIn(topImg, false, false),
+		bottom: insetIn(bottomImg, false, true),
 	};
 }
 
 export class WindowGlass {
+	static current = null;
+
+	static setActorMotionFrugal(actor, on) {
+		WindowGlass.current?._setMotionFrugal(actor, on);
+	}
+
 	/**
 	 * @param {boolean} solid plain backing instead of glass
 	 * @param {boolean} frugal only the wallpaper behind the glass, which is blurred once for all windows
 	 */
 	constructor(solid, frugal) {
+		WindowGlass.current = this;
 		this._solid = solid;
+		this._frugal = frugal;
+		this._frugalWallpaper = null;
 
-		if (frugal && !solid) {
-			this._wallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
+		if (!solid) {
+			this._wallpaper = new BlurredWallpaper(frugal ? BLUR_RADIUS : 0, 1);
 			this._wallpaper.hide();
 			Main.uiGroup.insert_child_at_index(this._wallpaper, 0);
 		}
 
 		// Window actor -> its pane, or null while it has none.
 		this._panes = new Map();
+		this._tintCache = new Map();
 		this._timeouts = new Set();
 
 		global.display.connectObject(
 			'window-created', (_display, window) => this._watch(window.get_compositor_private()),
 			'restacked', () => this._queueSync(),
+			'grab-op-begin', (_display, window, op) => {
+				if (MOVES.includes(op) && perf.frugalMotion()) {
+					const actor = window?.get_compositor_private();
+
+					if (actor) {
+						this._dragged = actor;
+						this._setMotionFrugal(actor, true);
+					}
+				}
+			},
+			'grab-op-end', () => {
+				const actor = this._dragged;
+
+				this._dragged = null;
+
+				if (actor) {
+					this._later(150, () => {
+						if (this._panes?.has(actor)) {
+							this._setMotionFrugal(actor, false);
+						}
+					});
+				}
+			},
 			this);
 		// Apps repaint in their other variant a moment later.
-		St.Settings.get().connectObject('notify::color-scheme', () =>
-			this._later(700, () => this._panes.keys().forEach(actor => this._probe(actor))), this);
+		St.Settings.get().connectObject('notify::color-scheme', () => {
+			this._tintCache.clear();
+			[...this._panes.keys()].forEach((actor, index) =>
+				this._later(700 + index * 45, () => this._panes?.has(actor) && this._probe(actor)));
+		}, this);
 		global.get_window_actors().forEach(actor => this._watch(actor));
 	}
 
@@ -255,9 +360,37 @@ export class WindowGlass {
 			pane?.destroy();
 		}
 
+		if (WindowGlass.current === this) {
+			WindowGlass.current = null;
+		}
+
+		this._dragged = null;
 		this._panes = null;
+		this._tintCache.clear();
+		this._frugalWallpaper?.destroy();
+		this._frugalWallpaper = null;
 		this._wallpaper?.destroy();
 		this._wallpaper = null;
+	}
+
+	_setMotionFrugal(actor, on) {
+		const pane = this._panes?.get(actor);
+
+		if (!pane || this._solid || this._frugal) {
+			return;
+		}
+
+		if (on && !this._frugalWallpaper) {
+			this._frugalWallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
+			this._frugalWallpaper.hide();
+			Main.uiGroup.insert_child_at_index(this._frugalWallpaper, 0);
+		}
+
+		pane.setMotionFrugal(on, this._frugalWallpaper);
+
+		if (!on) {
+			this._queueSync();
+		}
 	}
 
 	_later(delay, callback) {
@@ -306,22 +439,31 @@ export class WindowGlass {
 	}
 
 	async _probe(actor) {
-		if (![...WINDOWS, ...POPUPS].includes(actor.meta_window?.window_type)) {
+		const window = actor.meta_window;
+
+		if (![...WINDOWS, ...POPUPS].includes(window?.window_type)) {
 			return;
 		}
 
+		const isPopup = POPUPS.includes(window.window_type);
+		const cacheKey = isPopup && window.wm_class
+			? `${window.wm_class}\0${window.get_gtk_application_id?.() ?? ''}\0${window.window_type}` : null;
 		let dark = null;
 		let insets = null;
 
 		try {
-			dark = await readTint(actor);
+			dark = cacheKey && this._tintCache.has(cacheKey)
+				? this._tintCache.get(cacheKey) : await readTint(actor);
+
+			if (cacheKey && dark !== null) {
+				this._tintCache.set(cacheKey, dark);
+			}
 
 			if (dark !== null) {
-				insets = POPUPS.includes(actor.meta_window.window_type)
-					? await readInsets(actor) : NO_INSETS;
+				insets = isPopup ? await readInsets(actor) : NO_INSETS;
 			}
 		} catch (error) {
-			console.warn(`glass-surfaces: no glass for ${actor.meta_window?.wm_class}: ${error.message}`);
+			console.warn(`glass-surfaces: no glass for ${window?.wm_class}: ${error.message}`);
 		}
 
 		// Closed, or the extension turned off, in the meantime.
@@ -330,7 +472,7 @@ export class WindowGlass {
 		}
 
 		this._panes.get(actor)?.destroy();
-		this._panes.set(actor, dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper));
+		this._panes.set(actor, dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper, this._frugal));
 		this._queueSync();
 	}
 

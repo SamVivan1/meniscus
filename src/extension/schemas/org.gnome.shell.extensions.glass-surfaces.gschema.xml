@@ -191,6 +191,10 @@
       <default>true</default>
       <summary>Move everything behind an open app folder back</summary>
     </key>
+    <key name="adaptive-smoothness" type="b">
+      <default>true</default>
+      <summary>Eases secondary effects under heavy load so motion stays smooth</summary>
+    </key>
     <key name="follow-style" type="b">
       <default>true</default>
       <summary>Switch the theme along with Dark Style</summary>
@@ -203,6 +207,18 @@
       </choices>
       <default>'never'</default>
       <summary>When to show only the wallpaper behind windows</summary>
+    </key>
+    <key name="notification-position" type="s">
+      <choices>
+        <choice value="top-left"/>
+        <choice value="top-center"/>
+        <choice value="top-right"/>
+        <choice value="bottom-left"/>
+        <choice value="bottom-center"/>
+        <choice value="bottom-right"/>
+      </choices>
+      <default>'top-center'</default>
+      <summary>Where notification popups appear on the screen</summary>
     </key>
   </schema>
 </schemalist>

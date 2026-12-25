@@ -1,5 +1,7 @@
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Shell from 'gi://Shell';
 import St from 'gi://St';
 
@@ -7,6 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { LensEffect } from './lens.js';
 import { Jelly } from './motion.js';
+import { perf } from './perf.js';
 
 // Same frost as samvivan-gnome-widget: a heavier one would smear away the distortion at the rim.
 export const BLUR_RADIUS = 9;
@@ -99,6 +102,7 @@ export const GlassSheet = GObject.registerClass(
 				glass_margin: this._margin,
 				glass_radius: Math.max(1, Math.min(this._radius, width / 2, height / 2)),
 				glass_dark: this._dark ? 1 : 0,
+				glass_quality: perf.quality(),
 				...shape,
 			});
 		}
@@ -202,11 +206,19 @@ export const GlassPane = GObject.registerClass(
 			}
 
 			for (let actor = this; actor && actor !== global.stage; actor = actor.get_parent()) {
-				actor.connectObject('notify::allocation', () => this._syncGeometry(), this._backdrop);
+				actor.connectObject('notify::allocation', () => this._queueGeometry(), this._backdrop);
 				this._ancestors.push(actor);
 			}
 
 			this._syncGeometry();
+		}
+
+		_queueGeometry() {
+			this._geoLaterId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+				this._geoLaterId = 0;
+				this._syncGeometry();
+				return GLib.SOURCE_REMOVE;
+			});
 		}
 
 		_syncStyle() {
@@ -222,7 +234,7 @@ export const GlassPane = GObject.registerClass(
 			this._radius = node.get_border_radius(St.Corner.TOPLEFT);
 			// CSS lengths get scaled again. On the pane, not the target: there it would dim the glass.
 			this.style = `border-radius: ${this._radius / this._scale}px;`;
-			this._syncGeometry();
+			this._queueGeometry();
 		}
 
 		/**
@@ -252,7 +264,12 @@ export const GlassPane = GObject.registerClass(
 		}
 
 		_syncGeometry() {
-			if (!this.has_allocation() || this._radius === undefined) {
+			if (this._geoLaterId) {
+				global.compositor.get_laters().remove(this._geoLaterId);
+				this._geoLaterId = 0;
+			}
+
+			if (!this.visible || !this.mapped || !this.has_allocation() || this._radius === undefined) {
 				return;
 			}
 
@@ -275,6 +292,11 @@ export const GlassPane = GObject.registerClass(
 		}
 
 		_onDestroy() {
+			if (this._geoLaterId) {
+				global.compositor.get_laters().remove(this._geoLaterId);
+				this._geoLaterId = 0;
+			}
+
 			this._jelly?.destroy();
 			this._jelly = null;
 			this._ancestors.forEach(actor => actor.disconnectObject(this._backdrop));

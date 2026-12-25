@@ -20,11 +20,11 @@ import { clock, lineAt } from './lrc.js';
 import { findLyrics } from './lyrics.js';
 import { motionAllowed } from './motion.js';
 import { GlassPane } from './pane.js';
+import { perf } from './perf.js';
 import { Players } from './players.js';
 
 const TICK = 500;
 const REST = 200;
-const UNFOLD = 260;
 
 const FAINT = 'glass-faint';
 // Opacity of lyrics that are not being sung.
@@ -119,6 +119,10 @@ const Equalizer = GObject.registerClass(
 
 		// Without a curve in between: every frame draws the top bar, and that costs far more than listening does.
 		_move(levels, duration) {
+			if (perf.foregroundBusy && duration === 0) {
+				return;
+			}
+
 			this._bars.forEach((bar, i) => bar.ease({
 				scale_y: 0.25 + 0.75 * levels[i], duration: motionAllowed() ? duration : 0, mode: Clutter.AnimationMode.LINEAR,
 			}));
@@ -179,28 +183,48 @@ const Drawer = GObject.registerClass(
 
 		/** @param {St.Widget | null} content */
 		setContent(content) {
-			const from = this.visible ? this.height : 0;
+			const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 
 			this.remove_all_transitions();
-			this.destroy_all_children();
-			this.visible = true;
-
-			if (content) {
-				this.add_child(content);
-			}
-
+			this.get_children().forEach(child => child.remove_all_transitions());
 			this.height = -1;
 
-			const to = content ? this.get_preferred_height(this.get_parent().width)[1] : 0;
+			if (!content) {
+				const old = this.get_first_child();
 
-			this.height = from;
-			this.ease({
-				height: to, duration: UNFOLD, mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
-				onComplete: () => {
-					this.height = -1;
-					this.visible = Boolean(content);
-				},
-			});
+				if (!old || !this.visible || !motionAllowed()) {
+					this.destroy_all_children();
+					this.visible = false;
+					return;
+				}
+
+				old.ease({
+					opacity: 0,
+					translation_y: -8 * scale,
+					duration: 160,
+					mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+					onComplete: () => {
+						this.destroy_all_children();
+						this.visible = false;
+					},
+				});
+				return;
+			}
+
+			this.destroy_all_children();
+			this.add_child(content);
+			this.visible = true;
+
+			if (motionAllowed()) {
+				content.opacity = 0;
+				content.translation_y = -10 * scale;
+				content.ease({
+					opacity: 255,
+					translation_y: 0,
+					duration: 220,
+					mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+				});
+			}
 		}
 	}
 );

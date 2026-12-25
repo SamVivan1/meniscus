@@ -1,6 +1,8 @@
 // Kinetic springs for every control of the Shell: what is touched gives, leans after the pointer and shoves its
 // neighbours, and whatever opens pours its contents out.
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
+import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import { AppFolderDialog } from 'resource:///org/gnome/shell/ui/appDisplay.js';
@@ -20,6 +22,8 @@ import { WorkspaceSwitcherPopup } from 'resource:///org/gnome/shell/ui/workspace
 import { Glides } from './glide.js';
 import { rubber } from './liquid.js';
 import { Jelly, motionAllowed } from './motion.js';
+import { GlassPane } from './pane.js';
+import { perf } from './perf.js';
 import { QuickMotion } from './quick.js';
 
 const REACH = 260;
@@ -39,7 +43,7 @@ const isControl = actor => actor instanceof St.Button || actor instanceof PopupB
 
 /** What `container` stacks up, past any wrappers. */
 export function rowsOf(container) {
-	const children = container.get_children().filter(child => child.visible && !child.has_style_class_name?.('glass-pane')
+	const children = container.get_children().filter(child => child.visible && !(child instanceof GlassPane)
 		&& !(child instanceof St.ScrollBar));
 
 	if (children.length === 1 && children[0].get_n_children()) {
@@ -87,8 +91,25 @@ export class KineticMotion {
 				break;
 			case Clutter.EventType.MOTION:
 			case Clutter.EventType.TOUCH_UPDATE:
-				this._follow(event);
-				this._glides.reach(global.stage.get_event_actor(event));
+				if (this._pressed) {
+					this._follow(event);
+				}
+
+				if (Main.modalCount > 0 || Main.overview.visible || this._pressed || this._glides.hasActive) {
+					this._reachCoords = event.get_coords();
+					this._reachLaterId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+						this._reachLaterId = 0;
+
+						if (this._reachCoords) {
+							const [x, y] = this._reachCoords;
+
+							this._reachCoords = null;
+							this._glides.reach(global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, x, y));
+						}
+
+						return GLib.SOURCE_REMOVE;
+					});
+				}
 				break;
 			case Clutter.EventType.BUTTON_RELEASE:
 			case Clutter.EventType.TOUCH_END:
@@ -102,6 +123,12 @@ export class KineticMotion {
 	}
 
 	destroy() {
+		if (this._reachLaterId) {
+			global.compositor.get_laters().remove(this._reachLaterId);
+			this._reachLaterId = 0;
+		}
+
+		this._reachCoords = null;
 		Clutter.event_remove_filter(this._filter);
 		this._injections.clear();
 		this._injections = null;
@@ -159,7 +186,7 @@ export class KineticMotion {
 	 * @param {number} [first] how many came before these
 	 */
 	flow(actors, x, y, first = 0) {
-		if (!this._waterfall || !motionAllowed()) {
+		if (!this._waterfall || !motionAllowed() || !perf.allowWaterfall()) {
 			return;
 		}
 
@@ -181,6 +208,10 @@ export class KineticMotion {
 
 	/** Neighbours get shoved away, the closer the harder. */
 	ripple(source, strength, neighbours = this._neighbours(source)) {
+		if (!perf.allowRipples()) {
+			return;
+		}
+
 		const [x, y] = middle(source);
 
 		for (const actor of neighbours) {
@@ -340,8 +371,10 @@ export class KineticMotion {
 		this._appGrid.connectObject('notify::mapped', grid => grid.mapped && this._pourIcons(grid), this);
 		Main.screenshotUI?._panel.connectObject('notify::mapped', panel => panel.mapped && this.flow(rowsOf(panel), 0, 16), this);
 		Main.messageTray._bannerBin.connectObject('child-added', (_bin, banner) => {
-			if (!banner.has_style_class_name('glass-pane')) {
-				this._onceMapped(banner, () => this.flow(rowsOf(banner), 0, -10));
+			if (!(banner instanceof GlassPane)) {
+				const from = Main.messageTray._bannerBin.y_align === Clutter.ActorAlign.END ? 10 : -10;
+
+				this._onceMapped(banner, () => this.flow(rowsOf(banner), 0, from));
 			}
 		}, this);
 	}

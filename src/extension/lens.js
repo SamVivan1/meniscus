@@ -8,12 +8,16 @@ import GObject from 'gi://GObject';
 const TEXTURE_GROWTH = 3;
 const TEXTURE_ORIGIN = 2;
 
+// A snippet cache lets all sheets share compiled fragment programs.
+const SNIPPETS = new Map();
+
 const GLASS_DECLARATIONS = `
 uniform float lens_width;
 uniform float lens_height;
 uniform float glass_margin;
 uniform float glass_radius;
 uniform float glass_dark;
+uniform float glass_quality;
 uniform float glass_shift_x;
 uniform float glass_shift_y;
 uniform float glass_grow_x;
@@ -95,9 +99,12 @@ vec2 half_size = vec2(glass_radius);
 float nearest = 100000.0;
 for (int i = 0; i < ${count}; i++) {
 	vec2 pill_half = vec2(pills[i * 4 + 2], pills[i * 4 + 3]);
+	if (pill_half.x <= 0.0) {
+		break;
+	}
 	vec2 pill_point = position - glass_margin - vec2(pills[i * 4], pills[i * 4 + 1]);
 	float pill_distance = glass_distance(pill_point, pill_half);
-	if (pill_half.x > 0.0 && pill_distance < nearest) {
+	if (pill_distance < nearest) {
 		nearest = pill_distance;
 		point = pill_point;
 		half_size = pill_half;
@@ -126,12 +133,18 @@ if (bead < 1.0) {
 }
 
 vec2 origin = position + ${TEXTURE_ORIGIN}.0;
-vec3 color = vec3(
-	texture2D(cogl_sampler0, (origin + bend) / texture_size).r,
-	texture2D(cogl_sampler0, (origin + bend * 0.93) / texture_size).g,
-	texture2D(cogl_sampler0, (origin + bend * 0.86) / texture_size).b);
+vec4 base_sample = texture2D(cogl_sampler0, (origin + bend) / texture_size);
+vec3 color;
+if ((bezel <= 0.001 && bead >= 1.0) || glass_quality < 0.5) {
+	color = base_sample.rgb;
+} else {
+	color = vec3(
+		base_sample.r,
+		texture2D(cogl_sampler0, (origin + bend * 0.93) / texture_size).g,
+		texture2D(cogl_sampler0, (origin + bend * 0.86) / texture_size).b);
+}
 // The blur mixes in the nothing beyond the edge of the screen, which would darken glass that is close to it.
-color /= max(texture2D(cogl_sampler0, (origin + bend) / texture_size).a, 0.05);
+color /= max(base_sample.a, 0.05);
 
 float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
 color = clamp(mix(vec3(luma), color, 1.5), 0.0, 1.0);
@@ -156,16 +169,34 @@ if (bead < 1.0) {
 color += glass_noise(position) / 128.0;
 
 float coverage = 1.0 - smoothstep(-0.5, 0.5, dist);
-float below = max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
-float shadow = glass_shadow * exp(-below * below / 110.0) * (1.0 - coverage);
+float shadow = 0.0;
+if (glass_shadow > 0.001 && coverage < 0.999) {
+	float below = max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
+	shadow = glass_shadow * exp(-below * below / 110.0) * (1.0 - coverage);
+}
 cogl_color_out = (vec4(clamp(color, 0.0, 1.0), 1.0) * coverage + vec4(0.0, 0.0, 0.0, shadow)) * cogl_color_in.a;
 `;
+
+function getSnippet(pills) {
+	const key = pills || 0;
+	let snippet = SNIPPETS.get(key);
+
+	if (!snippet) {
+		snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
+			key ? GLASS_DECLARATIONS + pillDeclarations(key) : GLASS_DECLARATIONS, null);
+		snippet.set_replace(glassCode(key ? pillCode(key) : PANE));
+		SNIPPETS.set(key, snippet);
+	}
+
+	return snippet;
+}
 
 // A snippet on the offscreen pipeline avoids the Clutter.ShaderEffect API, which keeps changing.
 export const LensEffect = GObject.registerClass(
 	class GlassSurfacesLensEffect extends Clutter.OffscreenEffect {
 		setUniforms(uniforms) {
-			this._uniforms = uniforms;
+			this._uniforms = uniforms?.glass_quality === undefined
+				? { ...uniforms, glass_quality: 1 } : uniforms;
 			this.queue_repaint();
 		};
 
@@ -173,23 +204,27 @@ export const LensEffect = GObject.registerClass(
 			const pipeline = this.get_pipeline();
 
 			if (pipeline && pipeline !== this._pipeline) {
-				const snippet = Cogl.Snippet.new(Cogl.SnippetHook.FRAGMENT,
-					this.pills ? GLASS_DECLARATIONS + pillDeclarations(this.pills) : GLASS_DECLARATIONS, null);
-
-				snippet.set_replace(glassCode(this.pills ? pillCode(this.pills) : PANE));
-				pipeline.add_snippet(snippet);
+				pipeline.add_snippet(getSnippet(this.pills));
 				this._pipeline = pipeline;
+				this._locations = new Map();
 			};
 
-			for (const [name, value] of Object.entries(this._uniforms ?? {})) {
-				const location = pipeline?.get_uniform_location(name);
+			if (pipeline && this._uniforms) {
+				for (const [name, value] of Object.entries(this._uniforms)) {
+					let location = this._locations.get(name);
 
-				if (Array.isArray(value)) {
-					pipeline?.set_uniform_float(location, 1, value.length, value);
-				} else {
-					pipeline?.set_uniform_1f(location, value);
+					if (location === undefined) {
+						location = pipeline.get_uniform_location(name);
+						this._locations.set(name, location);
+					}
+
+					if (Array.isArray(value)) {
+						pipeline.set_uniform_float(location, 1, value.length, value);
+					} else {
+						pipeline.set_uniform_1f(location, value);
+					}
 				}
-			};
+			}
 
 			super.vfunc_paint_target(node, paintContext);
 		};

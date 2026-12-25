@@ -8,6 +8,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Flight } from './flight.js';
 import { Spring } from './liquid.js';
+import { perf } from './perf.js';
 
 const POPUPS = [Meta.WindowType.DROPDOWN_MENU, Meta.WindowType.POPUP_MENU, Meta.WindowType.COMBO];
 const WINDOWS = [Meta.WindowType.NORMAL, Meta.WindowType.DIALOG, Meta.WindowType.MODAL_DIALOG, Meta.WindowType.UTILITY];
@@ -45,6 +46,7 @@ export class Jelly {
 		this._actor = actor;
 		this._limit = limit;
 		this._onDraw = onDraw;
+		this._baseDamping = DAMPING;
 		this.x = new Spring(0, STIFFNESS, DAMPING);
 		this.y = new Spring(0, STIFFNESS, DAMPING);
 		this.driftX = new Spring(0, STIFFNESS, DAMPING);
@@ -69,7 +71,8 @@ export class Jelly {
 	}
 
 	tune(stiffness, damping) {
-		this._springs.forEach(spring => spring.tune(stiffness, damping));
+		this._baseDamping = damping;
+		this._springs.forEach(spring => spring.tune(stiffness, perf.damping(damping)));
 	}
 
 	/** Starts out this far away, and swings home. */
@@ -137,7 +140,11 @@ export class Jelly {
 		if (!this._timeline || !this._actor.mapped || !motionAllowed()) {
 			this.stop();
 		} else if (!this.moving) {
+			const effectiveDamping = perf.damping(this._baseDamping);
+
+			this._springs.forEach(spring => spring.tune(spring._stiffness, effectiveDamping));
 			this._pivot = this._actor.pivot_point;
+			this._skipFirst = true;
 			this._timeline.start();
 		}
 	}
@@ -177,6 +184,14 @@ export class Jelly {
 	}
 
 	_tick(seconds) {
+		if (this._skipFirst) {
+			this._skipFirst = false;
+			this._draw();
+			return;
+		}
+
+		perf.sample(seconds);
+
 		if (this._fade) {
 			// The first frame of a menu takes long, and would use up the delays of all at once.
 			this._fade.left -= Math.min(seconds, 1 / 30);

@@ -36,6 +36,9 @@ const Glide = GObject.registerClass(
 			// It changes its size with every frame, and nothing around it has to be laid out for that.
 			this.set_no_layout(true);
 			this._drop = new St.Widget({ style_class: 'glass-glide', opacity: 0 });
+			this._drop.set_pivot_point(0.5, 0.5);
+			this._baseWidth = 0;
+			this._baseHeight = 0;
 			this.add_child(this._drop);
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 			this._springs = [0, 0, 0, 0].map(value => new Spring(value, 420, 0.72));
@@ -105,13 +108,27 @@ const Glide = GObject.registerClass(
 			this._drop[on ? 'add_style_pseudo_class' : 'remove_style_pseudo_class']('selected');
 		}
 
+		_setBaseSize(width, height) {
+			const baseWidth = Math.max(1, Math.round(width));
+			const baseHeight = Math.max(1, Math.round(height));
+
+			if (baseWidth !== this._baseWidth || baseHeight !== this._baseHeight) {
+				this._baseWidth = baseWidth;
+				this._baseHeight = baseHeight;
+				this._drop.set_size(baseWidth, baseHeight);
+			}
+		}
+
 		/** To where the row is now, which may be moving itself. */
 		_aim() {
 			const row = this._row;
 			// Also where a list between the two has scrolled to.
 			const { x, y } = row.apply_relative_transform_to_point(this.get_parent(), new Graphene.Point3D());
-			const place = [x, y, row.allocation.get_width() * row.scale_x, row.allocation.get_height() * row.scale_y];
+			const width = row.allocation.get_width() * row.scale_x;
+			const height = row.allocation.get_height() * row.scale_y;
+			const place = [x, y, width, height];
 
+			this._setBaseSize(width, height);
 			this._springs.forEach((spring, index) => (spring.target = place[index]));
 		}
 
@@ -141,10 +158,17 @@ const Glide = GObject.registerClass(
 			const [x, y, width, height] = this._springs.map(spring => spring.value);
 			// Longer the faster it goes, like a drop.
 			const [longer, higher] = this._springs.map(spring => Math.min(12 * this._scale, Math.abs(spring.velocity) / 90));
+			const baseWidth = this._baseWidth || Math.max(1, width);
+			const baseHeight = this._baseHeight || Math.max(1, height);
 
-			this._drop.set_size(Math.max(0, width + longer), Math.max(0, height + higher));
-			this._drop.translation_x = x - longer / 2;
-			this._drop.translation_y = y - higher / 2;
+			if (!this._baseWidth || !this._baseHeight) {
+				this._setBaseSize(baseWidth, baseHeight);
+			}
+
+			// Scale on the GPU instead of resizing every frame, which would re-rasterize border-radius and shadow.
+			this._drop.set_scale(Math.max(1, width + longer) / baseWidth, Math.max(1, height + higher) / baseHeight);
+			this._drop.translation_x = x + (width - baseWidth) / 2;
+			this._drop.translation_y = y + (height - baseHeight) / 2;
 		}
 	}
 );
@@ -164,6 +188,16 @@ export class Glides {
 		this._rows.clear();
 		[...this._glides.values()].forEach(glide => glide.destroy());
 		this._glides.clear();
+	}
+
+	get hasActive() {
+		for (const glide of this._glides.values()) {
+			if (glide.row || glide._drop.opacity > 0) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/** The pointer or the keyboard is on `actor`. From here on its row tells by itself when it is the one. */

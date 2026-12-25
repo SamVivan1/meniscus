@@ -10,6 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Spring } from './liquid.js';
 import { motionAllowed } from './motion.js';
+import { perf } from './perf.js';
 
 const RADIUS = 28;
 // How much smaller and darker everything gets that is not in the folder.
@@ -104,10 +105,18 @@ export class FolderDepth {
 		const { value } = this._spring;
 		const near = Math.clamp(value, 0, 1);
 		const scale = motionAllowed() ? 1 - RECEDE * value : 1;
+		const step = perf.state === 'full' ? 7 : RADIUS;
+		const targetRadius = near <= 0.01 ? 0 : Math.min(RADIUS, Math.max(step, Math.ceil((RADIUS * near) / step) * step));
+		const scaledRadius = Math.round(targetRadius * St.ThemeContext.get_for_stage(global.stage).scale_factor);
 
 		this._stage.set_scale(scale, scale);
 		this._blur.enabled = near > 0;
-		this._blur.radius = Math.round(RADIUS * near * St.ThemeContext.get_for_stage(global.stage).scale_factor);
+
+		if (scaledRadius !== this._lastRadius) {
+			this._lastRadius = scaledRadius;
+			this._blur.radius = scaledRadius;
+		}
+
 		this._blur.brightness = 1 - DIM * near;
 	}
 }

@@ -55,6 +55,8 @@ function checkPane(target, name) {
 	check(pane.width === target.width && pane.height === target.height, `${name}: pane has another size`);
 }
 
+const widthOf = box => () => box.width + 2 * (Main.extensionManager.lookup(GLASS).stateObj._panes.get(box)?._shape.glass_grow_x ?? 0);
+
 /** Values over time, one per frame or so. */
 async function watch(read, ms) {
 	const values = [];
@@ -760,16 +762,31 @@ async function checkCalendar(dateMenu) {
 	});
 
 	await sleep(500);
+	const width = widthOf(menu.box);
+	const dateContent = menu.box.get_children().find(child => child.constructor.name !== 'GlassSurfacesPane');
+
 	menu.open();
 
 	const items = view.messages.map(message => message.get_parent());
-	const seen = await watch(() => items.map(item => item.opacity), 1200);
-	const shows = items.map((_item, index) => seen.findIndex(now => now[index] > 128));
+	const seen = await watch(() => [width(), items.map(item => item.opacity)], 1200);
+	const widths = seen.map(([w]) => w);
+	const shows = items.map((_item, index) => seen.findIndex(([, opacities]) => opacities[index] > 128));
 
+	check(Math.min(...widths) < menu.box.width * 0.5 && Math.max(...widths) > menu.box.width,
+		`motion: calendar melted from ${Math.min(...widths)} to ${Math.max(...widths)} of ${menu.box.width}`);
+	check(width() === menu.box.width && menu._boxPointer.opacity === 255 && dateContent.opacity === 255 && !dateContent.has_clip,
+		'motion: calendar did not rest');
 	check(shows.every((at, index) => !index || at > shows[index - 1]), `motion: notifications show at ${shows}`);
 	check(items.every(item => item.opacity === 255 && !item.translation_y), 'motion: notifications did not come home');
 	checkPane(menu.box, 'calendar');
 	await shoot('calendar');
+
+	menu.close();
+	await sleep(500);
+	menu.open();
+	await sleep(70);
+	await shoot('calendar-opening');
+	await sleep(900);
 
 	const group = view._notificationSourceToGroup.get(sources[0]);
 	const messages = () => group.get_children().map(item => item.child).filter(child => child?.has_style_class_name?.('message'));
@@ -800,6 +817,7 @@ async function checkCalendar(dateMenu) {
 	await sleep(60);
 	menu.close();
 	await sleep(500);
+	check(!menu._boxPointer.visible && !dateContent.has_clip, 'motion: calendar still visible or clipped after closing early');
 	check(items.every(item => item.opacity === 255 && !item.translation_y), 'motion: notifications stay hidden after closing early');
 	sources.forEach(source => source.destroy());
 	await sleep(400);
@@ -2581,12 +2599,36 @@ async function run() {
 	const { box: quickBox } = quickSettings.menu;
 	const { on: menuToggle, slider: sliderItem } = addControls(quickSettings);
 
+	const quickWidth = widthOf(quickBox);
+
 	quickSettings.menu.open();
-	const heights = await watch(() => quickBox.scale_y, 1100);
-	check(Math.min(...heights) < 0.99 && Math.max(...heights) > 1.002, `motion: menu went from ${Math.min(...heights)} to ${Math.max(...heights)}`);
+	const widths = await watch(quickWidth, 1100);
+	check(Math.min(...widths) < quickBox.width * 0.6 && Math.max(...widths) > quickBox.width,
+		`motion: menu went from ${Math.min(...widths)} to ${Math.max(...widths)} of ${quickBox.width}`);
+	check(quickWidth() === quickBox.width && quickSettings.menu._boxPointer.opacity === 255
+		&& quickSettings.menu._grid.opacity === 255 && !quickSettings.menu._grid.has_clip,
+		'motion: menu did not rest');
 	settled(quickBox, 'motion: menu');
 	checkPane(quickBox, 'quick settings');
 	await shoot('quick-settings');
+
+	// Closing halfway and reopening continues from where it is.
+	quickSettings.menu.close();
+	await sleep(70);
+	const halfway = quickWidth();
+	quickSettings.menu.open();
+	const back = await watch(quickWidth, 900);
+	check(halfway < quickBox.width && Math.abs(back[0] - halfway) < quickBox.width * 0.35,
+		`motion: menu jumped from ${halfway} to ${back[0]}`);
+	check(quickSettings.menu.isOpen && quickSettings.menu._boxPointer.opacity === 255 && !quickSettings.menu._grid.has_clip,
+		'motion: menu gone after turning around');
+	quickSettings.menu.close();
+	await sleep(500);
+	quickSettings.menu.open();
+	await sleep(70);
+	await shoot('quick-settings-opening');
+	await sleep(900);
+
 	menuToggle.menu.open();
 	const { box: subBox } = menuToggle.menu;
 	const drops = await watch(() => subBox.translation_y, 1300);
@@ -2688,11 +2730,12 @@ async function run() {
 	interfaceSettings.set_boolean('enable-animations', false);
 	await sleep(200);
 	quickSettings.menu.open();
-	check((await watch(() => quickBox.scale_y, 300)).every(scale => scale === 1), 'motion: not still without animations');
+	check(quickSettings.menu._boxPointer.opacity === 255 && quickWidth() === quickBox.width,
+		'motion: moves without animations');
+	quickSettings.menu.close();
+	check(!quickSettings.menu._boxPointer.visible, 'motion: closes slowly without animations');
 	interfaceSettings.reset('enable-animations');
 	await sleep(200);
-	quickSettings.menu.close();
-	await sleep(400);
 
 	await checkCalendar(dateMenu);
 
@@ -2717,6 +2760,60 @@ async function run() {
 	await shoot('notification');
 	notification.destroy();
 	await sleep(600);
+
+	// Notification popups can be moved to any corner or edge center.
+	const traySettings = Main.extensionManager.lookup(GLASS).stateObj._settings;
+	const checkBannerAt = async (position, shotName) => {
+		traySettings.set_string('notification-position', position);
+		await sleep(300);
+
+		const bannerSource = MessageTray.getSystemSource();
+		const note = new MessageTray.Notification({
+			source: bannerSource, title: 'Glass test', body: `Position: ${position}`, urgency: MessageTray.Urgency.CRITICAL,
+		});
+
+		bannerSource.addNotification(note);
+		await sleep(700);
+		checkPane(Main.messageTray._banner, `notification ${position}`);
+
+		const [bx, by] = Main.messageTray._banner.get_transformed_position();
+		const [bw, bh] = Main.messageTray._banner.get_transformed_size();
+		const area = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+		const [vertical, horizontal] = position.split('-');
+
+		if (horizontal === 'left') {
+			check(bx < area.x + 80, `${position}: banner x=${bx}, area.x=${area.x}`);
+		} else if (horizontal === 'right') {
+			check(bx + bw > area.x + area.width - 80, `${position}: banner right=${bx + bw}, area right=${area.x + area.width}`);
+		} else {
+			check(Math.abs(bx + bw / 2 - (area.x + area.width / 2)) < 20, `${position}: banner center=${bx + bw / 2}, area center=${area.x + area.width / 2}`);
+		}
+
+		if (vertical === 'top') {
+			check(by < area.y + 80, `${position}: banner y=${by}, area.y=${area.y}`);
+		} else {
+			check(by + bh > area.y + area.height - 80, `${position}: banner bottom=${by + bh}, area bottom=${area.y + area.height}`);
+		}
+
+		if (shotName) {
+			await shoot(shotName);
+		}
+
+		note.destroy();
+		await sleep(600);
+		check(Main.messageTray._bannerBin.translation_y === 0, `${position}: translation_y left at ${Main.messageTray._bannerBin.translation_y}`);
+	};
+
+	await checkBannerAt('top-right', 'notification-top-right');
+	await checkBannerAt('bottom-right', 'notification-bottom-right');
+	await checkBannerAt('top-left');
+	await checkBannerAt('bottom-left');
+	await checkBannerAt('bottom-center');
+	traySettings.reset('notification-position');
+	await sleep(300);
+	check(Main.messageTray._bannerBin.x_align === Clutter.ActorAlign.CENTER
+		&& Main.messageTray._bannerBin.y_align === Clutter.ActorAlign.START,
+		'notification-position: reset did not restore top-center');
 
 	Main.osdWindowManager.showAll(Gio.ThemedIcon.new('audio-volume-high-symbolic'), 'Speakers', 0.6, 1);
 	await poured(Main.osdWindowManager._osdWindows[0]._hbox, 'osd', 500);
@@ -2821,11 +2918,11 @@ async function run() {
 
 	settings.set_int('motion-strength', 0);
 	quickSettings.menu.open();
-	await sleep(60);
-	check(quickBox.scale_y === 1, 'settings: still swings');
+	const stillGrow = await watch(
+		() => Main.extensionManager.lookup(GLASS).stateObj._panes.get(quickBox)?._shape.glass_grow_x ?? 0, 600);
+	check(Math.max(...stillGrow) <= 0.5, `settings: still swings by ${Math.max(...stillGrow)}`);
 	check(quickSettings.menu._grid.get_children().every(item => item.translation_y === 0), 'settings: still a waterfall');
 	check(Main.extensionManager.lookup(GLASS).stateObj._motions.length === 2, 'settings: motions left');
-	await sleep(600);
 	quickSettings.menu.close();
 
 	for (const key of ['waterfall', 'window-pop', 'magic-lamp', 'folder-depth', 'motion-strength']) {
@@ -2854,10 +2951,20 @@ async function run() {
 	// Disabling leaves nothing behind, not even in the middle of a swing.
 	quickSettings.menu.open();
 	await sleep(60);
-	check(quickBox.scale_y !== 1, 'motion: nothing to interrupt');
+	check(quickWidth() !== quickBox.width, 'motion: nothing to interrupt');
 	Main.extensionManager.disableExtension(GLASS);
 	await sleep(150);
 	settled(quickBox, 'disabled');
+	check(quickSettings.menu._boxPointer.opacity === 255 && quickSettings.menu._grid.opacity === 255
+		&& !quickSettings.menu._grid.has_clip, 'disabled: quick settings left hidden or clipped');
+	check(!Object.hasOwn(quickSettings.menu._boxPointer, 'open')
+		&& !Object.hasOwn(quickSettings.menu._boxPointer, 'glassMargin'), 'disabled: box pointer still hooked');
+	check(!quickSettings.menu.box.get_children().some(child => child.constructor.name === 'GlassSurfacesPane'),
+		'disabled: pane left behind');
+	check(Main.messageTray._bannerBin.x_align === Clutter.ActorAlign.CENTER
+		&& Main.messageTray._bannerBin.y_align === Clutter.ActorAlign.START
+		&& Main.messageTray._bannerBin.translation_y === 0,
+		'disabled: bannerBin not restored');
 	check(quickSettings.menu._grid.get_children().every(item => item.translation_y === 0), 'disabled: controls left halfway');
 	quickSettings.menu.close();
 	await sleep(500);

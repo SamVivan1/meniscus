@@ -2,6 +2,7 @@
 import Clutter from 'gi://Clutter';
 
 import { Spring } from './liquid.js';
+import { perf } from './perf.js';
 
 const STIFFNESS = 500;
 const FADE_STIFFNESS = 1600;
@@ -37,9 +38,20 @@ export class Flight {
 			'destroy', () => {
 				flights.delete(actor);
 				this._timeline.stop();
+				this._endFg();
 			}, this);
 		flights.set(actor, this);
+		this._skipFirst = true;
+		this._fg = true;
+		perf.beginForeground();
 		this._timeline.start();
+	}
+
+	_endFg() {
+		if (this._fg) {
+			this._fg = false;
+			perf.endForeground();
+		}
 	}
 
 	/** Whether the Shell waits for it. */
@@ -87,6 +99,7 @@ export class Flight {
 
 	end() {
 		if (flights.delete(this._actor)) {
+			this._endFg();
 			this._timeline.stop();
 			this._actor.disconnectObject(this);
 			this._reset();
@@ -132,6 +145,14 @@ export class Flight {
 			this.end();
 			return;
 		}
+
+		if (this._skipFirst) {
+			this._skipFirst = false;
+			this.draw();
+			return;
+		}
+
+		perf.sample(seconds);
 
 		const fades = this.alpha.value !== this.alpha.target;
 

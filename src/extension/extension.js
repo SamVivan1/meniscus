@@ -9,6 +9,7 @@ import { Extension, InjectionManager } from 'resource:///org/gnome/shell/extensi
 import { ExtensionState } from 'resource:///org/gnome/shell/misc/extensionUtils.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Message, NotificationMessageGroup } from 'resource:///org/gnome/shell/ui/messageList.js';
+import * as MessageTray from 'resource:///org/gnome/shell/ui/messageTray.js';
 import { ModalDialog } from 'resource:///org/gnome/shell/ui/modalDialog.js';
 import { OsdWindow } from 'resource:///org/gnome/shell/ui/osdWindow.js';
 import { ScreenshotUI } from 'resource:///org/gnome/shell/ui/screenshot.js';
@@ -17,6 +18,7 @@ import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/wor
 
 import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
+import { Melt } from './capsule.js';
 import { FolderDepth } from './depth.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
@@ -25,15 +27,25 @@ import { Modules } from './modules.js';
 import { WindowMotion, motion } from './motion.js';
 import { PanelGlass } from './pills.js';
 import { GlassPane } from './pane.js';
+import { perf } from './perf.js';
 import { WindowPop } from './pop.js';
 import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
 
 // What a module looks after by itself. Anything else starts everything anew, which would close an open card.
-const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned'];
+const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness'];
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
+
+const BANNER_POSITIONS = {
+	'top-left': [Clutter.ActorAlign.START, Clutter.ActorAlign.START],
+	'top-center': [Clutter.ActorAlign.CENTER, Clutter.ActorAlign.START],
+	'top-right': [Clutter.ActorAlign.END, Clutter.ActorAlign.START],
+	'bottom-left': [Clutter.ActorAlign.START, Clutter.ActorAlign.END],
+	'bottom-center': [Clutter.ActorAlign.CENTER, Clutter.ActorAlign.END],
+	'bottom-right': [Clutter.ActorAlign.END, Clutter.ActorAlign.END],
+};
 
 /** Cuts off what lies below the notification above, which would otherwise shine through it. */
 function clipStacked(group, item) {
@@ -68,7 +80,13 @@ export default class GlassSurfacesExtension extends Extension {
 		this._panes = new Map();
 		this._injections = new InjectionManager();
 		this._settings = this.getSettings();
-		this._settings.connectObject('changed', (_settings, key) => LIVE_KEYS.includes(key) || this._sync(), this);
+		this._settings.connectObject('changed', (_settings, key) => {
+			if (key === 'adaptive-smoothness') {
+				perf.enabled = this._settings.get_boolean('adaptive-smoothness');
+			} else if (!LIVE_KEYS.includes(key)) {
+				this._sync();
+			}
+		}, this);
 
 		this._watchPower();
 		St.Settings.get().connectObject('notify::high-contrast', () => this._sync(), this);
@@ -119,6 +137,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 	_sync() {
 		this._clear();
+		perf.enabled = this._settings.get_boolean('adaptive-smoothness');
 		this._locked = Main.sessionMode.isLocked;
 
 		// Glass, docks and menus look through to the windows, so none of that is there until the password is.
@@ -126,6 +145,8 @@ export default class GlassSurfacesExtension extends Extension {
 			this._modules = new Modules(this._settings, this.path, true);
 			return;
 		}
+
+		this._positionNotifications();
 
 		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
 			const { monitors, primaryMonitor } = Main.layoutManager;
@@ -169,6 +190,88 @@ export default class GlassSurfacesExtension extends Extension {
 		if (activities?.visible && this._modules.inBar && this._settings.get_boolean('hide-workspaces')) {
 			activities.hide();
 			this._activities = activities;
+		}
+	}
+
+	_positionNotifications() {
+		const position = this._settings.get_string('notification-position');
+		const [xAlign, yAlign] = BANNER_POSITIONS[position] ?? BANNER_POSITIONS['top-center'];
+		const bannerBin = Main.messageTray._bannerBin;
+
+		bannerBin.x_align = xAlign;
+		bannerBin.y_align = yAlign;
+		bannerBin.translation_y = 0;
+		bannerBin.fixed_position_set = false;
+
+		if (yAlign === Clutter.ActorAlign.END) {
+			this._injections.overrideMethod(MessageTray.MessageTray.prototype, '_updateShowingNotification',
+				() => function () {
+					this._notification.acknowledged = true;
+					this._notification.playSound();
+
+					if (this._notification.urgency === MessageTray.Urgency.CRITICAL
+						|| this._notification.source.policy.forceExpanded) {
+						this._expandBanner(true);
+					}
+
+					const starting = this._notificationState === MessageTray.State.HIDDEN;
+
+					this._notificationState = MessageTray.State.SHOWING;
+					this._bannerBin.remove_all_transitions();
+					this._bannerBin.fixed_position_set = false;
+
+					if (starting) {
+						this._bannerBin.translation_y = this._banner.height || this._banner.get_preferred_height(-1)[1];
+					}
+
+					this._bannerBin.ease({
+						opacity: 255,
+						duration: MessageTray.ANIMATION_TIME,
+						mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+					});
+					this._bannerBin.set_pivot_point(0.5, 0.5);
+					this._bannerBin.scale_x = 0.9;
+					this._bannerBin.scale_y = 0.9;
+					this._bannerBin.ease({
+						translation_y: 0,
+						scale_x: 1,
+						scale_y: 1,
+						duration: MessageTray.ANIMATION_TIME,
+						mode: Clutter.AnimationMode.EASE_OUT_BACK,
+						onComplete: () => {
+							this._notificationState = MessageTray.State.SHOWN;
+							this._showNotificationCompleted();
+							this._updateState();
+						},
+					});
+				});
+			this._injections.overrideMethod(MessageTray.MessageTray.prototype, '_hideNotification',
+				() => function (animate) {
+					this._notificationFocusGrabber.ungrabFocus();
+					this._banner.disconnectObject(this);
+					this._resetNotificationLeftTimeout();
+					this._bannerBin.remove_all_transitions();
+
+					const duration = animate ? MessageTray.ANIMATION_TIME : 0;
+
+					this._notificationState = MessageTray.State.HIDING;
+					this._bannerBin.ease({
+						opacity: 0,
+						duration,
+						mode: Clutter.AnimationMode.EASE_OUT_BACK,
+					});
+					this._bannerBin.ease({
+						translation_y: this._bannerBin.height,
+						duration,
+						mode: Clutter.AnimationMode.EASE_OUT_BACK,
+						onStopped: () => {
+							this._bannerBin.translation_y = 0;
+							this._notificationState = MessageTray.State.HIDDEN;
+							this._hideNotificationCompleted();
+							this._updateState();
+						},
+					});
+				});
 		}
 	}
 
@@ -217,12 +320,20 @@ export default class GlassSurfacesExtension extends Extension {
 		// They hook the same methods, so they go in reverse order.
 		this._motions?.reverse().forEach(motion => motion.destroy());
 		this._motions = null;
+		this._melts?.forEach(melt => melt.destroy());
+		this._melts = [];
 		this._injections.clear();
 		this._messageGroups().forEach(group => group.get_children().forEach(item => {
 			item.disconnectObject(this);
 			item.remove_clip();
 		}));
-		Main.messageTray._bannerBin.disconnectObject(this);
+		const bannerBin = Main.messageTray._bannerBin;
+
+		bannerBin.disconnectObject(this);
+		bannerBin.x_align = Clutter.ActorAlign.CENTER;
+		bannerBin.y_align = Clutter.ActorAlign.START;
+		bannerBin.translation_y = 0;
+		bannerBin.fixed_position_set = false;
 		Main.overview.disconnectObject(this);
 		[...this._panes.values()].forEach(pane => pane.destroy());
 		this._panelBlur?.destroy();
@@ -243,6 +354,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._style = null;
 		this._docks?.forEach(dock => dock.remove());
 		this._docks = [];
+		perf.reset();
 	}
 
 	/** Blurred wallpaper instead of plain grey, wherever the Shell shows what is behind the workspaces. */
@@ -261,7 +373,13 @@ export default class GlassSurfacesExtension extends Extension {
 					original.apply(this, args);
 
 					if (!extension._switchWallpaper) {
-						extension._switchWallpaper = new BlurredWallpaper(...look);
+						extension._switchWallpaper = extension._wallpaper
+							? new Clutter.Clone({
+								source: extension._wallpaper,
+								width: global.screen_width,
+								height: global.screen_height,
+							})
+							: new BlurredWallpaper(...look);
 						Main.uiGroup.insert_child_above(extension._switchWallpaper, global.window_group);
 					}
 				});
@@ -290,6 +408,23 @@ export default class GlassSurfacesExtension extends Extension {
 			this._attach(target, pane => target.insert_child_at_index(pane, 0), options);
 
 		Main.uiGroup.add_style_class_name('glass-menus');
+
+		const { quickSettings, dateMenu } = Main.panel.statusArea;
+		const dateContent = dateMenu?.menu.box.get_children().find(child => !(child instanceof GlassPane));
+
+		this._melts = [
+			quickSettings && new Melt(quickSettings.menu, quickSettings.menu._grid),
+			dateMenu && dateContent && new Melt(dateMenu.menu, dateContent, dateMenu._clockDisplay),
+		].filter(Boolean);
+
+		// Pre-attach persistent panel menus so their first open avoids FBO cold-start.
+		if (quickSettings) {
+			this._attachMenu(quickSettings.menu._boxPointer);
+		}
+
+		if (dateMenu) {
+			this._attachMenu(dateMenu.menu._boxPointer);
+		}
 
 		// Menus and OSDs are created at any time, so they get their glass when first shown.
 		this._injections.overrideMethod(BoxPointer.BoxPointer.prototype, 'open',

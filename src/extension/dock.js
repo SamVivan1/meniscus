@@ -13,6 +13,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { DownloadsItem, DriveItem, TrashItem, sharpIcon } from './dockItems.js';
 import { Spring, bell, hop, wave } from './liquid.js';
 import { motionAllowed } from './motion.js';
+import { perf } from './perf.js';
 
 const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
 const MAX_LENGTH = 0.9; // of the monitor
@@ -575,8 +576,23 @@ export const LiquidDock = GObject.registerClass(
 			return item._hopping !== undefined;
 		}
 
+		_beginFg() {
+			if (!this._fg) {
+				this._fg = true;
+				perf.beginForeground();
+			}
+		}
+
+		_endFg() {
+			if (this._fg) {
+				this._fg = false;
+				perf.endForeground();
+			}
+		}
+
 		_wake() {
 			if (this._timeline && !this._timeline.is_playing()) {
+				this._beginFg();
 				this._timeline.start();
 			}
 		}
@@ -585,6 +601,7 @@ export const LiquidDock = GObject.registerClass(
 			if (!this.mapped) {
 				// Mapping wakes the dock again.
 				this._timeline.stop();
+				this._endFg();
 				return;
 			}
 
@@ -592,6 +609,8 @@ export const LiquidDock = GObject.registerClass(
 				// Laid out by the next frame, and not always with a signal: the box may be the same as before.
 				return;
 			}
+
+			perf.sample(seconds);
 
 			const still = !motionAllowed();
 			const liquid = this._pane && !still;
@@ -680,6 +699,7 @@ export const LiquidDock = GObject.registerClass(
 
 			if (rests) {
 				this._timeline.stop();
+				this._endFg();
 				this._onRest();
 			}
 		}
@@ -713,7 +733,18 @@ export const LiquidDock = GObject.registerClass(
 			const [x, y] = this._out;
 			const size = (this._vertical ? child.width : child.height) || 1;
 			// Grows from the foot of the icon; beyond it the button only reaches for the screen edge.
-			const foot = 0.5 - child.get_theme_node().get_padding(this._side) / size;
+			if (!child._footPaddingConnected) {
+				child._footPaddingConnected = true;
+				child.connect('style-changed', () => {
+					child._footPadding = undefined;
+				});
+			}
+
+			if (child._footPadding === undefined) {
+				child._footPadding = child.get_theme_node().get_padding(this._side);
+			}
+
+			const foot = 0.5 - child._footPadding / size;
 			const jump = this._motion(item).jump.value
 				- (item._hopping === undefined ? 0 : hop(item._hopping, HOP_TIME) * HOP_HEIGHT * this.iconSize * this._scale);
 
@@ -755,6 +786,7 @@ export const LiquidDock = GObject.registerClass(
 		}
 
 		_onDestroy() {
+			this._endFg();
 			this._timeline.stop();
 			this._timeline = null;
 			Main.overview.disconnectObject(this._root);

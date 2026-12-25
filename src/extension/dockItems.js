@@ -112,13 +112,85 @@ export const DownloadsItem = GObject.registerClass(
 		_init(path, grow) {
 			super._init(GLib.path_get_basename(path), GLib.filename_to_uri(path, null),
 				Gio.ThemedIcon.new('folder-download'), grow);
+
+			this._dir = Gio.File.new_for_uri(this.uri);
+			this._cachedFiles = undefined;
+			this._cachedMtime = null;
+
+			try {
+				this._monitor = this._dir.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
+				this._monitor.connect('changed', () => this._prefetchSoon());
+			} catch {
+				// Without directory monitoring, activate() checks mtime before reading.
+			}
+
+			this._idleId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+				this._idleId = 0;
+				this._prefetch();
+				return GLib.SOURCE_REMOVE;
+			});
+
+			this.connect('destroy', () => {
+				this._monitor?.cancel();
+
+				for (const name of ['_idleId', '_prefetchTimer']) {
+					if (this[name]) {
+						GLib.source_remove(this[name]);
+						this[name] = 0;
+					}
+				}
+			});
+		}
+
+		_prefetchSoon() {
+			if (this._prefetchTimer) {
+				GLib.source_remove(this._prefetchTimer);
+			}
+
+			this._prefetchTimer = GLib.timeout_add_once(GLib.PRIORITY_LOW, 300, () => {
+				this._prefetchTimer = 0;
+				this._prefetch();
+			});
+		}
+
+		async _folderMtime() {
+			try {
+				const info = await this._dir.query_info_async('time::modified',
+					Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_LOW, this._cancellable);
+
+				return info.get_attribute_uint64('time::modified');
+			} catch {
+				return null;
+			}
+		}
+
+		async _prefetch() {
+			try {
+				const mtime = await this._folderMtime();
+				const files = await this._latest();
+
+				if (!this._cancellable.is_cancelled()) {
+					this._cachedMtime = mtime;
+					this._cachedFiles = files;
+				}
+			} catch {
+				// Ignore errors during background prefetch.
+			}
 		}
 
 		async activate() {
 			let files = [];
 
 			try {
-				files = await this._latest();
+				const mtime = await this._folderMtime();
+
+				if (this._cachedFiles !== undefined && mtime !== null && mtime === this._cachedMtime) {
+					files = this._cachedFiles;
+				} else {
+					files = await this._latest();
+					this._cachedMtime = mtime;
+					this._cachedFiles = files;
+				}
 			} catch (error) {
 				if (error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
 					return;
@@ -135,7 +207,7 @@ export const DownloadsItem = GObject.registerClass(
 			this._openMenu(menu => {
 				for (const info of files) {
 					const name = info.get_display_name();
-					const uri = Gio.File.new_for_uri(this.uri).get_child(info.get_name()).get_uri();
+					const uri = this._dir.get_child(info.get_name()).get_uri();
 					const item = new PopupMenu.PopupImageMenuItem(name, info.get_icon());
 
 					item.label.add_style_class_name('dock-file');
@@ -150,7 +222,7 @@ export const DownloadsItem = GObject.registerClass(
 		}
 
 		async _latest() {
-			const folder = await Gio.File.new_for_uri(this.uri).enumerate_children_async(
+			const folder = await this._dir.enumerate_children_async(
 				'standard::name,standard::display-name,standard::icon,standard::is-hidden,time::modified',
 				Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable);
 			const files = [];

@@ -10,6 +10,7 @@ import Cairo from 'cairo';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Capsule } from './capsule.js';
+import { perf } from './perf.js';
 import { arrange, format, full, highest, level, part, short, widest } from './readings.js';
 import { CATEGORIES, Sensors } from './sensors.js';
 
@@ -20,7 +21,6 @@ const NOTES = { network: ' ↓', storage: ' free', system: 'load' };
 const HISTORY = 40;
 // Speeds take two readings, and nobody wants to wait a whole interval for the first.
 const SECOND_LOOK = 700;
-const UNFOLD = 260;
 
 function line(style = '') {
 	const label = new St.Label({ style_class: style, y_align: Clutter.ActorAlign.CENTER });
@@ -316,6 +316,13 @@ export class Vitals {
 
 		if (soon) {
 			this._lookAgain();
+
+			if (this._capsule.menu.isOpen && !this._category) {
+				this._prefetchId = GLib.timeout_add_once(GLib.PRIORITY_LOW, 250, () => {
+					this._prefetchId = 0;
+					this._prefetchDetails();
+				});
+			}
 		}
 	}
 
@@ -331,11 +338,44 @@ export class Vitals {
 	}
 
 	_stop() {
-		for (const name of ['_timer', '_second']) {
+		for (const name of ['_timer', '_second', '_prefetchId', '_deferId']) {
 			if (this[name]) {
 				GLib.source_remove(this[name]);
 				this[name] = null;
 			}
+		}
+	}
+
+	async _prefetchDetails() {
+		if (!this._capsule.menu.isOpen || this._category || this._sensors.gone) {
+			return;
+		}
+
+		if (this._reading) {
+			this._prefetchPending = true;
+			return;
+		}
+
+		this._reading = true;
+
+		const all = new Map(Object.keys(CATEGORIES).map(category => [category, null]));
+		const rows = await this._sensors.read(all);
+
+		this._reading = false;
+
+		if (this._sensors.gone) {
+			return;
+		}
+
+		rows.forEach((row, id) => this._rows.set(id, row));
+
+		if (this._capsule.menu.isOpen && this._category) {
+			this._page.update();
+		}
+
+		if (this._missed) {
+			this._missed = false;
+			this._refresh();
 		}
 	}
 
@@ -373,6 +413,15 @@ export class Vitals {
 	}
 
 	async _refresh(extra = []) {
+		// Defer background polling while a foreground animation is running.
+		if (perf.foregroundBusy && this._sensors.ready && !extra.length) {
+			this._deferId ||= GLib.timeout_add_once(GLib.PRIORITY_LOW, 250, () => {
+				this._deferId = null;
+				this._refresh();
+			});
+			return;
+		}
+
 		// A chip that takes longer than the interval must not pile up readings.
 		if (this._reading) {
 			this._missed = true;
@@ -403,6 +452,9 @@ export class Vitals {
 		if (this._missed) {
 			this._missed = false;
 			this._refresh();
+		} else if (this._prefetchPending) {
+			this._prefetchPending = false;
+			this._prefetchDetails();
 		}
 	}
 
@@ -518,9 +570,9 @@ export class Vitals {
 	/** @param {string | null} category null for the tiles */
 	_showPage(category, animate = true) {
 		const pages = this._pages;
-		const from = pages.height;
 		const { key_focus: focus } = global.stage;
 		const focused = focus && pages.contains(focus);
+		const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 
 		this._category = category;
 		pages.remove_all_transitions();
@@ -535,14 +587,14 @@ export class Vitals {
 		}
 
 		if (animate) {
-			const to = pages.get_preferred_height(pages.width)[1];
-
-			pages.height = from;
-			pages.ease({
-				height: to, duration: UNFOLD, mode: Clutter.AnimationMode.EASE_OUT_CUBIC, onComplete: () => (pages.height = -1),
-			});
 			this._page.actor.opacity = 0;
-			this._page.actor.ease({ opacity: 255, duration: UNFOLD, mode: Clutter.AnimationMode.EASE_OUT_QUAD });
+			this._page.actor.translation_x = (category ? 16 : -16) * scale;
+			this._page.actor.ease({
+				opacity: 255,
+				translation_x: 0,
+				duration: 220,
+				mode: Clutter.AnimationMode.EASE_OUT_CUBIC,
+			});
 			this._refresh();
 			this._lookAgain();
 		}
@@ -694,6 +746,8 @@ export class Vitals {
 			actor,
 			update: () => {
 				const rows = [...this._rows.values()].filter(row => row.category === category);
+
+				scroll.style = rows.length ? '' : 'min-height: 240px;';
 
 				if (rows.map(({ id }) => id).join() !== shown) {
 					shown = rows.map(({ id }) => id).join();

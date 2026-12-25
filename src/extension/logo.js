@@ -85,14 +85,47 @@ export class Logo {
 		this._capsule.add_child(icon);
 		this._fill(this._capsule.card);
 		this._capsule.menu.connect('open-state-changed', (_menu, opened) => opened && this._refresh());
-		this._loadRecent();
+		this._recentFile = Gio.File.new_for_path(`${GLib.get_user_data_dir()}/recently-used.xbel`);
+
+		try {
+			this._recentMonitor = this._recentFile.monitor_file(Gio.FileMonitorFlags.NONE, this._cancellable);
+			this._recentMonitor.connect('changed', () => this._loadRecentSoon());
+		} catch {
+			// Fall back to loading on menu open.
+		}
+
+		this._recentIdleId = GLib.idle_add(GLib.PRIORITY_LOW, () => {
+			this._recentIdleId = 0;
+			this._loadRecent();
+			return GLib.SOURCE_REMOVE;
+		});
 		Main.panel.addToStatusArea('glass-surfaces-logo', this._capsule, 0, 'left');
 	}
 
 	destroy() {
 		this._cancellable.cancel();
+		this._recentMonitor?.cancel();
+
+		for (const name of ['_recentIdleId', '_recentTimer']) {
+			if (this[name]) {
+				GLib.source_remove(this[name]);
+				this[name] = 0;
+			}
+		}
+
 		this._dialog?.destroy();
 		this._capsule.destroy();
+	}
+
+	_loadRecentSoon() {
+		if (this._recentTimer) {
+			GLib.source_remove(this._recentTimer);
+		}
+
+		this._recentTimer = GLib.timeout_add_once(GLib.PRIORITY_LOW, 500, () => {
+			this._recentTimer = 0;
+			this._loadRecent();
+		});
 	}
 
 	_fill(card) {
@@ -169,7 +202,11 @@ export class Logo {
 
 	_refresh() {
 		SystemActions.getDefault().forceUpdate();
-		this._loadRecent();
+
+		if (!this._recentMonitor || this._etag === undefined) {
+			this._loadRecent();
+		}
+
 		this._running.menu.removeAll();
 
 		for (const app of Shell.AppSystem.get_default().get_running()) {
@@ -217,8 +254,7 @@ export class Logo {
 	// GTK keeps this list, but the Shell has no GTK to ask.
 	async _loadRecent() {
 		try {
-			const [contents, etag] = await Gio.File.new_for_path(`${GLib.get_user_data_dir()}/recently-used.xbel`)
-				.load_contents_async(this._cancellable);
+			const [contents, etag] = await this._recentFile.load_contents_async(this._cancellable);
 
 			// A long list takes a good part of a frame to read.
 			if (etag === this._etag) {

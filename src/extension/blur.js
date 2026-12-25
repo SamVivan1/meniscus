@@ -23,7 +23,10 @@ export const BlurredWallpaper = GObject.registerClass(
 			this._managers = Main.layoutManager.monitors.map(({ index, x, y, width, height }) => {
 				const container = new Clutter.Actor({ x, y, width, height, clip_to_allocation: true });
 
-				container.add_effect(blurEffect(radius, brightness));
+				if (radius > 0 || brightness < 1) {
+					container.add_effect(blurEffect(radius, brightness));
+				}
+
 				this.add_child(container);
 				return new Background.BackgroundManager({ container, monitorIndex: index, controlPosition: false });
 			});
