@@ -25,7 +25,6 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | **Motion on springs** | Windows open and close on a spring. What you press gives and swings back. Lists come in one by one, like a waterfall, and one highlight glides over them, also in the sidebars and menus of GTK 4 apps |
 | **Depth** | Open an app folder and everything behind it draws back and out of focus |
 | **Blurred backgrounds** | The overview, the app grid and, if you like, a strip behind the top bar, in place of Blur my Shell |
-| **Ambient wallpaper** | Subtle live breathing, drift and rim shimmer over the built-in Meniscus wallpaper (`bloom-dark.jpg` / `bloom-light.jpg`) or your own active desktop wallpaper; off by default so static wallpapers cost 0% extra GPU, and pauses when hidden or on battery |
 | **Every kind of app** | GTK 2, 3, 4 and libadwaita, also as Flatpak and Snap, in dark and light, with your accent color |
 | **Considerate** | Solid under High Contrast, still with Reduced Motion or without animations, and can spare the graphics card when you choose to save power |
 
@@ -141,10 +140,6 @@ Switch with *Dark Style* in Quick Settings. Everything follows at once: the Shel
 
 *Save power* in the settings can show only the blurred wallpaper through window glass, without the windows behind them. That asks less of the graphics card. It is off by default; choose *On battery* to do it whenever the charger is out, or *Always*.
 
-### Ambient wallpaper
-
-*Ambient wallpaper* in the settings paints a folded, translucent glass bloom behind the desktop with one shader per monitor, with no image, video or extra process. It is off by default. *Motion* sets its speed, and 0 holds it still. It freezes in the overview and under a focused maximized or full-screen window, pauses under open glass menus, drops to 5 frames a second with the simpler shader on battery and stops when the graphics card is under heavy load, animations are off or High Contrast is on.
-
 ### Less motion
 
 *Settings → Accessibility → Seeing → Reduced Motion* stops the springs, the waterfall, the magic lamp and the drawing back behind folders. High Contrast, in the same place, makes everything solid.
@@ -158,7 +153,6 @@ gnome-extensions prefs glass-surfaces@samvivan
 | Page | What you can change |
 | --- | --- |
 | **Glass: General** | Follow Dark Style, and whether and when to save power |
-| **Glass: Wallpaper** | The ambient wallpaper and its motion |
 | **Glass: Blur** | Blur behind the overview, its strength and brightness, and a blurred strip behind all of the top bar |
 | **Dock: Dock** | The dock itself, its edge of the screen, one on every monitor, icon size, growth below the pointer, notification badges |
 | **Dock: Items** | Downloads, mounted drives and Trash |
@@ -219,7 +213,6 @@ To remove, run `./install.sh` and choose *Remove*. It brings back the theme, ext
 - If the extension is turned off while the screen is locked, over SSH for example, apps stay see-through until the next login.
 - Apps that paint a solid background (browsers, Electron, games) stay solid and cost nothing. Toasts, the status bar of Files and GTK 3 popovers are nearly solid, because blur does not reach them.
 - Moving a window over three others at 1600x1000 takes about 32% of a Radeon 760M, 27% when only the wallpaper shows behind windows, and 17% without glass. A still desktop takes none, also with every part of the top bar on. Music that plays takes 0.3%, and the open card of vitals 1 to 2%.
-- The ambient wallpaper is off by default. On the same 1600x1000 test desktop it takes about 7% of the GPU at 10 frames a second, and 3 to 4% at 5 frames a second with the simpler shader on battery.
 - Only GNOME 51 is supported and tested.
 - The lock screen keeps the blur that GNOME itself puts there.
 - Vitals has been tried on AMD graphics and one battery. Intel and NVIDIA graphics, fans and several batteries are written after their documentation.

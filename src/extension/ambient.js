@@ -3,7 +3,6 @@
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
 import Gio from 'gi://Gio';
-import Graphene from 'gi://Graphene';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import Meta from 'gi://Meta';
@@ -29,15 +28,57 @@ const BLOOM_URI = {
 
 function resolveWallpaperUri(source, dark, backgroundSettings) {
 	if (source === 'current' && backgroundSettings) {
-		const key = dark ? 'picture-uri-dark' : 'picture-uri';
-		const raw = backgroundSettings.get_string(key) || backgroundSettings.get_string('picture-uri');
+		const keys = dark ? ['picture-uri-dark', 'picture-uri'] : ['picture-uri'];
 
-		if (raw && raw.trim()) {
-			return raw.trim();
+		for (const key of keys) {
+			const raw = backgroundSettings.get_string(key);
+
+			if (!raw || !raw.trim()) {
+				continue;
+			}
+
+			try {
+				const file = Gio.File.new_for_commandline_arg(raw.trim());
+
+				if (file.query_exists(null)) {
+					return file.get_uri();
+				}
+			} catch {
+				// Invalid URI or path; try the next fallback.
+			}
 		}
 	}
 
 	return dark >= 0.5 ? BLOOM_URI.dark : BLOOM_URI.light;
+}
+
+function insertAboveBackground(container, surface, anchor = null) {
+	if (anchor && anchor.get_parent() === container) {
+		container.insert_child_above(surface, anchor);
+		return;
+	}
+
+	let lastBackground = null;
+
+	for (const child of container.get_children()) {
+		if (child instanceof Meta.BackgroundActor) {
+			lastBackground = child;
+		}
+	}
+
+	if (lastBackground) {
+		container.insert_child_above(surface, lastBackground);
+	} else {
+		container.insert_child_at_index(surface, 0);
+	}
+}
+
+function restackAboveBackground(container, surface, anchor) {
+	if (!anchor || surface.get_parent() !== container || anchor.get_parent() !== container) {
+		return;
+	}
+
+	container.set_child_above_sibling(surface, anchor);
 }
 
 const DEFAULTS = {
@@ -47,6 +88,11 @@ const DEFAULTS = {
 	ambient_quality: 1,
 	ambient_width: 1600,
 	ambient_height: 1000,
+	ambient_radius: 0,
+	ambient_clip_x: 0,
+	ambient_clip_y: 0,
+	ambient_clip_w: 1,
+	ambient_clip_h: 1,
 };
 
 const DECLARATIONS = `
@@ -56,6 +102,11 @@ uniform float ambient_dark;
 uniform float ambient_quality;
 uniform float ambient_width;
 uniform float ambient_height;
+uniform float ambient_radius;
+uniform float ambient_clip_x;
+uniform float ambient_clip_y;
+uniform float ambient_clip_w;
+uniform float ambient_clip_h;
 `;
 
 const FRAGMENT = `
@@ -100,7 +151,20 @@ if (quality > 0.5) {
 	col += noise / 255.0;
 }
 
-cogl_color_out = vec4(clamp(col, 0.0, 1.0), 1.0) * cogl_color_in.a;
+float mask = 1.0;
+if (ambient_radius > 0.0 || ambient_clip_x > 0.0 || ambient_clip_y > 0.0 || ambient_clip_w < 1.0 || ambient_clip_h < 1.0) {
+	vec2 size = vec2(ambient_width, ambient_height);
+	vec2 p = uv * size;
+	vec2 rMin = vec2(ambient_clip_x, ambient_clip_y) * size;
+	vec2 rSize = vec2(ambient_clip_w, ambient_clip_h) * size;
+	vec2 halfSize = rSize * 0.5;
+	vec2 center = rMin + halfSize;
+	float r = min(ambient_radius, min(halfSize.x, halfSize.y));
+	vec2 q = abs(p - center) - (halfSize - vec2(r));
+	float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+	mask = 1.0 - smoothstep(-0.75, 0.75, dist);
+}
+cogl_color_out = vec4(clamp(col, 0.0, 1.0), 1.0) * (cogl_color_in.a * mask);
 `;
 
 let snippet = null;
@@ -155,25 +219,68 @@ const AmbientEffect = GObject.registerClass(
 /** One monitor-sized piece of wallpaper. Fills its allocation when `fill` is set. */
 export const AmbientSurface = GObject.registerClass(
 	class GlassSurfacesAmbientSurface extends St.Bin {
-		_init({ width = 0, height = 0, fill = false, monitorIndex = -1 } = {}) {
-			super._init({
-				width,
-				height,
+		_init({ width = 0, height = 0, fill = false, monitorIndex = -1, uri = null } = {}) {
+			const params = {
 				x_expand: fill,
 				y_expand: fill,
 				reactive: false,
-			});
+			};
 
+			if (!fill) {
+				params.width = width;
+				params.height = height;
+			}
+
+			super._init(params);
+
+			this._fill = Boolean(fill);
 			this.monitorIndex = monitorIndex;
 			this.snapshot = false;
 			this._fallback = { width: width || 1, height: height || 1 };
 			this._frame = { time: 0, dark: 1, quality: 1 };
+			this._clip = { radius: 0, x: 0, y: 0, w: 1, h: 1 };
 			this._uniforms = { ...DEFAULTS };
 			this._imageUri = null;
 			this._effect = new AmbientEffect();
 			this.add_effect(this._effect);
-			this._applyImage(BLOOM_URI.dark);
+			this._applyImage(uri ?? BLOOM_URI.dark);
 			this.connect('notify::allocation', () => this._sync());
+		}
+
+		vfunc_get_preferred_width(forHeight) {
+			if (this._fill) {
+				return [0, 0];
+			}
+
+			return super.vfunc_get_preferred_width(forHeight);
+		}
+
+		vfunc_get_preferred_height(forWidth) {
+			if (this._fill) {
+				return [0, 0];
+			}
+
+			return super.vfunc_get_preferred_height(forWidth);
+		}
+
+		setClip(radius, rect = null, monitor = null) {
+			const nextRadius = Math.max(0, radius || 0);
+
+			if (rect && monitor && monitor.width > 0 && monitor.height > 0) {
+				this._clip.radius = nextRadius;
+				this._clip.x = (rect.x - monitor.x) / monitor.width;
+				this._clip.y = (rect.y - monitor.y) / monitor.height;
+				this._clip.w = rect.width / monitor.width;
+				this._clip.h = rect.height / monitor.height;
+			} else {
+				this._clip.radius = nextRadius;
+				this._clip.x = 0;
+				this._clip.y = 0;
+				this._clip.w = 1;
+				this._clip.h = 1;
+			}
+
+			this._sync();
 		}
 
 		_applyImage(uri) {
@@ -211,6 +318,11 @@ export const AmbientSurface = GObject.registerClass(
 			this._uniforms.ambient_quality = this._frame.quality;
 			this._uniforms.ambient_width = width;
 			this._uniforms.ambient_height = height;
+			this._uniforms.ambient_radius = this._clip.radius;
+			this._uniforms.ambient_clip_x = this._clip.x;
+			this._uniforms.ambient_clip_y = this._clip.y;
+			this._uniforms.ambient_clip_w = this._clip.w;
+			this._uniforms.ambient_clip_h = this._clip.h;
 			this._effect?.setUniforms(this._uniforms);
 		}
 	}
@@ -289,12 +401,23 @@ export class AmbientWallpaper {
 				width: monitor.width,
 				height: monitor.height,
 				monitorIndex: monitor.index,
+				uri: this._uri,
 			});
+			const bgManager = Main.layoutManager._bgManagers?.[monitor.index];
 
 			surface.set_position(monitor.x, monitor.y);
 			surface.setFrame(this._currentTime(), this._dark, this._quality, this._uri);
 			this._register(surface);
-			this._backgroundGroup.add_child(surface);
+			insertAboveBackground(this._backgroundGroup, surface, bgManager?.backgroundActor ?? null);
+
+			if (bgManager) {
+				bgManager.connectObject('changed', () => {
+					restackAboveBackground(this._backgroundGroup, surface, bgManager.backgroundActor);
+				}, surface);
+				surface.connect('destroy', () => {
+					bgManager.disconnectObject(surface);
+				});
+			}
 		}
 	}
 
@@ -305,17 +428,23 @@ export class AmbientWallpaper {
 		});
 	}
 
-	attachSurface(container, { monitorIndex = -1, width = 0, height = 0, fill = false, snapshot = false } = {}) {
+	attachSurface(container, { monitorIndex = -1, width = 0, height = 0, fill = false, snapshot = false, anchor = null, belowOverlays = false } = {}) {
 		if (this._destroyed) {
 			return null;
 		}
 
-		const surface = new AmbientSurface({ width, height, fill, monitorIndex });
+		const surface = new AmbientSurface({ width, height, fill, monitorIndex, uri: this._uri });
 
 		surface.snapshot = snapshot;
 		surface.setFrame(this._currentTime(), this._dark, this._quality, this._uri);
 		this._register(surface);
-		container.add_child(surface);
+
+		if (belowOverlays) {
+			insertAboveBackground(container, surface, anchor);
+		} else {
+			container.add_child(surface);
+		}
+
 		return surface;
 	}
 
@@ -328,12 +457,14 @@ export class AmbientWallpaper {
 
 		this._workspaceGroups.add(container);
 		const monitor = this._monitors.find(({ index }) => index === monitorIndex);
-		const surface = this.attachSurface(workspace._backgroundGroup, {
+		const surface = this.attachSurface(container, {
 			monitorIndex,
 			width: monitor?.width ?? 1,
 			height: monitor?.height ?? 1,
 			fill: true,
 			snapshot: true,
+			anchor: workspace._bgManager?.backgroundActor ?? null,
+			belowOverlays: true,
 		});
 
 		if (!surface) {
@@ -342,28 +473,21 @@ export class AmbientWallpaper {
 
 		const syncClip = () => {
 			try {
-				const content = workspace._bgManager?.backgroundActor?.content;
+				const radius = workspace._bgManager?.backgroundActor?.content?.rounded_clip_radius ?? 0;
 
-				if (content && 'rounded_clip_radius' in content && 'rounded_clip_radius' in surface) {
-					surface.rounded_clip_radius = content.rounded_clip_radius;
-				}
-
-				if (workspace._workarea && monitor && typeof surface.set_rounded_clip_bounds === 'function') {
-					const rect = new Graphene.Rect();
-
-					rect.origin.x = workspace._workarea.x - monitor.x;
-					rect.origin.y = workspace._workarea.y - monitor.y;
-					rect.size.width = workspace._workarea.width;
-					rect.size.height = workspace._workarea.height;
-					surface.set_rounded_clip_bounds(rect);
-				}
+				surface.setClip(radius, workspace._workarea ?? null, monitor ?? null);
 			} catch {
-				// An older Shell without rounded clips leaves the card square inside the same clip.
+				// Leave the card unclipped if the Shell does not expose rounded clips.
 			}
 		};
 
+		const onBackgroundChanged = () => {
+			restackAboveBackground(container, surface, workspace._bgManager?.backgroundActor ?? null);
+			syncClip();
+		};
+
 		workspace._stateAdjustment?.connectObject('notify::value', syncClip, surface);
-		workspace._bgManager?.connectObject('changed', syncClip, surface);
+		workspace._bgManager?.connectObject('changed', onBackgroundChanged, surface);
 		global.display.connectObject('workareas-changed', syncClip, surface);
 		surface.connect('destroy', () => {
 			workspace._stateAdjustment?.disconnectObject(surface);

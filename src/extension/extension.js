@@ -35,7 +35,9 @@ import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
 
 // What a module looks after by itself. Anything else starts everything anew, which would close an open card.
-const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion'];
+const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source'];
+// Temporarily disabled while the ambient wallpaper effect is being reworked.
+const AMBIENT_WALLPAPER_ENABLED = false;
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
@@ -314,7 +316,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 	/** An optional wallpaper failure leaves the rest of the glass working. */
 	_startAmbient() {
-		if (!this._settings.get_boolean('ambient-wallpaper')) {
+		if (!AMBIENT_WALLPAPER_ENABLED || !this._settings.get_boolean('ambient-wallpaper')) {
 			return;
 		}
 

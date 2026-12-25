@@ -2566,6 +2566,8 @@ async function checkAmbient() {
 
 	check(!settings.get_boolean('ambient-wallpaper'), 'ambient: on by default');
 	check(!extension._ambient, 'ambient: there before it is on');
+	const overlay = new Clutter.Actor();
+	Main.layoutManager._backgroundGroup.add_child(overlay);
 	settings.set_boolean('ambient-wallpaper', true);
 	await sleep(900);
 
@@ -2583,6 +2585,9 @@ async function checkAmbient() {
 		&& surface.get_parent() === controller._backgroundGroup);
 	check(desktop.length === monitors.length, `ambient: ${desktop.length} surfaces for ${monitors.length} monitors`);
 
+	const bgChildren = controller._backgroundGroup.get_children();
+	const overlayIndex = bgChildren.indexOf(overlay);
+
 	for (const monitor of monitors) {
 		const surface = desktop.find(candidate => candidate.monitorIndex === monitor.index);
 		check(surface && surface.get_parent() === controller._backgroundGroup, `ambient: no surface for monitor ${monitor.index}`);
@@ -2591,11 +2596,13 @@ async function checkAmbient() {
 		const [x, y] = surface.get_transformed_position();
 		check(Math.abs(x - monitor.x) < 1 && Math.abs(y - monitor.y) < 1,
 			`ambient: monitor ${monitor.index} surface at ${x},${y}, not ${monitor.x},${monitor.y}`);
-		const native = controller._backgroundGroup.get_children().findIndex(child => child instanceof Meta.BackgroundActor);
-		const index = controller._backgroundGroup.get_children().indexOf(surface);
+		const native = bgChildren.findIndex(child => child instanceof Meta.BackgroundActor);
+		const index = bgChildren.indexOf(surface);
 		check(native >= 0 && index > native, `ambient: monitor ${monitor.index} surface at ${index} is not above background ${native}`);
+		check(overlayIndex > index, `ambient: monitor ${monitor.index} surface at ${index} covered overlay at ${overlayIndex}`);
 		check(surface.visible && surface.opacity === 255, `ambient: monitor ${monitor.index} surface is hidden`);
 	}
+	overlay.destroy();
 	check(desktop.every(surface => surface._uniforms.ambient_dark === (GLib.getenv('VARIANT') === 'Dark' ? 1 : 0)),
 		'ambient: palette is for the other style');
 	check(controller._quality === 1 && desktop.every(surface => surface._uniforms.ambient_quality === 1),
@@ -2648,10 +2655,20 @@ async function checkAmbient() {
 		check(surface.snapshot, 'ambient: workspace card is not a snapshot');
 		const [x, y] = surface.get_transformed_position();
 		check(surface.mapped && x === 0 || x >= 0, `ambient: workspace card surface is at ${x},${y}`);
-		const content = card._bgManager?.backgroundActor?.content;
-		if (content && 'rounded_clip_radius' in content && 'rounded_clip_radius' in surface) {
-			check(Math.abs(surface.rounded_clip_radius - content.rounded_clip_radius) < 0.1,
-				`ambient: workspace card radius ${surface.rounded_clip_radius} is not ${content.rounded_clip_radius}`);
+		const bgActor = card._bgManager?.backgroundActor;
+		const monitor = monitors.find(({ index }) => index === surface.monitorIndex) ?? monitors[0];
+		if (bgActor) {
+			check(Math.abs(surface.width - bgActor.width) <= 2 && Math.abs(surface.height - bgActor.height) <= 2,
+				`ambient: workspace card surface is ${surface.width}x${surface.height}, background actor is ${bgActor.width}x${bgActor.height}`);
+		}
+		if (monitor) {
+			check(surface.width < monitor.width,
+				`ambient: workspace card surface width ${surface.width} was not shrunk below monitor width ${monitor.width}`);
+		}
+		const content = bgActor?.content;
+		if (content && 'rounded_clip_radius' in content && content.rounded_clip_radius > 0) {
+			check(surface._uniforms.ambient_radius > 0,
+				`ambient: workspace card radius uniform is ${surface._uniforms.ambient_radius}, expected > 0`);
 		}
 	}
 
@@ -2659,6 +2676,27 @@ async function checkAmbient() {
 	check(controller._time === frozen, 'ambient: time moved in the overview');
 	await shoot('ambient-overview');
 	await sleep(300);
+
+	// App Grid shrinks the workspace card into a thumbnail strip without squishing its aspect ratio.
+	Main.overview.dash.showAppsButton.checked = true;
+	await sleep(1200);
+	for (const card of backgrounds()) {
+		const [surface] = ambientChildren(card._backgroundGroup);
+		const monitor = monitors.find(({ index }) => index === surface?.monitorIndex) ?? monitors[0];
+		if (!surface || !monitor) {
+			continue;
+		}
+		const [tw, th] = surface.get_transformed_size();
+		check(tw < monitor.width * 0.6,
+			`ambient: app grid workspace card width ${tw} is too wide for monitor ${monitor.width}`);
+		const surfaceAspect = tw / Math.max(th, 1);
+		const monitorAspect = monitor.width / Math.max(monitor.height, 1);
+		check(Math.abs(surfaceAspect - monitorAspect) < 0.2,
+			`ambient: app grid workspace card aspect ${surfaceAspect.toFixed(2)} does not match monitor ${monitorAspect.toFixed(2)}`);
+	}
+	await shoot('ambient-app-grid');
+	Main.overview.dash.showAppsButton.checked = false;
+	await sleep(600);
 
 	Main.overview.hide();
 	await sleep(1100);

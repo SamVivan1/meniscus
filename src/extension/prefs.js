@@ -88,6 +88,8 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(items, 'show-drives', 'Mounted drives', 'Right click to eject');
 		addSwitch(items, 'show-trash', 'Trash');
 
+		// Temporarily hidden while the ambient wallpaper effect is being reworked.
+		const AMBIENT_WALLPAPER_ENABLED = false;
 		const wallpaper = new Adw.PreferencesGroup({
 			title: 'Wallpaper',
 			description: 'Subtle live breathing, drift and rim shimmer over the built-in Meniscus wallpaper or your own; rests on battery, in the overview and under full-screen windows',
@@ -170,7 +172,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		});
 
 		for (const [title, icon_name, groups] of [
-			['Glass', 'preferences-desktop-appearance-symbolic', [general, wallpaper, blur, motion]],
+			['Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion]],
 			['Dock', 'view-app-grid-symbolic', [dock, items]],
 			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
 		]) {
