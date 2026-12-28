@@ -663,3 +663,214 @@
   font-weight: 700;
   font-feature-settings: "tnum";
 }
+
+/* Dynamic Island around the top bar clock, and its hover pop-down card. */
+.glass-island-clock {
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.glass-island-compact {
+  spacing: 7px;
+}
+
+.glass-island-icon {
+  icon-size: 15px;
+}
+
+.glass-island-pill.hot .glass-island-icon,
+.glass-island-pill.hot .glass-island-status {
+  color: #ff5a4d;
+}
+
+.light .glass-island-pill.hot .glass-island-icon,
+.light .glass-island-pill.hot .glass-island-status {
+  color: #c01c14;
+}
+
+.glass-island-title {
+  font-weight: 600;
+  max-width: 170px;
+}
+
+.glass-island-status {
+  font-size: 0.9em;
+  font-weight: 600;
+}
+
+.glass-island-battery-badge {
+  spacing: 4px;
+}
+
+.glass-island-battery-text {
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  font-size: 0.92em;
+}
+
+.glass-island-battery-badge.good .glass-island-battery-text,
+.glass-island-ring.good,
+.glass-island-icon-badge.good StIcon {
+  color: #34d399;
+}
+
+.glass-island-battery-badge.warm .glass-island-battery-text,
+.glass-island-ring.warm,
+.glass-island-icon-badge.warm StIcon {
+  color: #ff9f2e;
+}
+
+.glass-island-battery-badge.hot .glass-island-battery-text,
+.glass-island-ring.hot,
+.glass-island-icon-badge.hot StIcon {
+  color: #ff5a4d;
+}
+
+.light .glass-island-battery-badge.good .glass-island-battery-text,
+.light .glass-island-ring.good,
+.light .glass-island-icon-badge.good StIcon {
+  color: #0b8545;
+}
+
+.light .glass-island-battery-badge.warm .glass-island-battery-text,
+.light .glass-island-ring.warm,
+.light .glass-island-icon-badge.warm StIcon {
+  color: #9a4b00;
+}
+
+.light .glass-island-battery-badge.hot .glass-island-battery-text,
+.light .glass-island-ring.hot,
+.light .glass-island-icon-badge.hot StIcon {
+  color: #c01c14;
+}
+
+.glass-island-ring {
+  width: 44px;
+  height: 44px;
+}
+
+.glass-island-ring.compact {
+  width: 16px;
+  height: 16px;
+}
+
+.glass-island-ring-label {
+  font-size: 8.5pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.glass-island-card {
+  border-radius: 26px !important;
+  padding: 14px 16px !important;
+}
+
+.glass-island-card-body {
+  spacing: 12px;
+}
+
+.glass-island-card-head {
+  spacing: 12px;
+}
+
+.glass-island-icon-badge {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  background-color: rgba(128, 128, 128, 0.22);
+}
+
+.glass-island-icon-badge.good {
+  background-color: rgba(52, 211, 153, 0.18);
+}
+
+.glass-island-icon-badge.warm {
+  background-color: rgba(255, 159, 46, 0.18);
+}
+
+.glass-island-icon-badge.hot {
+  background-color: rgba(255, 90, 77, 0.2);
+}
+
+.glass-island-card-icon {
+  icon-size: 22px;
+}
+
+.glass-island-card-meta {
+  spacing: 2px;
+}
+
+.glass-island-card-title {
+  font-weight: 700;
+  font-size: 11pt;
+  max-width: 220px;
+}
+
+.glass-island-card-sub {
+  font-size: 9.5pt;
+  opacity: 0.72;
+  max-width: 220px;
+}
+
+.glass-island-actions {
+  spacing: 8px;
+}
+
+.glass-island-chip {
+  padding: 7px 12px !important;
+  border-radius: 16px !important;
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+/* macOS Control Center style drill-down submenu pages inside Quick Settings. */
+.quick-toggle-menu.glass-qs-page {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  margin: 0 !important;
+  padding: 2px 0 !important;
+}
+
+.quick-toggle-menu.glass-qs-page .header {
+  padding-bottom: 0 !important;
+  spacing-columns: 8px;
+}
+
+.glass-qs-header-row {
+  spacing: 10px;
+  padding-bottom: 10px;
+}
+
+.glass-qs-back {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 !important;
+  border-radius: 15px !important;
+  background-color: rgba(128, 128, 128, 0.24) !important;
+}
+
+.glass-qs-back:hover,
+.glass-qs-back:focus {
+  background-color: rgba(128, 128, 128, 0.38) !important;
+}
+
+.glass-qs-back StIcon {
+  icon-size: 15px;
+}
+
+.glass-qs-scroll,
+.glass-qs-scroll-box {
+  background-color: transparent !important;
+  box-shadow: none !important;
+}
+
+.glass-qs-scroll-box {
+  spacing: 2px;
+  padding-right: 2px;
+}

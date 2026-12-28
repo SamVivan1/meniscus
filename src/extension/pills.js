@@ -39,17 +39,48 @@ export const PanelGlass = GObject.registerClass(
 				box.get_children().forEach(container => this._watch(container));
 			}
 
-			// Its text turns white in the overview, whichever style is on.
-			this._clock?.connectObject('style-changed', () => this._queueDraw(), this);
+			this._clockTarget = null;
+			this._clockBox = null;
+			this._bindClock();
 			this.connect('notify::allocation', () => this._queueDraw());
 			this.connect('destroy', () => {
 				this._timeline?.stop();
+				this._clockTarget?.disconnectObject(this);
+				this._clockBox?.disconnectObject(this);
+
+				if (Main.panel.statusArea.dateMenu) {
+					delete Main.panel.statusArea.dateMenu._glassPillsRedraw;
+				}
 
 				if (this._drawLaterId) {
 					global.compositor.get_laters().remove(this._drawLaterId);
 					this._drawLaterId = 0;
 				}
 			});
+		}
+
+		_bindClock() {
+			const { dateMenu } = Main.panel.statusArea;
+
+			if (dateMenu) {
+				dateMenu._glassPillsRedraw = () => this._queueDraw();
+			}
+
+			const next = this._clock;
+
+			if (next === this._clockTarget) {
+				return;
+			}
+
+			this._clockTarget?.disconnectObject(this);
+			this._clockTarget = next;
+			// Its text turns white in the overview, whichever style is on.
+			this._clockTarget?.connectObject(
+				'style-changed', () => this._queueDraw(),
+				'notify::allocation', () => this._queueDraw(),
+				'notify::opacity', () => this._queueDraw(),
+				this);
+			this._queueDraw();
 		}
 
 		_queueDraw() {
@@ -61,7 +92,9 @@ export const PanelGlass = GObject.registerClass(
 		}
 
 		get _clock() {
-			return Main.panel.statusArea.dateMenu?._clockDisplay;
+			const { dateMenu } = Main.panel.statusArea;
+
+			return dateMenu?._glassIslandPill ?? dateMenu?._clockDisplay;
 		}
 
 		// Never makes the bar any bigger: all of it, whatever slot the box hands out.
@@ -98,12 +131,28 @@ export const PanelGlass = GObject.registerClass(
 				this);
 
 			if (button.has_style_class_name('clock-display')) {
-				this._clock.connectObject('notify::allocation', draw, this);
+				this._clockBox?.disconnectObject(this);
+				this._clockBox = button.get_first_child();
+				this._clockBox?.connectObject(
+					'child-added', () => this._bindClock(),
+					'child-removed', () => this._bindClock(),
+					this);
+				this._bindClock();
 			}
 		}
 
 		_forget(container) {
-			for (const actor of [container, container.get_first_child()]) {
+			const first = container.get_first_child();
+
+			if (first?.has_style_class_name?.('clock-display')) {
+				this._clockBox?.disconnectObject(this);
+				this._clockBox = null;
+				this._clockTarget?.disconnectObject(this);
+				this._clockTarget = null;
+				delete first._glassPillsRedraw;
+			}
+
+			for (const actor of [container, first]) {
 				actor?.disconnectObject(this);
 				this._swells.delete(actor);
 			}
@@ -140,6 +189,12 @@ export const PanelGlass = GObject.registerClass(
 
 		/** Middle and half the size of the pill of a button, from the corner of the top bar. */
 		_pill(button, swell) {
+			// The unified expanded Dynamic Island replaces this pill pixel-for-pixel while open.
+			if (button.has_style_class_name('clock-display')
+				&& Main.panel.statusArea.dateMenu?._glassIslandExpanded) {
+				return null;
+			}
+
 			// The clock has room beside it for the sign of new messages.
 			const target = button.has_style_class_name('clock-display') ? this._clock : button;
 			const rim = target.get_theme_node().get_border_width(St.Side.TOP);

@@ -1,5 +1,6 @@
 // The parts of the top bar that people pick. What is off is never even created.
 import { KeepAwake } from './awake.js';
+import { Island } from './island.js';
 import { Logo } from './logo.js';
 import { Media } from './media.js';
 import { Tray } from './tray.js';
@@ -9,6 +10,7 @@ const MODULES = {
 	// From left to right.
 	'show-logo': Logo,
 	'show-media': Media,
+	'show-island': Island,
 	'show-tray': Tray,
 	'show-awake': KeepAwake,
 	'show-vitals': Vitals,
@@ -33,7 +35,7 @@ export class Modules {
 
 	/** Whether any of them is in the top bar itself. */
 	get inBar() {
-		return this._running.some(([key]) => key !== 'show-awake');
+		return this._running.some(([key]) => key !== 'show-awake' && key !== 'show-island');
 	}
 
 	destroy() {

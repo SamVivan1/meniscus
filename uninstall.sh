@@ -28,7 +28,7 @@ if [[ -d "$backup" ]]; then
   rmdir "$backup"
 fi
 
-rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/"{Meniscus,SamvivanGlass}-{Dark,Light}{,-Clear} "$apps"
+rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/"{Meniscus,SamvivanGlass}-{Dark,Light}{,-Clear} "$data/icons/Meniscus-Icons" "$apps"
 rm -f "$units/$unit" "$units/graphical-session-pre.target.wants/$unit"
 systemctl --user daemon-reload 2>/dev/null || true
 

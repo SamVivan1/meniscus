@@ -15,9 +15,14 @@ if [[ "${1:-}" == --as-user ]]; then
   if [[ "$2" == on ]]; then
     "$root/install.sh" dark >/dev/null
     "$root/settings.py" on dark ${3:+--parts "$3"}
+    if [[ -f "$root/tools/test-island.sh" ]]; then
+      cp "$root/tools/test-island.sh" "$HOME/test-island.sh"
+      chmod +x "$HOME/test-island.sh"
+    fi
   else
     "$root/uninstall.sh" >/dev/null
     "$root/settings.py" off
+    rm -f "$HOME/test-island.sh"
   fi
   exit
 fi

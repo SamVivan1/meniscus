@@ -149,6 +149,34 @@
       <default>false</default>
       <summary>Show Keep Awake in Quick Settings</summary>
     </key>
+    <key name="show-island" type="b">
+      <default>false</default>
+      <summary>Show Dynamic Island device alerts integrated with the top bar clock</summary>
+    </key>
+    <key name="island-hover-expand" type="b">
+      <default>true</default>
+      <summary>Expand the Dynamic Island into a detailed pop-down card on hover</summary>
+    </key>
+    <key name="island-disconnected" type="b">
+      <default>true</default>
+      <summary>Show brief alerts when devices disconnect or unplug</summary>
+    </key>
+    <key name="island-bluetooth" type="b">
+      <default>true</default>
+      <summary>Show Bluetooth device connect, disconnect and live battery alerts</summary>
+    </key>
+    <key name="island-power" type="b">
+      <default>true</default>
+      <summary>Show charger and wireless peripheral battery alerts via UPower</summary>
+    </key>
+    <key name="island-drives" type="b">
+      <default>true</default>
+      <summary>Show external USB drive mount and removal alerts</summary>
+    </key>
+    <key name="island-audio" type="b">
+      <default>true</default>
+      <summary>Show wired and non-Bluetooth audio output switch alerts</summary>
+    </key>
     <key name="show-vitals" type="b">
       <default>false</default>
       <summary>Show how the computer is doing in the top bar</summary>

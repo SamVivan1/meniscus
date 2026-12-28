@@ -147,6 +147,180 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			[units, sensors, colors].forEach(group => page.add(group));
 		});
 		addPart(bar, 'show-awake', 'Keep Awake', 'A button in Quick Settings that keeps the screen on');
+		addPart(bar, 'show-island', 'Dynamic Island', 'Device alerts around the clock with battery and quick actions', page => {
+			const behavior = new Adw.PreferencesGroup({ title: 'Behavior' });
+			const devices = new Adw.PreferencesGroup({ title: 'Devices' });
+			const preview = new Adw.PreferencesGroup({
+				title: 'Test & Preview',
+				description: 'Trigger sample alerts right in the top bar without disconnecting hardware',
+			});
+
+			addSwitch(behavior, 'island-hover-expand', 'Expand on hover', 'Opens a glass card with battery ring and quick actions');
+			addSwitch(behavior, 'island-disconnected', 'Disconnected alerts', 'Shows a short alert when a device disconnects or unplugs');
+
+			addSwitch(devices, 'island-bluetooth', 'Bluetooth', 'TWS, headphones, mice, keyboards and live battery');
+			addSwitch(devices, 'island-power', 'Power & 2.4GHz dongles', 'Charger plug/unplug and UPower wireless devices');
+			addSwitch(devices, 'island-drives', 'USB drives', 'External storage mount and safe removal');
+			addSwitch(devices, 'island-audio', 'Wired audio', 'Headphone jack, USB DAC and speaker output switches');
+
+			const callIsland = (method, params) => {
+				Gio.DBus.session.call(
+					'org.gnome.Shell',
+					'/org/gnome/shell/extensions/GlassSurfaces/Island',
+					'org.gnome.shell.extensions.GlassSurfaces.Island',
+					method,
+					params,
+					null,
+					Gio.DBusCallFlags.NO_AUTO_START,
+					2000,
+					null,
+					null
+				);
+			};
+
+			const trigger = (payload, delayedBattery = null) => {
+				callIsland('Trigger', new GLib.Variant('(s)', [JSON.stringify(payload)]));
+
+				if (delayedBattery) {
+					GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 700, () => {
+						callIsland('UpdateBattery', new GLib.Variant('(si)', [payload.key, delayedBattery]));
+					});
+				}
+			};
+
+			const addTestButton = (title, subtitle, onClick) => {
+				const row = new Adw.ActionRow({ title, subtitle, activatable: true });
+
+				row.add_suffix(new Gtk.Image({ icon_name: 'media-playback-start-symbolic' }));
+				row.connect('activated', onClick);
+				preview.add(row);
+			};
+
+			const twsPayload = {
+				key: 'bt:TEST:AA:BB:CC:DD:01',
+				category: 'bluetooth',
+				state: 'connected',
+				title: 'AirPods Pro',
+				subtitle: 'Bluetooth · Connected',
+				iconName: 'audio-headset-symbolic',
+				actions: [{ id: 'disconnect', label: 'Disconnect', iconName: 'bluetooth-disabled-symbolic' }],
+			};
+
+			addTestButton('TWS Connected (live battery)', 'Connects first, then fills in 85% after 700ms', () => {
+				trigger(twsPayload, 85);
+			});
+			addTestButton('Bluetooth Disconnected', 'Brief 2-second disconnect state', () => {
+				trigger({
+					key: 'bt:TEST:AA:BB:CC:DD:01',
+					category: 'bluetooth',
+					state: 'disconnected',
+					title: 'AirPods Pro',
+					subtitle: 'Bluetooth · Disconnected',
+					iconName: 'audio-headset-symbolic',
+					actions: [],
+				});
+			});
+			addTestButton('Charger & Wireless Mouse', 'Queues UPower charger and 2.4GHz mouse battery', () => {
+				trigger({
+					key: 'upower:test-ac',
+					category: 'power',
+					state: 'connected',
+					title: 'Charger',
+					subtitle: 'Power · Charging',
+					iconName: 'ac-adapter-symbolic',
+					battery: 88,
+					actions: [],
+				});
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 150, () => {
+					trigger({
+						key: 'upower:test-mouse',
+						category: 'power',
+						state: 'connected',
+						title: 'Logitech MX Master 3S',
+						subtitle: 'Wireless · Connected',
+						iconName: 'input-mouse-symbolic',
+						battery: 72,
+						actions: [],
+					});
+				});
+			});
+			addTestButton('USB Drive Mounted', 'Includes Open and Eject quick actions', () => {
+				trigger({
+					key: 'drive:test-ssd',
+					category: 'drive',
+					state: 'connected',
+					title: 'Samsung T7 SSD',
+					subtitle: 'Storage · Mounted',
+					iconName: 'drive-removable-media-symbolic',
+					actions: [
+						{ id: 'open', label: 'Open', iconName: 'folder-open-symbolic' },
+						{ id: 'eject', label: 'Eject', iconName: 'media-eject-symbolic' },
+					],
+				});
+			});
+			addTestButton('Wired Audio Switched', 'Headphones with Mute quick action', () => {
+				trigger({
+					key: 'audio:test-hp',
+					category: 'audio',
+					state: 'connected',
+					title: 'Headphones',
+					subtitle: 'Audio Output',
+					iconName: 'audio-headphones-symbolic',
+					durationMs: 3000,
+					actions: [{ id: 'mute', label: 'Mute', iconName: 'audio-volume-muted-symbolic' }],
+				});
+			});
+			addTestButton('Run Full Demo', 'Cycles TWS low battery, Stage 2 card, charger, drive and audio', () => {
+				trigger({ ...twsPayload, title: 'Sony WF-1000XM5', battery: 14 });
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 500, () => {
+					callIsland('SetExpanded', new GLib.Variant('(b)', [true]));
+				});
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 3200, () => {
+					callIsland('SetExpanded', new GLib.Variant('(b)', [false]));
+					trigger(twsPayload, 85);
+				});
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 6800, () => {
+					trigger({
+						key: 'upower:test-ac',
+						category: 'power',
+						state: 'connected',
+						title: 'Charger',
+						subtitle: 'Power · Charging',
+						iconName: 'ac-adapter-symbolic',
+						battery: 88,
+						actions: [],
+					});
+				});
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 9800, () => {
+					trigger({
+						key: 'drive:test-ssd',
+						category: 'drive',
+						state: 'connected',
+						title: 'Samsung T7 SSD',
+						subtitle: 'Storage · Mounted',
+						iconName: 'drive-removable-media-symbolic',
+						actions: [
+							{ id: 'open', label: 'Open', iconName: 'folder-open-symbolic' },
+							{ id: 'eject', label: 'Eject', iconName: 'media-eject-symbolic' },
+						],
+					});
+				});
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 13000, () => {
+					trigger({
+						key: 'audio:test-hp',
+						category: 'audio',
+						state: 'connected',
+						title: 'Headphones',
+						subtitle: 'Audio Output',
+						iconName: 'audio-headphones-symbolic',
+						durationMs: 3000,
+						actions: [{ id: 'mute', label: 'Mute', iconName: 'audio-volume-muted-symbolic' }],
+					});
+				});
+			});
+
+			[behavior, devices, preview].forEach(group => page.add(group));
+		});
 
 		const motion = new Adw.PreferencesGroup({ title: 'Motion', description: 'Reduced Motion turns all of it off' });
 

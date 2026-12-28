@@ -35,7 +35,10 @@ import { StyleFollower } from './style.js';
 import { WindowGlass } from './windows.js';
 
 // What a module looks after by itself. Anything else starts everything anew, which would close an open card.
-const LIVE_KEYS = ['tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source'];
+const LIVE_KEYS = [
+	'tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source',
+	'island-bluetooth', 'island-power', 'island-drives', 'island-audio', 'island-disconnected', 'island-hover-expand',
+];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
 
@@ -467,7 +470,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 		this._melts = [
 			quickSettings && new Melt(quickSettings.menu, quickSettings.menu._grid),
-			dateMenu && dateContent && new Melt(dateMenu.menu, dateContent, dateMenu._clockDisplay),
+			dateMenu && dateContent && new Melt(dateMenu.menu, dateContent, () => dateMenu._glassIslandPill ?? dateMenu._clockDisplay),
 		].filter(Boolean);
 
 		// Pre-attach persistent panel menus so their first open avoids FBO cold-start.

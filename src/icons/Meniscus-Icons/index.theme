@@ -1,0 +1,33 @@
+[Icon Theme]
+Name=Meniscus-Icons
+Comment=Apple/SF-style symbolic panel and Quick Settings icons for Meniscus
+Inherits=Adwaita,hicolor
+Directories=symbolic/status,symbolic/actions,symbolic/devices,symbolic/mimetypes
+
+[symbolic/status]
+Context=Status
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[symbolic/actions]
+Context=Actions
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[symbolic/devices]
+Context=Devices
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable
+
+[symbolic/mimetypes]
+Context=MimeTypes
+Size=16
+MinSize=8
+MaxSize=512
+Type=Scalable

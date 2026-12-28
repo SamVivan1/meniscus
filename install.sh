@@ -60,6 +60,14 @@ rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
 cp -r "$root/build/extension" "$data/gnome-shell/extensions/$uuid"
 
+# Companion symbolic panel & Quick Settings icon overlay (inherits the user's app icon theme).
+if [[ -d "$root/build/icons/Meniscus-Icons" ]]; then
+  rm -rf "$data/icons/Meniscus-Icons"
+  mkdir -p "$data/icons"
+  cp -r "$root/build/icons/Meniscus-Icons" "$data/icons/Meniscus-Icons"
+  rm -f "$data/icons/Meniscus-Icons/icon-theme.cache"
+fi
+
 # What styles the apps once the theme is turned on. The glass is for the extension: see tools/apps.sh.
 look=solid
 if cmp -s "$gtk4/gtk.css" "$apps/glass.css"; then look=glass; fi

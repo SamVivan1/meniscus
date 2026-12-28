@@ -76,13 +76,17 @@ export class Melt {
 		}
 	}
 
+	get _sourceActor() {
+		return typeof this._source === 'function' ? this._source() : this._source;
+	}
+
 	// High Contrast has no glass to shape.
 	get _pane() {
 		return this._menu.box.get_children().find(child => child instanceof GlassPane);
 	}
 
 	_melts(animate) {
-		return motionAllowed() && Boolean(animate & PopupAnimation.SLIDE) && Boolean(this._source?.mapped);
+		return motionAllowed() && Boolean(animate & PopupAnimation.SLIDE) && Boolean(this._sourceActor?.mapped);
 	}
 
 	_tune() {
@@ -91,6 +95,7 @@ export class Melt {
 
 	_open(animate, done) {
 		const melts = this._melts(animate);
+		const source = this._sourceActor;
 
 		this._closed = null;
 		// The extension puts the glass in here, so whether there is any is only known afterwards.
@@ -104,7 +109,7 @@ export class Melt {
 
 		this._tune();
 		this._part.target = 1;
-		this._rim = this._source.get_theme_node().get_border_width(St.Side.TOP);
+		this._rim = source.get_theme_node().get_border_width(St.Side.TOP);
 		this._boxRadius = this._menu.box.get_theme_node().get_border_radius(St.Corner.TOPLEFT);
 		this._pointer.opacity = 255 * ramp(this._part.value, 0, 0.15);
 
@@ -122,6 +127,7 @@ export class Melt {
 		}
 
 		const pointer = this._pointer;
+		const source = this._sourceActor;
 		const finish = kind => BoxPointer.prototype.close.call(pointer, kind, done);
 
 		if (!this._melts(animate) || !this._pane) {
@@ -136,7 +142,7 @@ export class Melt {
 		pointer._muteKeys.enabled = true;
 		this._tune();
 		this._part.target = 0;
-		this._rim = this._source.get_theme_node().get_border_width(St.Side.TOP);
+		this._rim = source.get_theme_node().get_border_width(St.Side.TOP);
 		this._boxRadius = this._menu.box.get_theme_node().get_border_radius(St.Corner.TOPLEFT);
 		this._closed = () => finish(PopupAnimation.NONE);
 
@@ -163,7 +169,7 @@ export class Melt {
 
 		perf.sample(seconds);
 
-		if (!this._source.mapped) {
+		if (!this._sourceActor?.mapped) {
 			const closed = this._closed;
 
 			this._part.settle();
@@ -212,7 +218,7 @@ export class Melt {
 
 	_draw(part) {
 		const { box } = this._menu;
-		const button = this._source;
+		const button = this._sourceActor;
 		const { width, height } = box;
 		const [x, y] = box.get_transformed_position();
 		const [buttonX, buttonY] = button.get_transformed_position();

@@ -79,6 +79,8 @@ for theme in {Light,Dark}{,-Clear}; do
   gtk_css 4 plain "false; \$variant: 'dark'" >> "$dir/gtk-dark.css"
 done
 
+mkdir -p "$out/icons"
+cp -r "$root/src/icons/Meniscus-Icons" "$out/icons/Meniscus-Icons"
 cp -r "$root/src/extension" "$out/extension"
 glib-compile-schemas --strict "$out/extension/schemas"
 (cd "$out/extension" && zip -qr "$out/glass-surfaces@samvivan.shell-extension.zip" .)
