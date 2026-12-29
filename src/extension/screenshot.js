@@ -135,14 +135,17 @@ function pixbufToImageContent(pixbuf) {
  * Uses only a single bounded GPU texture + lazy GlassPane, with zero polling timers.
  */
 class PinnedScreenshot {
-	constructor({ filePath, pixbuf, workArea, offsetIndex, onClose, onCopy, onShare }) {
+	constructor({ filePath, pixbuf, workArea, offsetIndex, onClose, onCopy, onShare, onDelete }) {
 		this._filePath = filePath;
 		this._onClose = onClose;
 		this._onCopy = onCopy;
 		this._onShare = onShare;
+		this._onDelete = onDelete;
 		this._destroyed = false;
 		this._opacity = 1.0;
 		this._copyTimerId = 0;
+		this._toastTimerId = 0;
+		this._closing = false;
 
 		this._imgW = Math.max(1, pixbuf.get_width());
 		this._imgH = Math.max(1, pixbuf.get_height());
@@ -197,42 +200,84 @@ class PinnedScreenshot {
 		});
 		this._root.add_child(this._imageWrap);
 
-		// Hover-only minimalist glass toolbar (completely hidden when not hovered).
-		this._toolbar = new St.BoxLayout({
-			style_class: 'glass-shot-pin-bar',
+		// Hover-only minimalist glass toolbar + live tooltip pill.
+		this._chromeTop = new St.BoxLayout({
+			style_class: 'glass-shot-pin-top',
+			orientation: Clutter.Orientation.VERTICAL,
 			x_align: Clutter.ActorAlign.END,
 			y_align: Clutter.ActorAlign.START,
 			x_expand: true,
 			y_expand: true,
+		});
+
+		this._toolbar = new St.BoxLayout({
+			style_class: 'glass-shot-pin-bar',
+			reactive: true,
+			track_hover: true,
+			x_align: Clutter.ActorAlign.END,
 			opacity: 0,
 			visible: false,
 		});
 
-		this._copyBtn = this._makeToolBtn('edit-copy-symbolic', 'Copy image', () => {
+		this._tooltip = new St.Label({
+			style_class: 'glass-shot-pin-tooltip',
+			x_align: Clutter.ActorAlign.END,
+			opacity: 0,
+			visible: false,
+			reactive: false,
+		});
+
+		this._copyBtn = this._makeToolBtn('edit-copy-symbolic', 'Copy to clipboard', () => {
 			this._onCopy?.(this._filePath);
 			this._flashCopied();
+			this._showToast('Copied to clipboard', 'ok');
 		});
 		this._shareBtn = this._makeToolBtn('document-send-symbolic', 'Drag to chat / browser', () => {
 			this._onShare?.(this._filePath);
+			this._showToast('Drag preview ready');
 		});
-		this._opacityBtn = this._makeToolBtn('display-brightness-symbolic', 'Cycle opacity', () => {
-			this.setOpacity(nextOpacityStep(this._opacity));
+		this._opacityBtn = this._makeToolBtn('display-brightness-symbolic', () => `Opacity ${Math.round(this._opacity * 100)}%`, () => {
+			const next = nextOpacityStep(this._opacity);
+
+			this.setOpacity(next);
+			this._showToast(`Opacity ${Math.round(next * 100)}%`);
+			this._showTooltip(`Opacity ${Math.round(next * 100)}%`);
 		});
 		this._resetBtn = this._makeToolBtn('zoom-original-symbolic', 'Reset size & opacity', () => {
 			this.resetGeometry();
+			this._showToast('Reset 1:1');
 		});
-		this._closeBtn = this._makeToolBtn('window-close-symbolic', 'Unpin', () => {
-			this._onClose?.(this);
+		this._deleteBtn = this._makeToolBtn('user-trash-symbolic', 'Delete file & unpin', () => {
+			this._closeWithAnim(() => this._onDelete?.(this));
+		}, 'danger');
+		this._closeBtn = this._makeToolBtn('window-close-symbolic', 'Unpin from screen', () => {
+			this._closeWithAnim(() => this._onClose?.(this));
 		}, 'danger');
 
-		[this._copyBtn, this._shareBtn, this._opacityBtn, this._resetBtn, this._closeBtn]
+		[this._copyBtn, this._shareBtn, this._opacityBtn, this._resetBtn, this._deleteBtn, this._closeBtn]
 			.forEach(btn => this._toolbar.add_child(btn));
-		this._root.add_child(this._toolbar);
+		this._chromeTop.add_child(this._toolbar);
+		this._chromeTop.add_child(this._tooltip);
+		this._root.add_child(this._chromeTop);
+
+		// Brief frosted status feedback pill shown whenever an action runs (Copy, Zoom, Opacity, Reset).
+		this._toast = new St.Label({
+			style_class: 'glass-shot-pin-toast',
+			x_align: Clutter.ActorAlign.CENTER,
+			y_align: Clutter.ActorAlign.END,
+			x_expand: true,
+			y_expand: true,
+			opacity: 0,
+			visible: false,
+			reactive: false,
+		});
+		this._root.add_child(this._toast);
 
 		// Subtle corner resize handle visible on hover.
 		this._resizeGrip = new St.Widget({
 			style_class: 'glass-shot-pin-grip',
 			reactive: true,
+			track_hover: true,
 			width: RESIZE_GRIP_SIZE,
 			height: RESIZE_GRIP_SIZE,
 			x_align: Clutter.ActorAlign.END,
@@ -273,22 +318,172 @@ class PinnedScreenshot {
 		}
 	}
 
-	_makeToolBtn(iconName, accessibleName, onClick, extraClass = '') {
+	_makeToolBtn(iconName, tipText, onClick, extraClass = '') {
+		const labelText = () => typeof tipText === 'function' ? tipText() : tipText;
 		const btn = new St.Button({
 			style_class: extraClass ? `glass-shot-pin-btn ${extraClass}` : 'glass-shot-pin-btn',
 			child: new St.Icon({ icon_name: iconName, icon_size: 14 }),
-			accessible_name: accessibleName,
+			accessible_name: labelText(),
+			track_hover: true,
 			can_focus: true,
 		});
 
 		btn.connect('clicked', onClick);
+		btn.connect('notify::hover', () => {
+			if (this._destroyed) {
+				return;
+			}
+
+			if (btn.hover) {
+				this._showTooltip(labelText());
+			} else {
+				this._hideTooltipIfNoneHovered();
+			}
+		});
 		return btn;
+	}
+
+	_showTooltip(text) {
+		if (this._destroyed || !this._tooltip) {
+			return;
+		}
+
+		this._tooltip.text = text;
+		this._tooltip.visible = true;
+		this._tooltip.remove_all_transitions();
+
+		if (motionAllowed()) {
+			this._tooltip.ease({
+				opacity: 255,
+				duration: 100,
+				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			});
+		} else {
+			this._tooltip.opacity = 255;
+		}
+	}
+
+	_hideTooltipIfNoneHovered() {
+		if (this._destroyed || !this._tooltip) {
+			return;
+		}
+
+		const anyHovered = this._toolbar?.get_children().some(btn => btn.hover);
+
+		if (anyHovered) {
+			return;
+		}
+
+		this._tooltip.remove_all_transitions();
+
+		if (motionAllowed()) {
+			this._tooltip.ease({
+				opacity: 0,
+				duration: 90,
+				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+				onComplete: () => {
+					if (!this._destroyed && this._tooltip && !this._toolbar?.get_children().some(b => b.hover)) {
+						this._tooltip.visible = false;
+					}
+				},
+			});
+		} else {
+			this._tooltip.opacity = 0;
+			this._tooltip.visible = false;
+		}
+	}
+
+	_showToast(message, tone = '') {
+		if (this._destroyed || !this._toast) {
+			return;
+		}
+
+		if (this._toastTimerId) {
+			GLib.source_remove(this._toastTimerId);
+			this._toastTimerId = 0;
+		}
+
+		this._toast.text = message;
+		this._toast.remove_style_class_name('ok');
+		this._toast.remove_style_class_name('danger');
+
+		if (tone) {
+			this._toast.add_style_class_name(tone);
+		}
+
+		this._toast.visible = true;
+		this._toast.remove_all_transitions();
+
+		if (motionAllowed()) {
+			this._toast.ease({
+				opacity: 255,
+				duration: 110,
+				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			});
+		} else {
+			this._toast.opacity = 255;
+		}
+
+		this._toastTimerId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1200, () => {
+			this._toastTimerId = 0;
+
+			if (this._destroyed || !this._toast) {
+				return;
+			}
+
+			if (motionAllowed()) {
+				this._toast.ease({
+					opacity: 0,
+					duration: 160,
+					mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+					onComplete: () => {
+						if (!this._destroyed && this._toast) {
+							this._toast.visible = false;
+						}
+					},
+				});
+			} else {
+				this._toast.opacity = 0;
+				this._toast.visible = false;
+			}
+		});
+	}
+
+	_closeWithAnim(done) {
+		if (this._destroyed || this._closing) {
+			return;
+		}
+
+		this._closing = true;
+		this._stopDrag();
+
+		if (!motionAllowed() || !this._root) {
+			done();
+			return;
+		}
+
+		this._root.reactive = false;
+		this._root.remove_all_transitions();
+		this._root.set_pivot_point(0.5, 0.5);
+		this._root.ease({
+			opacity: 0,
+			scale_x: 0.9,
+			scale_y: 0.9,
+			duration: 130,
+			mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+			onStopped: () => done(),
+		});
 	}
 
 	_flashCopied() {
 		if (this._copyTimerId) {
 			GLib.source_remove(this._copyTimerId);
 			this._copyTimerId = 0;
+		}
+
+		if (this._toastTimerId) {
+			GLib.source_remove(this._toastTimerId);
+			this._toastTimerId = 0;
 		}
 
 		this._copyBtn.child.icon_name = 'object-select-symbolic';
@@ -310,7 +505,12 @@ class PinnedScreenshot {
 			'scroll-event', (_actor, event) => this._onScroll(event),
 			this
 		);
+		this._toolbar.connectObject(
+			'notify::hover', () => this._syncChromeVisibility(),
+			this
+		);
 		this._resizeGrip.connectObject(
+			'notify::hover', () => this._syncChromeVisibility(),
 			'button-press-event', (_actor, event) => {
 				if (event.get_button() === 1) {
 					this._startDrag('resize', event);
@@ -323,12 +523,16 @@ class PinnedScreenshot {
 		);
 	}
 
+	_isHovered() {
+		return Boolean(this._root?.hover || this._toolbar?.hover || this._resizeGrip?.hover);
+	}
+
 	_syncChromeVisibility() {
 		if (this._destroyed) {
 			return;
 		}
 
-		const show = this._root.hover || this._dragMode !== null;
+		const show = this._isHovered() || this._dragMode !== null;
 
 		if (show) {
 			this._toolbar.visible = true;
@@ -337,13 +541,17 @@ class PinnedScreenshot {
 		this._toolbar.remove_all_transitions();
 		this._resizeGrip.remove_all_transitions();
 
+		if (!show) {
+			this._hideTooltipIfNoneHovered();
+		}
+
 		if (motionAllowed()) {
 			this._toolbar.ease({
 				opacity: show ? 255 : 0,
 				duration: 120,
 				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
 				onComplete: () => {
-					if (!this._destroyed && !this._root.hover && !this._dragMode) {
+					if (!this._destroyed && !this._isHovered() && !this._dragMode) {
 						this._toolbar.visible = false;
 					}
 				},
@@ -361,10 +569,16 @@ class PinnedScreenshot {
 	}
 
 	_onButtonPress(event) {
+		const source = global.stage.get_event_actor(event);
+
+		if (source && (this._chromeTop?.contains(source) || this._toolbar?.contains(source) || this._resizeGrip?.contains(source))) {
+			return Clutter.EVENT_PROPAGATE;
+		}
+
 		const btn = event.get_button();
 
 		if (btn === 2) {
-			this._onClose?.(this);
+			this._closeWithAnim(() => this._onClose?.(this));
 			return Clutter.EVENT_STOP;
 		}
 
@@ -410,7 +624,8 @@ class PinnedScreenshot {
 			if (type === Clutter.EventType.BUTTON_RELEASE) {
 				this._stopDrag();
 				this._syncChromeVisibility();
-				return Clutter.EVENT_STOP;
+				// Always propagate release so Mutter/Clutter gesture recognizers stay in sync.
+				return Clutter.EVENT_PROPAGATE;
 			}
 
 			return Clutter.EVENT_PROPAGATE;
@@ -488,9 +703,15 @@ class PinnedScreenshot {
 		}
 
 		if (event.get_state() & Clutter.ModifierType.CONTROL_MASK) {
-			this.setOpacity(adjustOpacity(this._opacity, step));
+			const next = adjustOpacity(this._opacity, step);
+
+			this.setOpacity(next);
+			this._showToast(`Opacity ${Math.round(next * 100)}%`);
 		} else {
 			this.zoomBy(step);
+			const pct = Math.round((this._width / Math.max(1, this._initialFit.width)) * 100);
+
+			this._showToast(`Zoom ${pct}%`);
 		}
 
 		return Clutter.EVENT_STOP;
@@ -580,7 +801,13 @@ class PinnedScreenshot {
 			this._copyTimerId = 0;
 		}
 
+		if (this._toastTimerId) {
+			GLib.source_remove(this._toastTimerId);
+			this._toastTimerId = 0;
+		}
+
 		this._root?.disconnectObject(this);
+		this._toolbar?.disconnectObject(this);
 		this._resizeGrip?.disconnectObject(this);
 
 		if (this._root) {
@@ -592,6 +819,12 @@ class PinnedScreenshot {
 
 		this._pane = null;
 		this._image = null;
+		this._imageWrap = null;
+		this._chromeTop = null;
+		this._toolbar = null;
+		this._tooltip = null;
+		this._toast = null;
+		this._resizeGrip = null;
 		this._content = null;
 		this._root = null;
 	}
@@ -896,6 +1129,13 @@ export class ScreenshotTools {
 			onClose: target => {
 				this._pins.remove(target);
 				target.destroy();
+			},
+			onDelete: target => {
+				const path = target._filePath;
+
+				this._pins.remove(target);
+				target.destroy();
+				this.deleteFile(path);
 			},
 			onCopy: path => this.copyFile(path),
 			onShare: path => this.showHud(path),

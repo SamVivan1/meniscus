@@ -3985,37 +3985,106 @@ async function checkShotAndTiling() {
 	check(pinObj._pane?.mapped, 'screenshot: pin GlassPane not mapped');
 	await shoot('shot-pin');
 
-	// Show hover toolbar for visual inspection, test zoom, opacity, reset.
-	pinObj._toolbar.visible = true;
-	pinObj._toolbar.opacity = 255;
-	pinObj._resizeGrip.opacity = 220;
+	// Test REAL pointer interactions on the pinned screenshot (hover toolbar, click opacity/reset/close/delete, drag).
+	const pointer = global.stage.context.get_backend().get_default_seat().create_virtual_device(Clutter.InputDeviceType.POINTER_DEVICE);
+	const clickAt = async (x, y, button = Clutter.BUTTON_PRIMARY) => {
+		pointer.notify_absolute_motion(GLib.get_monotonic_time(), x, y);
+		await sleep(140);
+		pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.PRESSED);
+		await sleep(60);
+		pointer.notify_button(GLib.get_monotonic_time(), button, Clutter.ButtonState.RELEASED);
+		await sleep(180);
+	};
+	const clickActor = async (actor, button = Clutter.BUTTON_PRIMARY) => {
+		const [ax, ay] = actor.get_transformed_position();
+		const [aw, ah] = actor.get_transformed_size();
+
+		await clickAt(ax + aw / 2, ay + ah / 2, button);
+	};
+
+	// Hover over pin center to reveal toolbar naturally.
+	const [pinX, pinY] = pinObj._root.get_transformed_position();
+	const [pinW, pinH] = pinObj._root.get_transformed_size();
+
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), pinX + pinW / 2, pinY + pinH / 2);
+	await sleep(250);
+	check(pinObj._toolbar.visible && pinObj._toolbar.opacity > 200, 'screenshot: hover did not reveal pin toolbar');
+
+	// Real drag on pin body moves the pin smoothly.
+	const dragStartX = pinObj._x;
+
+	pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.PRESSED);
+	await sleep(50);
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), pinX + pinW / 2 - 80, pinY + pinH / 2 + 20);
+	await sleep(60);
+	pointer.notify_button(GLib.get_monotonic_time(), Clutter.BUTTON_PRIMARY, Clutter.ButtonState.RELEASED);
 	await sleep(150);
+	check(pinObj._x < dragStartX - 40, `screenshot: dragging pin did not move it (${dragStartX} -> ${pinObj._x})`);
+
+	// Hover + click Copy button: verifies tooltip AND toast feedback appear on real pointer interaction!
+	await clickActor(pinObj._copyBtn);
+	check(pinObj._tooltip.visible && pinObj._tooltip.text.includes('Copy'),
+		`screenshot: tooltip not shown on hover (${pinObj._tooltip.visible}, "${pinObj._tooltip.text}")`);
+	check(pinObj._toast.visible && pinObj._toast.text.includes('Copied'),
+		`screenshot: toast feedback not shown on Copy (${pinObj._toast.visible}, "${pinObj._toast.text}")`);
 	await shoot('shot-pin-hover');
+
+	// Real left-click on Opacity & Reset toolbar buttons (regression check: drag handler must NOT swallow button clicks!).
+	await clickActor(pinObj._opacityBtn);
+	check(pinObj._opacity < 0.9, `screenshot: clicking opacity button had no effect (opacity=${pinObj._opacity})`);
+	check(pinObj._toast.text.includes('Opacity'), `screenshot: opacity toast missing ("${pinObj._toast.text}")`);
+	await clickActor(pinObj._resetBtn);
+	check(pinObj._opacity === 1.0, `screenshot: clicking reset button had no effect (opacity=${pinObj._opacity})`);
 
 	const beforeW = pinObj._width;
 
 	pinObj.zoomBy(2);
 	check(pinObj._width > beforeW, `screenshot: pin zoomBy(2) did not grow (${beforeW} -> ${pinObj._width})`);
-	pinObj.setOpacity(0.55);
-	check(Math.abs(pinObj._opacity - 0.55) < 0.01, `screenshot: pin opacity=${pinObj._opacity}`);
 	pinObj.resetGeometry();
 	check(pinObj._width === beforeW && pinObj._opacity === 1.0, 'screenshot: pin resetGeometry failed');
+	await sleep(150);
 
-	// Max-pins eviction cap check.
-	settings.set_int('screenshot-pin-max', 2);
-	await shotMod.pinFile(samplePath);
-	await shotMod.pinFile(samplePath);
-	check(shotMod.getState().pinCount === 2, `screenshot: max-pins cap failed (${shotMod.getState().pinCount})`);
+	// Real left-click on Close (×) button must immediately unpin and destroy the pin!
+	await clickActor(pinObj._closeBtn);
+	await sleep(250);
+	check(shotMod.getState().pinCount === 0, `screenshot: clicking Close (x) button did not unpin (count=${shotMod.getState().pinCount})`);
 
-	// DeleteFile check on a disposable copy.
+	// Real middle-click on pin body must unpin!
+	await shotMod.pinFile(samplePath);
+	await sleep(300);
+	const midPin = shotMod._pins.items[0];
+	const [mx, my] = midPin._root.get_transformed_position();
+	const [mw, mh] = midPin._root.get_transformed_size();
+
+	await clickAt(mx + mw / 2, my + mh / 2, Clutter.BUTTON_MIDDLE);
+	await sleep(250);
+	check(shotMod.getState().pinCount === 0, 'screenshot: middle-click did not unpin');
+
+	// Real left-click on Trash button on a pinned disposable copy must BOTH delete the file AND unpin!
 	const disposable = GLib.build_filenamev([shotsDir, 'Screenshot From disposable.png']);
 	const [, sampleBytes] = GLib.file_get_contents(samplePath);
 
 	GLib.file_set_contents(disposable, sampleBytes);
 	check(GLib.file_test(disposable, GLib.FileTest.IS_REGULAR), 'screenshot: disposable file not created');
-	shotMod.deleteFile(disposable);
-	await sleep(400);
-	check(!GLib.file_test(disposable, GLib.FileTest.IS_REGULAR), 'screenshot: deleteFile did not remove file');
+	await shotMod.pinFile(disposable);
+	await sleep(350);
+	const dispPin = shotMod._pins.items[0];
+	const [dx, dy] = dispPin._root.get_transformed_position();
+	const [dw, dh] = dispPin._root.get_transformed_size();
+
+	pointer.notify_absolute_motion(GLib.get_monotonic_time(), dx + dw / 2, dy + dh / 2);
+	await sleep(250);
+	await clickActor(dispPin._deleteBtn);
+	await sleep(450);
+	check(shotMod.getState().pinCount === 0, 'screenshot: clicking Trash on pin did not unpin');
+	check(!GLib.file_test(disposable, GLib.FileTest.IS_REGULAR), 'screenshot: clicking Trash on pin did not delete file');
+
+	// Max-pins eviction cap check.
+	settings.set_int('screenshot-pin-max', 2);
+	await shotMod.pinFile(samplePath);
+	await shotMod.pinFile(samplePath);
+	await shotMod.pinFile(samplePath);
+	check(shotMod.getState().pinCount === 2, `screenshot: max-pins cap failed (${shotMod.getState().pinCount})`);
 
 	shotMod.closeAllPins();
 	settings.reset('screenshot-pin-max');

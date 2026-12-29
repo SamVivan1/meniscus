@@ -423,8 +423,10 @@ function main(argv) {
 
 				if (ok) {
 					copy.btn.add_css_class('copied');
-					copy.label.label = 'Copied';
-					exitDelayId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 750, () => {
+					copy.label.label = 'Copied!';
+					dragHint.label = 'Copied to clipboard';
+					dragHint.visible = true;
+					exitDelayId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 800, () => {
 						exitDelayId = 0;
 						closeApp();
 					});
@@ -434,14 +436,32 @@ function main(argv) {
 
 		pin.btn.connect('clicked', async () => {
 			pin.btn.sensitive = false;
-			await callShell('PinFile', filePath);
-			closeApp();
+			const ok = await callShell('PinFile', filePath);
+
+			if (!closed && ok) {
+				pin.btn.add_css_class('copied');
+				pin.label.label = 'Pinned!';
+				exitDelayId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 260, () => {
+					exitDelayId = 0;
+					closeApp();
+				});
+			} else {
+				closeApp();
+			}
 		});
 
 		del.btn.connect('clicked', async () => {
 			del.btn.sensitive = false;
 			await callShell('DeleteFile', filePath);
-			closeApp();
+
+			if (!closed) {
+				dragHint.label = 'Moved to Trash';
+				dragHint.visible = true;
+				exitDelayId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 280, () => {
+					exitDelayId = 0;
+					closeApp();
+				});
+			}
 		});
 
 		actions.append(copy.btn);

@@ -1541,19 +1541,70 @@
   background-color: rgba(20, 24, 34, 0.06);
 }
 
-.glass-shot-pin-bar {
+.glass-shot-pin-top {
   margin: 8px;
+  spacing: 5px;
+}
+
+.glass-shot-pin-bar {
   padding: 4px;
   spacing: 4px;
   border-radius: 999px;
-  background-color: rgba(18, 20, 28, 0.76);
+  background-color: rgba(18, 20, 28, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.20);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
 }
 
 .glass-shot-pin.light .glass-shot-pin-bar {
-  background-color: rgba(252, 253, 255, 0.86);
+  background-color: rgba(252, 253, 255, 0.88);
   border: 1px solid rgba(20, 24, 34, 0.14);
+}
+
+.glass-shot-pin-tooltip {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 8.2pt;
+  font-weight: 600;
+  background-color: rgba(16, 18, 26, 0.86);
+  color: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.32);
+}
+
+.glass-shot-pin.light .glass-shot-pin-tooltip {
+  background-color: rgba(252, 253, 255, 0.94);
+  color: rgba(20, 24, 34, 0.94);
+  border: 1px solid rgba(20, 24, 34, 0.14);
+}
+
+.glass-shot-pin-toast {
+  margin-bottom: 12px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 8.6pt;
+  font-weight: 700;
+  background-color: rgba(16, 18, 26, 0.84);
+  color: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+.glass-shot-pin.light .glass-shot-pin-toast {
+  background-color: rgba(252, 253, 255, 0.94);
+  color: rgba(20, 24, 34, 0.94);
+  border: 1px solid rgba(20, 24, 34, 0.14);
+}
+
+.glass-shot-pin-toast.ok {
+  background-color: rgba(16, 92, 62, 0.88);
+  color: #ecfdf5;
+  border-color: rgba(52, 211, 153, 0.55);
+}
+
+.glass-shot-pin.light .glass-shot-pin-toast.ok {
+  background-color: rgba(236, 253, 245, 0.96);
+  color: #065f46;
+  border-color: rgba(16, 185, 129, 0.45);
 }
 
 .glass-shot-pin-btn {
