@@ -24,7 +24,7 @@ THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
 GLASS = '/org/gnome/shell/extensions/glass-surfaces/'
 
 # What people can pick, and whether it is on when they never did.
-PARTS = {'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False, 'mixer': False, 'focus': False}
+PARTS = {'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False, 'mixer': False, 'focus': False, 'bartender': False}
 PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray'], 'everything': [*PARTS]}
 # Whatever does the same would show up twice. The glass itself replaces the blur.
 REPLACES = {

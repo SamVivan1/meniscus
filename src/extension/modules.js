@@ -1,6 +1,8 @@
 // The parts of the top bar that people pick. What is off is never even created.
 import { KeepAwake } from './awake.js';
+import { Bartender } from './bartender.js';
 import { FocusMode } from './focus.js';
+import { PanelGestures } from './gestures.js';
 import { Island } from './island.js';
 import { Logo } from './logo.js';
 import { Media } from './media.js';
@@ -13,14 +15,16 @@ const MODULES = {
 	'show-logo': Logo,
 	'show-media': Media,
 	'show-island': Island,
+	'show-bartender': Bartender,
 	'show-tray': Tray,
 	'show-awake': KeepAwake,
 	'show-mixer': AppMixer,
 	'show-focus': FocusMode,
 	'show-vitals': Vitals,
+	'panel-gestures': PanelGestures,
 };
 
-const NOT_IN_BAR = new Set(['show-awake', 'show-island', 'show-mixer', 'show-focus']);
+const NOT_IN_BAR = new Set(['show-awake', 'show-island', 'show-mixer', 'show-focus', 'panel-gestures']);
 
 export class Modules {
 	/**

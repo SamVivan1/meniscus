@@ -132,8 +132,73 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		const items = new Adw.PreferencesGroup({ title: 'Items' });
 
 		addSwitch(items, 'show-downloads', 'Downloads', 'Click for the latest files');
+		addChoice(items, 'dock-stack-style', 'Stack view', 'How folder stacks open from the dock',
+			{ grid: 'Grid', fan: 'Fan' });
 		addSwitch(items, 'show-drives', 'Mounted drives', 'Right click to eject');
 		addSwitch(items, 'show-trash', 'Trash');
+
+		const stacks = new Adw.PreferencesGroup({
+			title: 'Folder stacks',
+			description: 'Pin up to 6 folders to the dock with lazy 64px image previews',
+		});
+		const addFolderRow = new Adw.ActionRow({ title: 'Add folder…', activatable: true });
+
+		addFolderRow.add_suffix(new Gtk.Image({ icon_name: 'folder-new-symbolic' }));
+		addFolderRow.connect('activated', () => {
+			new Gtk.FileDialog({ title: 'Pin Folder Stack' }).select_folder(window, null, (dialog, result) => {
+				try {
+					const path = dialog.select_folder_finish(result)?.get_path();
+
+					if (!path) {
+						return;
+					}
+
+					const current = settings.get_strv('dock-folders');
+
+					if (!current.includes(path) && current.length < 6) {
+						settings.set_strv('dock-folders', [...current, path]);
+					}
+				} catch {
+					// Cancelled.
+				}
+			});
+		});
+
+		const stackRows = [];
+		const rebuildStacks = () => {
+			for (const row of stackRows) {
+				stacks.remove(row);
+			}
+
+			stackRows.length = 0;
+			const folders = settings.get_strv('dock-folders');
+
+			addFolderRow.sensitive = folders.length < 6;
+
+			for (const path of folders) {
+				const row = new Adw.ActionRow({
+					title: GLib.markup_escape_text(GLib.path_get_basename(path) || path, -1),
+					subtitle: GLib.markup_escape_text(path, -1),
+				});
+				const rm = new Gtk.Button({
+					icon_name: 'user-trash-symbolic',
+					valign: Gtk.Align.CENTER,
+					css_classes: ['flat'],
+					tooltip_text: 'Remove folder',
+				});
+
+				rm.connect('clicked', () => {
+					settings.set_strv('dock-folders', settings.get_strv('dock-folders').filter(item => item !== path));
+				});
+				row.add_suffix(rm);
+				stacks.add(row);
+				stackRows.push(row);
+			}
+		};
+
+		stacks.add(addFolderRow);
+		settings.connect('changed::dock-folders', rebuildStacks);
+		rebuildStacks();
 
 		// Temporarily hidden while the ambient wallpaper effect is being reworked.
 		const AMBIENT_WALLPAPER_ENABLED = false;
@@ -176,6 +241,13 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			page.add(media);
 		});
 		addPart(bar, 'show-tray', 'Background apps', 'Tray icons behind an arrow. Drag to sort or pin them');
+		addPart(bar, 'show-bartender', 'Bartender collapse', 'Hides extra third-party top bar icons behind a chevron', page => {
+			const group = new Adw.PreferencesGroup();
+
+			addSwitch(group, 'bartender-auto-hide', 'Auto-collapse', 'Folds icons back 3 seconds after leaving the top bar');
+			page.add(group);
+		});
+		addPart(bar, 'panel-gestures', 'Panel scroll gestures', 'Scroll left for brightness, center for workspaces, right for volume');
 		addPart(bar, 'show-vitals', 'Vitals', 'Processor, memory, heat and more. Pin what you want to see from its card', page => {
 			const units = new Adw.PreferencesGroup({ title: 'Units' });
 			const sensors = new Adw.PreferencesGroup({ title: 'Sensors' });
@@ -523,7 +595,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 
 		for (const [title, icon_name, groups] of [
 			['Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
-			['Dock', 'view-app-grid-symbolic', [dock, items]],
+			['Dock', 'view-app-grid-symbolic', [dock, items, stacks]],
 			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
 		]) {
 			const page = new Adw.PreferencesPage({ title, icon_name });

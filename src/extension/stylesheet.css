@@ -1058,3 +1058,69 @@
   padding-top: 4px !important;
   padding-bottom: 2px !important;
 }
+
+/* Custom Folder Stacks (Grid & Fan) opened from the dock. */
+.glass-stack-container {
+  padding: 4px !important;
+}
+
+.glass-stack-grid {
+  width: 288px;
+}
+
+.glass-stack-tile {
+  padding: 8px 6px;
+  border-radius: 16px;
+  background-color: rgba(128, 128, 128, 0.14);
+}
+
+.glass-stack-tile:hover,
+.glass-stack-tile:focus {
+  background-color: rgba(128, 128, 128, 0.28);
+}
+
+.glass-stack-thumb {
+  width: 64px;
+  height: 64px;
+  border-radius: 12px;
+  background-color: rgba(128, 128, 128, 0.18);
+  margin-bottom: 6px;
+}
+
+.glass-stack-thumb.small {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  margin-bottom: 0;
+}
+
+.glass-stack-label {
+  font-size: 8.5pt;
+  font-weight: 600;
+  max-width: 80px;
+}
+
+.glass-stack-label.fan {
+  font-size: 9.5pt;
+  max-width: 220px;
+}
+
+.glass-stack-fan-row {
+  spacing: 10px;
+}
+
+.glass-stack-fan-item {
+  padding-top: 4px !important;
+  padding-bottom: 4px !important;
+}
+
+/* Top bar Bartender auto-collapse pill. */
+.glass-bartender-box {
+  spacing: 3px;
+}
+
+.glass-bartender-count {
+  font-size: 8.5pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}

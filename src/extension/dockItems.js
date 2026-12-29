@@ -11,7 +11,16 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { ShellMountOperation } from 'resource:///org/gnome/shell/ui/shellMountOperation.js';
 
-const RECENT_FILES = 8;
+import {
+	MAX_STACK_ITEMS,
+	THUMB_SIZE,
+	computeFanOffsets,
+	folderIconName,
+	isThumbnailCandidate,
+} from './stackData.js';
+
+const GRID_COLUMNS = 3;
+const FAN_THUMB_SIZE = 36;
 
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
 Gio._promisify(Gio.File.prototype, 'query_info_async');
@@ -95,6 +104,10 @@ const PlaceItem = GObject.registerClass({
 			this._menu.actor.hide();
 			this._menu.connect('open-state-changed', (_menu, opened) => {
 				this.emit('menu-state-changed', opened);
+
+				if (!opened) {
+					this._onMenuClosed?.();
+				}
 			});
 			Main.uiGroup.add_child(this._menu.actor);
 			this._menuManager = new PopupMenu.PopupMenuManager(this.child);
@@ -107,15 +120,26 @@ const PlaceItem = GObject.registerClass({
 	}
 });
 
-export const DownloadsItem = GObject.registerClass(
-	class GlassSurfacesDownloadsItem extends PlaceItem {
-		_init(path, grow) {
-			super._init(GLib.path_get_basename(path), GLib.filename_to_uri(path, null),
-				Gio.ThemedIcon.new('folder-download'), grow);
+export const FolderStackItem = GObject.registerClass(
+	class GlassSurfacesFolderStackItem extends PlaceItem {
+		_init(path, grow, getStackStyle = () => 'grid', setStackStyle = null) {
+			super._init(GLib.path_get_basename(path) || path, GLib.filename_to_uri(path, null),
+				Gio.ThemedIcon.new(folderIconName(path)), grow);
 
+			this._getStackStyle = getStackStyle;
+			this._setStackStyle = setStackStyle;
 			this._dir = Gio.File.new_for_uri(this.uri);
 			this._cachedFiles = undefined;
 			this._cachedMtime = null;
+
+			const rightClick = new Clutter.ClickGesture({
+				required_button: Clutter.BUTTON_SECONDARY,
+				recognize_on_press: true,
+			});
+
+			rightClick.connect('recognize', () => this.popupContextMenu());
+			this.child.add_action(rightClick);
+			this.child.connect('popup-menu', () => this.popupContextMenu());
 
 			try {
 				this._monitor = this._dir.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
@@ -144,6 +168,26 @@ export const DownloadsItem = GObject.registerClass(
 						GLib.source_remove(this[name]);
 						this[name] = 0;
 					}
+				}
+			});
+		}
+
+		// Dispose all lazy 64px thumbnail textures and actors the instant the popup closes (0 idle RAM).
+		_onMenuClosed() {
+			this._menu?.removeAll();
+		}
+
+		popupContextMenu() {
+			const style = this._getStackStyle();
+
+			this._openMenu(menu => {
+				menu.addAction(`Open ${this._labelText}`, () => super.activate());
+
+				if (this._setStackStyle) {
+					menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+					menu.addAction(style === 'grid' ? 'View as Fan' : 'View as Grid', () => {
+						this._setStackStyle(style === 'grid' ? 'fan' : 'grid');
+					});
 				}
 			});
 		}
@@ -184,6 +228,37 @@ export const DownloadsItem = GObject.registerClass(
 			}
 		}
 
+		_buildThumbnail(file, info, sizePx) {
+			const name = info.get_name();
+			const mimeType = info.get_content_type?.() ?? '';
+			const size = info.get_size?.() ?? null;
+			const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+
+			if (isThumbnailCandidate({ name, mimeType, size })) {
+				try {
+					const actor = St.TextureCache.get_default().load_file_async(file, sizePx, sizePx, scale, 1);
+					const frame = new St.Bin({
+						style_class: sizePx < THUMB_SIZE ? 'glass-stack-thumb small' : 'glass-stack-thumb',
+						clip_to_allocation: true,
+						x_align: Clutter.ActorAlign.CENTER,
+						y_align: Clutter.ActorAlign.CENTER,
+						child: actor,
+					});
+
+					return frame;
+				} catch {
+					// Fall through to system icon.
+				}
+			}
+
+			return new St.Bin({
+				style_class: sizePx < THUMB_SIZE ? 'glass-stack-thumb small' : 'glass-stack-thumb',
+				x_align: Clutter.ActorAlign.CENTER,
+				y_align: Clutter.ActorAlign.CENTER,
+				child: new St.Icon({ gicon: info.get_icon(), icon_size: Math.round(sizePx * 0.72) }),
+			});
+		}
+
 		async activate() {
 			let files = [];
 
@@ -210,26 +285,106 @@ export const DownloadsItem = GObject.registerClass(
 				return;
 			}
 
-			this._openMenu(menu => {
-				for (const info of files) {
-					const name = info.get_display_name();
-					const uri = this._dir.get_child(info.get_name()).get_uri();
-					const item = new PopupMenu.PopupImageMenuItem(name, info.get_icon());
+			const style = this._getStackStyle();
 
-					item.label.add_style_class_name('dock-file');
-					item.label.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
-					item.connect('activate', () => open(uri, name));
-					menu.addMenuItem(item);
+			this._openMenu(menu => {
+				if (style === 'fan') {
+					const offsets = computeFanOffsets(files.length);
+
+					files.forEach((info, index) => {
+						const file = this._dir.get_child(info.get_name());
+						const name = info.get_display_name();
+						const uri = file.get_uri();
+						const item = new PopupMenu.PopupBaseMenuItem({ style_class: 'glass-stack-fan-item' });
+						const row = new St.BoxLayout({
+							style_class: 'glass-stack-fan-row',
+							x_expand: true,
+							y_align: Clutter.ActorAlign.CENTER,
+						});
+						const label = new St.Label({
+							text: name,
+							style_class: 'glass-stack-label fan dock-file',
+							x_expand: true,
+							y_align: Clutter.ActorAlign.CENTER,
+						});
+
+						label.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
+						row.add_child(this._buildThumbnail(file, info, FAN_THUMB_SIZE));
+						row.add_child(label);
+						row.translation_x = offsets[index]?.shiftX ?? 0;
+						item.opacity = Math.round(255 * (offsets[index]?.opacityStep ?? 1));
+						item.add_child(row);
+						item.connect('activate', () => open(uri, name));
+						menu.addMenuItem(item);
+					});
+				} else {
+					const container = new PopupMenu.PopupBaseMenuItem({
+						reactive: false,
+						can_focus: false,
+						style_class: 'glass-stack-container',
+					});
+					const layout = new Clutter.GridLayout({
+						column_homogeneous: true,
+						column_spacing: 8,
+						row_spacing: 8,
+					});
+					const grid = new St.Widget({
+						style_class: 'glass-stack-grid',
+						layout_manager: layout,
+						x_expand: true,
+					});
+
+					files.forEach((info, index) => {
+						const file = this._dir.get_child(info.get_name());
+						const name = info.get_display_name();
+						const uri = file.get_uri();
+						const colBox = new St.BoxLayout({
+							orientation: Clutter.Orientation.VERTICAL,
+							x_align: Clutter.ActorAlign.CENTER,
+							y_align: Clutter.ActorAlign.START,
+						});
+						const label = new St.Label({
+							text: name,
+							style_class: 'glass-stack-label',
+							x_align: Clutter.ActorAlign.CENTER,
+						});
+
+						label.clutter_text.ellipsize = Pango.EllipsizeMode.MIDDLE;
+						colBox.add_child(this._buildThumbnail(file, info, THUMB_SIZE));
+						colBox.add_child(label);
+
+						const tile = new St.Button({
+							style_class: 'glass-stack-tile',
+							can_focus: true,
+							x_expand: true,
+							child: colBox,
+						});
+
+						tile.connect('clicked', () => {
+							menu.close();
+							open(uri, name);
+						});
+						layout.attach(tile, index % GRID_COLUMNS, Math.floor(index / GRID_COLUMNS), 1, 1);
+					});
+
+					container.add_child(grid);
+					menu.addMenuItem(container);
 				}
 
 				menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
 				menu.addAction(`Open ${this._labelText}`, () => super.activate());
+
+				if (this._setStackStyle) {
+					menu.addAction(style === 'grid' ? 'Switch to Fan' : 'Switch to Grid', () => {
+						this._setStackStyle(style === 'grid' ? 'fan' : 'grid');
+					});
+				}
 			});
 		}
 
 		async _latest() {
 			const folder = await this._dir.enumerate_children_async(
-				'standard::name,standard::display-name,standard::icon,standard::is-hidden,time::modified',
+				'standard::name,standard::display-name,standard::icon,standard::is-hidden,standard::content-type,standard::size,time::modified',
 				Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable);
 			const top = [];
 			const time = info => info.get_attribute_uint64('time::modified');
@@ -244,7 +399,7 @@ export const DownloadsItem = GObject.registerClass(
 
 					const mtime = time(info);
 
-					if (top.length === RECENT_FILES && mtime <= time(top[RECENT_FILES - 1])) {
+					if (top.length === MAX_STACK_ITEMS && mtime <= time(top[MAX_STACK_ITEMS - 1])) {
 						continue;
 					}
 
@@ -256,7 +411,7 @@ export const DownloadsItem = GObject.registerClass(
 
 					top.splice(pos, 0, info);
 
-					if (top.length > RECENT_FILES) {
+					if (top.length > MAX_STACK_ITEMS) {
 						top.pop();
 					}
 				}
@@ -266,6 +421,8 @@ export const DownloadsItem = GObject.registerClass(
 		}
 	}
 );
+
+export const DownloadsItem = FolderStackItem;
 
 export const DriveItem = GObject.registerClass(
 	class GlassSurfacesDriveItem extends PlaceItem {

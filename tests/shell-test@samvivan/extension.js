@@ -3174,6 +3174,132 @@ async function checkBatch1() {
 	console.log('TEST batch1 done');
 }
 
+async function checkBatch2() {
+	const ext = Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = ext._settings;
+
+	// Create a temporary stack folder with 2 real PNG thumbnails + 2 docs.
+	const tempDir = GLib.dir_make_tmp('meniscus-stack-XXXXXX');
+	const root = GLib.getenv('GLASS_TEST_ROOT');
+	const sampleImg = Gio.File.new_for_path(`${root}/src/extension/assets/bloom-dark.jpg`);
+
+	for (const name of ['shot-1.jpg', 'shot-2.jpg']) {
+		if (sampleImg.query_exists(null)) {
+			sampleImg.copy(Gio.File.new_for_path(`${tempDir}/${name}`), Gio.FileCopyFlags.OVERWRITE, null, null);
+		} else {
+			GLib.file_set_contents(`${tempDir}/${name}`, '');
+		}
+	}
+
+	GLib.file_set_contents(`${tempDir}/notes.txt`, 'hello');
+	GLib.file_set_contents(`${tempDir}/report.pdf`, 'pdf');
+
+	settings.set_strv('dock-folders', [tempDir]);
+	settings.set_string('dock-stack-style', 'grid');
+	settings.set_boolean('show-bartender', true);
+	settings.set_boolean('panel-gestures', true);
+	await sleep(700);
+
+	// 1. Custom Folder Stack (Grid & Fan + thumbnail disposal on close)
+	const dock = ext._docks[0];
+	const stackItem = dock._places.find(place => place.uri === GLib.filename_to_uri(tempDir, null));
+
+	check(stackItem, 'batch2 stack: custom folder stack not added to dock');
+	await stackItem.activate();
+	await sleep(500);
+	check(stackItem._menu?.isOpen, 'batch2 stack: grid menu did not open');
+	await shoot('batch2-stack-grid');
+
+	stackItem._menu.close();
+	await sleep(300);
+	check(stackItem._menu.numMenuItems === 0,
+		`batch2 stack: menu items not disposed on close (${stackItem._menu.numMenuItems})`);
+
+	settings.set_string('dock-stack-style', 'fan');
+	await sleep(400);
+	const fanDock = ext._docks[0];
+	const fanItem = fanDock._places.find(place => place.uri === GLib.filename_to_uri(tempDir, null));
+
+	check(fanItem, 'batch2 stack: fan stack item missing');
+	await fanItem.activate();
+	await sleep(500);
+	check(fanItem._menu?.isOpen, 'batch2 stack: fan menu did not open');
+	await shoot('batch2-stack-fan');
+	fanItem._menu.close();
+	await sleep(300);
+	console.log('TEST batch2 stack PASS');
+
+	// 2. Bartender auto-collapse
+	const makeMock = (role, iconName) => {
+		const btn = new PanelMenu.Button(0.5, role, true);
+
+		btn.add_child(new St.Icon({ style_class: 'system-status-icon', icon_name: iconName }));
+		Main.panel.addToStatusArea(role, btn, 0, 'right');
+		return btn;
+	};
+	const mock1 = makeMock('mock-ext-1', 'emblem-favorite-symbolic');
+	const mock2 = makeMock('mock-ext-2', 'starred-symbolic');
+
+	await sleep(400);
+	const bartender = ext._modules.get('show-bartender');
+
+	check(bartender && bartender._button.visible, 'batch2 bartender: button not visible with mock icons');
+	check(!mock1.container.visible && !mock2.container.visible,
+		'batch2 bartender: mock third-party icons were not collapsed');
+	await shoot('batch2-bartender-collapsed');
+
+	bartender._setExpanded(true);
+	await sleep(400);
+	check(mock1.container.visible && mock2.container.visible,
+		'batch2 bartender: mock icons did not expand');
+	await shoot('batch2-bartender-expanded');
+
+	settings.set_boolean('show-bartender', false);
+	await sleep(400);
+	check(mock1.container.visible && mock2.container.visible,
+		'batch2 bartender: disabling did not restore hidden icons');
+	mock1.destroy();
+	mock2.destroy();
+	console.log('TEST batch2 bartender PASS');
+
+	// 3. Panel Scroll Gestures
+	const gestures = ext._modules.get('panel-gestures');
+
+	check(gestures, 'batch2 gestures: module did not start');
+	const startWs = global.workspace_manager.get_active_workspace_index();
+
+	if (global.workspace_manager.get_n_workspaces() > 1) {
+		gestures._stepWorkspace(1, global.get_current_time());
+		await sleep(300);
+		check(global.workspace_manager.get_active_workspace_index() !== startWs || startWs === global.workspace_manager.get_n_workspaces() - 1,
+			'batch2 gestures: workspace did not advance');
+		gestures._lastWsMs = 0;
+		gestures._stepWorkspace(-1, global.get_current_time());
+		await sleep(250);
+	}
+
+	settings.set_boolean('panel-gestures', false);
+	await sleep(300);
+	check(!ext._modules.get('panel-gestures'), 'batch2 gestures: module still active after disable');
+	console.log('TEST batch2 gestures PASS');
+
+	// Cleanup temp folder
+	settings.set_strv('dock-folders', []);
+	try {
+		const dir = Gio.File.new_for_path(tempDir);
+
+		for (const name of ['shot-1.jpg', 'shot-2.jpg', 'notes.txt', 'report.pdf']) {
+			dir.get_child(name).delete(null);
+		}
+
+		dir.delete(null);
+	} catch {
+		// Best-effort temp cleanup.
+	}
+
+	console.log('TEST batch2 done');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -3232,6 +3358,11 @@ async function run() {
 
 	if (GLib.getenv('GLASS_TEST_BATCH1')) {
 		await checkBatch1();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_BATCH2')) {
+		await checkBatch2();
 		return;
 	}
 

@@ -1,0 +1,70 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+import {
+	clampStep,
+	isCollapsibleRole,
+	scrollZone,
+	workspaceDirection,
+} from '../src/extension/panelToolsData.js';
+import {
+	MAX_DOCK_FOLDERS,
+	MAX_THUMB_BYTES,
+	computeFanOffsets,
+	folderIconName,
+	isThumbnailCandidate,
+	normalizeFolderList,
+} from '../src/extension/stackData.js';
+
+test('stackData filters thumbnails, normalizes folder list, and maps icons', () => {
+	assert.equal(isThumbnailCandidate({ name: 'photo.png', mimeType: 'image/png', size: 1024 }), true);
+	assert.equal(isThumbnailCandidate({ name: 'huge.jpg', mimeType: 'image/jpeg', size: MAX_THUMB_BYTES + 1 }), false);
+	assert.equal(isThumbnailCandidate({ name: 'vector.svg', mimeType: 'image/svg+xml', size: 500 }), false);
+	assert.equal(isThumbnailCandidate({ name: 'notes.pdf', mimeType: 'application/pdf', size: 1000 }), false);
+
+	const raw = [
+		'  /home/a/Pictures/  ',
+		'/home/a/Pictures',
+		'/home/a/Documents',
+		'',
+		...Array.from({ length: MAX_DOCK_FOLDERS + 3 }, (_, i) => `/tmp/f${i}`),
+	];
+	const normalized = normalizeFolderList(raw);
+
+	assert.equal(normalized.length, MAX_DOCK_FOLDERS);
+	assert.equal(normalized[0], '/home/a/Pictures');
+	assert.equal(normalized[1], '/home/a/Documents');
+
+	assert.equal(folderIconName('/home/u/Downloads'), 'folder-download');
+	assert.equal(folderIconName('/home/u/Screenshots'), 'folder-pictures');
+	assert.equal(folderIconName('/home/u/Projects'), 'folder');
+
+	const offsets = computeFanOffsets(4);
+
+	assert.equal(offsets.length, 4);
+	assert.ok(offsets[0].shiftX > offsets[3].shiftX);
+	assert.equal(offsets[3].shiftX, 0);
+});
+
+test('panelToolsData protects core roles and computes scroll zones and steps', () => {
+	assert.equal(isCollapsibleRole('quickSettings'), false);
+	assert.equal(isCollapsibleRole('glass-surfaces-bartender'), false);
+	assert.equal(isCollapsibleRole('glass-surfaces-vitals'), false);
+	assert.equal(isCollapsibleRole(''), false);
+	assert.equal(isCollapsibleRole('some-third-party-ext'), true);
+
+	assert.equal(scrollZone(100, 0, 1000), 'left');
+	assert.equal(scrollZone(500, 0, 1000), 'center');
+	assert.equal(scrollZone(900, 0, 1000), 'right');
+	assert.equal(scrollZone(10, 0, 0), 'center');
+
+	assert.equal(clampStep(0.98, 1, 0.05, 0, 1), 1);
+	assert.equal(clampStep(0.02, -1, 0.05, 0, 1), 0);
+	assert.equal(clampStep(0.5, 2, 0.05, 0, 1), 0.6);
+
+	assert.equal(workspaceDirection('up'), -1);
+	assert.equal(workspaceDirection('left'), -1);
+	assert.equal(workspaceDirection('down'), 1);
+	assert.equal(workspaceDirection('right'), 1);
+	assert.equal(workspaceDirection('smooth'), 0);
+});

@@ -19,6 +19,30 @@
       <default>true</default>
       <summary>Show the Downloads folder</summary>
     </key>
+    <key name="dock-folders" type="as">
+      <default>[]</default>
+      <summary>Custom folders pinned to the dock as stacks (max 6)</summary>
+    </key>
+    <key name="dock-stack-style" type="s">
+      <choices>
+        <choice value="grid"/>
+        <choice value="fan"/>
+      </choices>
+      <default>'grid'</default>
+      <summary>Layout style when opening dock folder stacks</summary>
+    </key>
+    <key name="show-bartender" type="b">
+      <default>false</default>
+      <summary>Collapse extra third-party top bar icons behind an expand pill</summary>
+    </key>
+    <key name="bartender-auto-hide" type="b">
+      <default>true</default>
+      <summary>Automatically collapse Bartender icons after pointer leaves the top bar</summary>
+    </key>
+    <key name="panel-gestures" type="b">
+      <default>false</default>
+      <summary>Scroll on top bar zones to adjust brightness, workspaces and volume</summary>
+    </key>
     <key name="show-drives" type="b">
       <default>true</default>
       <summary>Show mounted drives</summary>

@@ -10,10 +10,11 @@ import St from 'gi://St';
 import * as Dash from 'resource:///org/gnome/shell/ui/dash.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-import { DownloadsItem, DriveItem, TrashItem, sharpIcon } from './dockItems.js';
+import { DownloadsItem, DriveItem, FolderStackItem, TrashItem, sharpIcon } from './dockItems.js';
 import { Spring, bell, hop, wave } from './liquid.js';
 import { motionAllowed } from './motion.js';
 import { perf } from './perf.js';
+import { normalizeFolderList } from './stackData.js';
 
 const ICON_SIZES = [56, 48, 40, 32, 24]; // to fall back on when the chosen one does not fit
 const MAX_LENGTH = 0.9; // of the monitor
@@ -146,11 +147,27 @@ export const LiquidDock = GObject.registerClass(
 
 		_addPlaces() {
 			const downloads = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD);
+			const getStyle = () => this._settings.get_string('dock-stack-style');
+			const setStyle = style => this._settings.set_string('dock-stack-style', style);
+			const showDownloads = Boolean(downloads && this._settings.get_boolean('show-downloads'));
+			const normalizedDownloads = showDownloads ? downloads.replace(/\/+$/, '') : null;
 
 			this._places = [];
 
-			if (downloads && this._settings.get_boolean('show-downloads')) {
-				this._addPlace(new DownloadsItem(downloads, this._grow));
+			if (showDownloads) {
+				this._addPlace(new DownloadsItem(downloads, this._grow, getStyle, setStyle));
+			}
+
+			for (const folder of normalizeFolderList(this._settings.get_strv('dock-folders'))) {
+				if (folder === normalizedDownloads) {
+					continue;
+				}
+
+				const file = Gio.File.new_for_path(folder);
+
+				if (file.query_exists(null) && file.query_file_type(Gio.FileQueryInfoFlags.NONE, null) === Gio.FileType.DIRECTORY) {
+					this._addPlace(new FolderStackItem(folder, this._grow, getStyle, setStyle));
+				}
 			}
 
 			if (this._settings.get_boolean('show-trash')) {

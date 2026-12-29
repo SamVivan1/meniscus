@@ -39,7 +39,7 @@ const LIVE_KEYS = [
 	'tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source',
 	'island-bluetooth', 'island-power', 'island-drives', 'island-audio', 'island-disconnected', 'island-hover-expand',
 	'island-osd', 'island-privacy', 'island-live-activities', 'island-notifications', 'island-shelf',
-	'focus-profile',
+	'focus-profile', 'bartender-auto-hide',
 ];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
