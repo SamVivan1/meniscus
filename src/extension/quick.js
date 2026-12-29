@@ -96,6 +96,12 @@ export class QuickMotion {
 				meta.backButton.destroy();
 			}
 
+			if (meta.styled) {
+				for (const [actor, cls] of meta.styled) {
+					actor.remove_style_class_name(cls);
+				}
+			}
+
 			if (meta.scroll && meta.wrapped) {
 				const parent = meta.scroll.get_parent();
 
@@ -317,11 +323,30 @@ export class QuickMotion {
 			orientation: Clutter.Orientation.VERTICAL,
 			x_expand: true,
 		});
+		const styled = [];
+		let sawSeparator = false;
 
 		for (const child of movable) {
 			submenu.box.remove_child(child);
+
+			if (child.has_style_class_name?.('popup-separator-menu-item')) {
+				sawSeparator = true;
+			} else if (child._delegate instanceof PopupMenu.PopupMenuSection
+				|| child.has_style_class_name?.('popup-menu-section')) {
+				if (!child.has_style_class_name?.('glass-qs-section-card')) {
+					child.add_style_class_name('glass-qs-section-card');
+					styled.push([child, 'glass-qs-section-card']);
+				}
+			} else if (sawSeparator && child.has_style_class_name?.('popup-menu-item')
+				&& !child.has_style_class_name?.('glass-qs-section-label')) {
+				child.add_style_class_name('glass-qs-footer-item');
+				styled.push([child, 'glass-qs-footer-item']);
+			}
+
 			inner.add_child(child);
 		}
+
+		meta.styled = styled;
 
 		const scroll = new St.ScrollView({
 			style_class: 'glass-qs-scroll',

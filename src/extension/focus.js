@@ -46,6 +46,9 @@ export class FocusMode {
 		this._items = new Map();
 		this._currentId = 'off';
 
+		this._section = new PopupMenu.PopupMenuSection();
+		this._section.actor.add_style_class_name('glass-qs-section-card');
+
 		for (const id of FOCUS_ORDER) {
 			const profile = FOCUS_PROFILES[id];
 			const label = profile.subtitle ? `${profile.label} — ${profile.subtitle}` : 'Turn Off';
@@ -55,8 +58,10 @@ export class FocusMode {
 				this._settings.set_string('focus-profile', id);
 			});
 			this._items.set(id, item);
-			this._toggle.menu.addMenuItem(item);
+			this._section.addMenuItem(item);
 		}
+
+		this._toggle.menu.addMenuItem(this._section);
 
 		this._toggle.connectObject('clicked', () => {
 			const active = this._settings.get_string('focus-profile');

@@ -928,7 +928,7 @@ const UnifiedIsland = GObject.registerClass({
 		this._relayoutIfVisible();
 	}
 
-	setHubView({ privacy, shelf, dropHover = false, liveEnabled = false, actions = {} }, anchor, dateMenu) {
+	setHubView({ privacy, shelf, dropHover = false, dropPreview = null, liveEnabled = false, actions = {} }, anchor, dateMenu) {
 		this._setAnchor(anchor);
 		this._dateMenu = dateMenu;
 		this._bodyLabel.visible = false;
@@ -943,7 +943,7 @@ const UnifiedIsland = GObject.registerClass({
 		if (dropHover) {
 			this._icon.gicon = resolveIcon(this._extPath, 'folder-download-symbolic');
 			this._title.text = 'Drop Shelf';
-			this._subtitle.text = 'Release to hold files or text';
+			this._subtitle.text = dropPreview ? `Release to hold: ${dropPreview}` : 'Release to hold files or text';
 			setToneClass(this._iconBadge, 'good');
 		} else if (hasShelf) {
 			this._icon.gicon = resolveIcon(this._extPath, 'mail-attachment-symbolic');
@@ -1012,7 +1012,7 @@ const UnifiedIsland = GObject.registerClass({
 				y_align: Clutter.ActorAlign.CENTER,
 			}));
 			dropZone.add_child(new St.Label({
-				text: 'Drop files, links, or text here',
+				text: dropPreview ? `Ready: ${dropPreview}` : 'Drop files, links, or text here',
 				x_expand: true,
 				x_align: Clutter.ActorAlign.CENTER,
 				y_align: Clutter.ActorAlign.CENTER,
@@ -1081,6 +1081,7 @@ const UnifiedIsland = GObject.registerClass({
 
 			const footer = new St.BoxLayout({ style_class: 'glass-chips glass-island-shelf-footer', x_expand: true });
 
+			footer.add_child(this._makeChip('Paste', 'edit-paste-symbolic', () => actions.pasteShelf?.()));
 			footer.add_child(this._makeChip('Copy All', 'edit-copy-symbolic', () => actions.copyAllShelf?.()));
 			footer.add_child(this._makeChip('Clear', 'user-trash-symbolic', () => actions.clearShelf?.()));
 			this._shelfBox.add_child(footer);
@@ -1569,6 +1570,7 @@ export class Island {
 			startTimer: (sec, label) => this._watchers.get('island-live-activities')?.startTimer(sec, label),
 			copyShelfItem: item => this._watchers.get('island-shelf')?.copyItem(item),
 			copyAllShelf: () => this._watchers.get('island-shelf')?.copyAll(),
+			pasteShelf: () => this._watchers.get('island-shelf')?.pasteFromClipboard(),
 			openShelfItem: item => this._watchers.get('island-shelf')?.openItem(item),
 			removeShelfItem: id => this._watchers.get('island-shelf')?.removeItem(id),
 			clearShelf: () => this._watchers.get('island-shelf')?.clear(),
@@ -1592,6 +1594,7 @@ export class Island {
 			privacy: this._watchers.get('island-privacy')?.state ?? null,
 			shelf: this._watchers.get('island-shelf')?.store ?? null,
 			dropHover,
+			dropPreview: this._dropPreview ?? null,
 			liveEnabled: this._settings.get_boolean('island-live-activities'),
 			actions: this._hubActions(),
 		}, this._pill, this._dateMenu);
@@ -1678,22 +1681,42 @@ export class Island {
 			})],
 			['island-shelf', () => new DropShelfController({
 				getHotZone: () => this._hotZone(),
+				onDropPreview: label => {
+					this._dropPreview = label;
+
+					if (this._watchers.get('island-shelf')?.hovering && this._card?.isOpen) {
+						this._syncHubCard(true);
+					}
+				},
 				onDragHover: active => {
 					if (active) {
 						this._cancelDismiss();
+						this._cancelTimer('_leaveTimer');
 						this._pill?.setDropHover(true);
 						this._pill?.setOpen(true);
 						this._syncHubCard(true);
 						this._card?.open(this._pill, this._dateMenu);
-					} else if (!this._isHovered()) {
-						this._card?.close();
+					} else {
+						this._dropPreview = null;
+						const shelf = this._watchers.get('island-shelf')?.store;
 
-						const display = this._queue.displayItem();
+						if (shelf && shelf.count > 0 && !this._queue.active) {
+							this._syncHubCard(false);
 
-						if (display) {
-							this._pill?.setItem(display);
+							if (!this._isHovered()) {
+								this._card?.close();
+								this._pill?.setOpen(false);
+							}
 						} else {
-							this._pill?.setOpen(false);
+							this._card?.close();
+
+							const display = this._queue.displayItem();
+
+							if (display) {
+								this._pill?.setItem(display);
+							} else {
+								this._pill?.setOpen(false);
+							}
 						}
 					}
 				},
@@ -1822,7 +1845,7 @@ export class Island {
 		const display = this._queue.displayItem();
 		const canHub = this._canOpenHub();
 
-		if (!display && !canHub) {
+		if (!display && !canHub && !this._card?.isOpen) {
 			return;
 		}
 

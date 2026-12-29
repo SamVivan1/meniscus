@@ -1,15 +1,14 @@
-// Per-App Volume Mixer as a drill-down page in Quick Settings.
-// Zero polling, zero idle allocations: stream sliders are created only while the submenu is open
-// and torn down cleanly when it closes or the extension disables.
+// Per-App Volume Mixer merged directly into GNOME's built-in Sound Output drill-down menu.
+// Zero extra Quick Settings tiles, zero polling, zero idle allocations:
+// stream sliders are created only while Sound Output menu is open and torn down on close/destroy.
 import Clutter from 'gi://Clutter';
-import GObject from 'gi://GObject';
 import Gvc from 'gi://Gvc';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 
+import { InjectionManager } from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
-import { QuickMenuToggle, SystemIndicator } from 'resource:///org/gnome/shell/ui/quickSettings.js';
 import { Slider } from 'resource:///org/gnome/shell/ui/slider.js';
 import { getMixerControl } from 'resource:///org/gnome/shell/ui/status/volume.js';
 
@@ -22,49 +21,60 @@ import {
 
 const UNMUTE_DEFAULT = 0.25;
 
-const MixerIndicator = GObject.registerClass(
-	class GlassSurfacesMixerIndicator extends SystemIndicator {
-		_init() {
-			super._init();
-			this.toggle = new QuickMenuToggle({
-				title: 'Audio Mixer',
-				iconName: 'multimedia-volume-control-symbolic',
-				toggleMode: false,
-			});
-			this.toggle.menu.setHeader(
-				'multimedia-volume-control-symbolic',
-				'Audio Mixer',
-				'Per-app volume & output'
-			);
-			this.quickSettingsItems.push(this.toggle);
-		}
-	}
-);
-
 export class AppMixer {
 	constructor() {
-		this._indicator = new MixerIndicator();
-		this._toggle = this._indicator.toggle;
 		this._control = getMixerControl();
 		this._trackedStreams = new Set();
 		this._rebuildQueued = false;
+		this._injections = new InjectionManager();
+		this._output = Main.panel.statusArea.quickSettings?._volumeOutput?._output ?? null;
 
-		this._appsSection = new PopupMenu.PopupMenuSection();
-		this._outputsTitle = new PopupMenu.PopupMenuItem('Output Device', {
-			reactive: false,
-			can_focus: false,
-			style_class: 'glass-mixer-section-title',
+		if (!this._output) {
+			return;
+		}
+
+		// Always allow opening Sound Output drill-down even when only 1 output device exists.
+		const output = this._output;
+		const proto = Object.getPrototypeOf(output);
+
+		this._injections.overrideMethod(proto, '_sync', original => function () {
+			original.call(this);
+
+			if (this === output) {
+				this.menuEnabled = Boolean(this._stream);
+			}
 		});
-		this._outputsSection = new PopupMenu.PopupMenuSection();
+		output.menuEnabled = Boolean(output._stream);
 
-		this._toggle.menu.addMenuItem(this._appsSection);
-		this._toggle.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
-		this._toggle.menu.addMenuItem(this._outputsTitle);
-		this._toggle.menu.addMenuItem(this._outputsSection);
+		// Give GNOME's built-in device list a clear rounded card + section header.
+		this._deviceSection = output._deviceSection ?? null;
+		this._deviceSection?.actor?.add_style_class_name('glass-qs-section-card');
 
-		this._toggle.connectObject('clicked', () => this._toggle.menu.open(true), this);
-		this._toggle.menu.connectObject('open-state-changed', (_menu, open) => {
+		this._outputHeader = new St.Label({
+			text: 'OUTPUT DEVICES',
+			style_class: 'glass-qs-section-label',
+			x_expand: true,
+			x_align: Clutter.ActorAlign.START,
+		});
+		this._outputHeader.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+		this._appsHeader = new St.Label({
+			text: 'APPLICATIONS',
+			style_class: 'glass-qs-section-label',
+			x_expand: true,
+			x_align: Clutter.ActorAlign.START,
+		});
+		this._appsHeader.clutter_text.ellipsize = Pango.EllipsizeMode.NONE;
+
+		this._mixerSection = new PopupMenu.PopupMenuSection();
+		this._mixerSection.actor.add_style_class_name('glass-qs-section-card');
+		this._mixerSection.actor.add_style_class_name('glass-mixer-section');
+
+		this._mountSections();
+
+		output.menu.connectObject('open-state-changed', (_menu, open) => {
 			if (open) {
+				this._mountSections();
 				this._rebuild();
 			} else {
 				this._clearStreams();
@@ -76,15 +86,41 @@ export class AppMixer {
 			'stream-added', () => this._scheduleRebuild(),
 			'stream-removed', () => this._scheduleRebuild(),
 			'stream-changed', () => this._scheduleRebuild(),
-			'default-sink-changed', () => this._scheduleRebuild(),
 			this
 		);
 
-		Main.panel.statusArea.quickSettings.addExternalIndicator(this._indicator);
+		if (output.menu.isOpen) {
+			this._rebuild();
+		}
+	}
+
+	_mountSections() {
+		const deviceActor = this._deviceSection?.actor;
+		const parent = deviceActor?.get_parent();
+
+		if (!parent) {
+			return;
+		}
+
+		// Re-parent cleanly whether quick.js already wrapped menu.box into .glass-qs-scroll-box or not.
+		if (this._outputHeader.get_parent() !== parent) {
+			this._outputHeader.get_parent()?.remove_child(this._outputHeader);
+			parent.insert_child_below(this._outputHeader, deviceActor);
+		}
+
+		if (this._appsHeader.get_parent() !== parent) {
+			this._appsHeader.get_parent()?.remove_child(this._appsHeader);
+			parent.insert_child_above(this._appsHeader, deviceActor);
+		}
+
+		if (this._mixerSection.actor.get_parent() !== parent) {
+			this._mixerSection.actor.get_parent()?.remove_child(this._mixerSection.actor);
+			parent.insert_child_above(this._mixerSection.actor, this._appsHeader);
+		}
 	}
 
 	_scheduleRebuild() {
-		if (!this._toggle?.menu?.isOpen || this._rebuildQueued) {
+		if (!this._output?.menu?.isOpen || this._rebuildQueued) {
 			return;
 		}
 
@@ -92,7 +128,7 @@ export class AppMixer {
 		queueMicrotask(() => {
 			this._rebuildQueued = false;
 
-			if (this._toggle?.menu?.isOpen) {
+			if (this._output?.menu?.isOpen) {
 				this._rebuild();
 			}
 		});
@@ -104,15 +140,22 @@ export class AppMixer {
 		}
 
 		this._trackedStreams.clear();
-		this._appsSection?.removeAll();
-		this._outputsSection?.removeAll();
+		this._mixerSection?.removeAll();
 	}
 
 	_rebuild() {
 		this._clearStreams();
 
+		const hasDevices = Boolean(this._deviceSection?.actor?.get_children?.().length);
+
+		this._outputHeader.visible = hasDevices;
+
+		if (this._deviceSection?.actor) {
+			this._deviceSection.actor.visible = hasDevices;
+		}
+
 		if (this._control.get_state() !== Gvc.MixerControlState.READY) {
-			this._appsSection.addMenuItem(new PopupMenu.PopupMenuItem('Audio service unavailable', {
+			this._mixerSection.addMenuItem(new PopupMenu.PopupMenuItem('Audio service unavailable', {
 				reactive: false,
 				can_focus: false,
 				style_class: 'glass-mixer-empty',
@@ -145,22 +188,7 @@ export class AppMixer {
 		const entries = sortStreams(filtered);
 
 		if (entries.length === 0) {
-			this._appsSection.addMenuItem(new PopupMenu.PopupMenuItem('No apps playing audio', {
-				reactive: false,
-				can_focus: false,
-				style_class: 'glass-mixer-empty',
-			}));
-		} else {
-			for (const entry of entries) {
-				this._appsSection.addMenuItem(this._createStreamItem(entry, maxNorm));
-			}
-		}
-
-		const defaultSink = this._control.get_default_sink?.();
-		const sinks = this._control.get_sinks?.() ?? [];
-
-		if (sinks.length === 0) {
-			this._outputsSection.addMenuItem(new PopupMenu.PopupMenuItem('No output devices', {
+			this._mixerSection.addMenuItem(new PopupMenu.PopupMenuItem('No apps playing audio', {
 				reactive: false,
 				can_focus: false,
 				style_class: 'glass-mixer-empty',
@@ -168,16 +196,8 @@ export class AppMixer {
 			return;
 		}
 
-		for (const sink of sinks) {
-			const label = sink.get_description?.() || sink.get_name?.() || 'Output';
-			const item = new PopupMenu.PopupImageMenuItem(label, sink.get_icon_name?.() || 'audio-speakers-symbolic');
-
-			item.setOrnament(sink === defaultSink ? PopupMenu.Ornament.CHECK : PopupMenu.Ornament.NONE);
-			item.connect('activate', () => {
-				this._control.set_default_sink(sink);
-				this._scheduleRebuild();
-			});
-			this._outputsSection.addMenuItem(item);
+		for (const entry of entries) {
+			this._mixerSection.addMenuItem(this._createStreamItem(entry, maxNorm));
 		}
 	}
 
@@ -294,11 +314,20 @@ export class AppMixer {
 		this._clearStreams();
 		this._control?.disconnectObject(this);
 		this._control = null;
-		this._toggle?.menu?.disconnectObject(this);
-		this._toggle?.disconnectObject(this);
-		this._toggle?.destroy();
-		this._toggle = null;
-		this._indicator?.destroy();
-		this._indicator = null;
+
+		this._output?.menu?.disconnectObject(this);
+		this._outputHeader?.destroy();
+		this._outputHeader = null;
+		this._appsHeader?.destroy();
+		this._appsHeader = null;
+		this._mixerSection?.destroy();
+		this._mixerSection = null;
+		this._deviceSection?.actor?.remove_style_class_name('glass-qs-section-card');
+		this._deviceSection = null;
+
+		this._injections?.clear();
+		this._injections = null;
+		this._output?._sync?.();
+		this._output = null;
 	}
 }

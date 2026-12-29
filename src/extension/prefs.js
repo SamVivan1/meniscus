@@ -266,7 +266,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			[units, sensors, colors].forEach(group => page.add(group));
 		});
 		addPart(bar, 'show-awake', 'Keep Awake', 'A button in Quick Settings that keeps the screen on');
-		addPart(bar, 'show-mixer', 'Audio mixer', 'Per-app volume sliders and output switcher in Quick Settings');
+		addPart(bar, 'show-mixer', 'Audio mixer', 'Per-app volume sliders inside the Sound Output menu in Quick Settings');
 		addPart(bar, 'show-focus', 'Focus mode', 'Work, Gaming and Deep Focus profiles in Quick Settings');
 		addPart(bar, 'show-island', 'Dynamic Island', 'Device alerts, OSD, privacy dots, live activities and Drop Shelf', page => {
 			const behavior = new Adw.PreferencesGroup({ title: 'Behavior' });

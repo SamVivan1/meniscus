@@ -725,14 +725,21 @@ export class LiveActivityWatcher {
 	}
 }
 
+const DRAG_FAILSAFE_MS = 15000;
+
 /** Drag-to-top holding tray for file URIs and short UTF-8 text snippets (zero raw blob retention). */
 export class DropShelfController {
-	constructor({ getHotZone, onDragHover, onShelfChanged }) {
+	constructor({ getHotZone, onDragHover, onDropPreview, onShelfChanged }) {
 		this._getHotZone = getHotZone;
 		this._onDragHover = onDragHover;
+		this._onDropPreview = onDropPreview;
 		this._onShelfChanged = onShelfChanged;
 		this._store = new ShelfStore();
 		this._cancellable = new Gio.Cancellable();
+		this._peekCancellable = null;
+		this._stagedItems = null;
+		this._commitPending = false;
+		this._dragFailsafeId = 0;
 		this._dragging = false;
 		this._hovering = false;
 		this._dnd = global.backend?.get_dnd?.() ?? null;
@@ -740,6 +747,7 @@ export class DropShelfController {
 		this._dnd?.connectObject(
 			'dnd-enter', () => {
 				this._dragging = true;
+				this._startDragFailsafe();
 			},
 			'dnd-position-change', (_dnd, x, y) => this._onPosition(x, y),
 			'dnd-leave', () => this._onLeave(),
@@ -755,6 +763,37 @@ export class DropShelfController {
 		return this._hovering;
 	}
 
+	_startDragFailsafe() {
+		this._clearDragFailsafe();
+		this._dragFailsafeId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, DRAG_FAILSAFE_MS, () => {
+			this._dragFailsafeId = 0;
+
+			if (this._dragging || this._hovering) {
+				this._dragging = false;
+				this._hovering = false;
+				this._cancelPeek();
+				this._onDropPreview?.(null);
+				this._onDragHover?.(false);
+			}
+
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_clearDragFailsafe() {
+		if (this._dragFailsafeId) {
+			GLib.source_remove(this._dragFailsafeId);
+			this._dragFailsafeId = 0;
+		}
+	}
+
+	_cancelPeek() {
+		this._peekCancellable?.cancel();
+		this._peekCancellable = null;
+		this._stagedItems = null;
+		this._commitPending = false;
+	}
+
 	_onPosition(x, y) {
 		const zone = this._getHotZone?.();
 
@@ -766,23 +805,105 @@ export class DropShelfController {
 
 		if (inside !== this._hovering) {
 			this._hovering = inside;
-			this._onDragHover?.(inside);
+
+			if (inside) {
+				this._peekSelection();
+				this._onDragHover?.(true);
+			} else {
+				this._cancelPeek();
+				this._onDropPreview?.(null);
+				this._onDragHover?.(false);
+			}
 		}
 	}
 
 	_onLeave() {
+		this._clearDragFailsafe();
+
 		const droppedInZone = this._hovering;
 
 		this._dragging = false;
 		this._hovering = false;
-		this._onDragHover?.(false);
 
 		if (droppedInZone) {
-			this._captureSelection();
+			if (this._stagedItems?.length) {
+				this._commitItems(this._stagedItems);
+				this._stagedItems = null;
+				this._onDropPreview?.(null);
+				this._onDragHover?.(false);
+				return;
+			}
+
+			if (this._peekCancellable && !this._peekCancellable.is_cancelled()) {
+				this._commitPending = true;
+				this._onDropPreview?.(null);
+				this._onDragHover?.(false);
+				return;
+			}
+
+			this._captureSelection(true);
+		} else {
+			this._cancelPeek();
+		}
+
+		this._onDropPreview?.(null);
+		this._onDragHover?.(false);
+	}
+
+	_parsePayload(mime, bytes) {
+		if (!bytes || bytes.get_size() === 0) {
+			return [];
+		}
+
+		const raw = UTF8_DECODER.decode(bytes.get_data());
+
+		if (mime === 'text/uri-list') {
+			return parseUriList(raw).map(uri => ({ uri }));
+		}
+
+		const trimmed = raw.trim();
+
+		return trimmed ? [{ text: trimmed }] : [];
+	}
+
+	_labelOf(item) {
+		if (item.uri) {
+			const clean = item.uri.replace(/\/+$/, '');
+			const last = clean.slice(clean.lastIndexOf('/') + 1);
+
+			try {
+				return decodeURIComponent(last) || item.uri;
+			} catch {
+				return last || item.uri;
+			}
+		}
+
+		return String(item.text ?? '').replace(/\s+/g, ' ').slice(0, 48);
+	}
+
+	_commitItems(items) {
+		let added = false;
+
+		for (const raw of items) {
+			if (this._store.add(raw)) {
+				added = true;
+			}
+		}
+
+		if (added) {
+			this._onShelfChanged?.(this._store);
 		}
 	}
 
-	_captureSelection() {
+	// Pre-reads SELECTION_DND while dragging over the pill because Wayland tears down the
+	// drag offer before emitting dnd-leave.
+	_peekSelection() {
+		this._cancelPeek();
+		this._peekCancellable = new Gio.Cancellable();
+		this._captureSelection(false, this._peekCancellable);
+	}
+
+	_captureSelection(commitImmediately = false, cancellable = this._cancellable) {
 		const selection = global.display?.get_selection?.();
 
 		if (!selection) {
@@ -809,46 +930,93 @@ export class DropShelfController {
 			mime,
 			MAX_DROP_BYTES,
 			stream,
-			this._cancellable,
+			cancellable,
 			(source, result) => {
 				let bytes = null;
 
 				try {
 					source.transfer_finish(result);
-					stream.close(null);
 					bytes = stream.steal_as_bytes();
 				} catch {
+					return;
+				} finally {
 					try {
 						stream.close(null);
 					} catch {
 						// Already closed.
 					}
+				}
 
+				const items = this._parsePayload(mime, bytes);
+
+				if (!items.length) {
 					return;
 				}
 
-				if (!bytes || bytes.get_size() === 0) {
+				if (commitImmediately || this._commitPending) {
+					this._commitPending = false;
+					this._stagedItems = null;
+					this._commitItems(items);
 					return;
 				}
 
-				const raw = UTF8_DECODER.decode(bytes.get_data());
-				let added = false;
+				if (this._hovering && !cancellable.is_cancelled()) {
+					this._stagedItems = items;
+					const preview = items.length > 1
+						? `${this._labelOf(items[0])} (+${items.length - 1})`
+						: this._labelOf(items[0]);
 
-				if (mime === 'text/uri-list') {
-					for (const uri of parseUriList(raw)) {
-						if (this._store.add({ uri })) {
-							added = true;
-						}
-					}
-				} else if (this._store.add({ text: raw })) {
-					added = true;
-				}
-
-				if (added) {
-					this._onShelfChanged?.(this._store);
+					this._onDropPreview?.(preview);
 				}
 			}
 		);
+	}
+
+	pasteFromClipboard() {
+		const clipboard = St.Clipboard.get_default();
+		const selection = global.display?.get_selection?.();
+		const mimes = selection?.get_mimetypes?.(Meta.SelectionType.SELECTION_CLIPBOARD) ?? [];
+
+		if (selection && mimes.includes('text/uri-list')) {
+			const stream = Gio.MemoryOutputStream.new_resizable();
+
+			selection.transfer_async(
+				Meta.SelectionType.SELECTION_CLIPBOARD,
+				'text/uri-list',
+				MAX_DROP_BYTES,
+				stream,
+				this._cancellable,
+				(source, result) => {
+					let bytes = null;
+
+					try {
+						source.transfer_finish(result);
+						bytes = stream.steal_as_bytes();
+					} catch {
+						return;
+					} finally {
+						try {
+							stream.close(null);
+						} catch {
+							// Already closed.
+						}
+					}
+
+					const items = this._parsePayload('text/uri-list', bytes);
+
+					if (items.length) {
+						this._commitItems(items);
+					}
+				}
+			);
+			return;
+		}
+
+		clipboard.get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
+			if (text) {
+				this.addManual(text);
+			}
+		});
 	}
 
 	addManual(value) {
@@ -917,6 +1085,8 @@ export class DropShelfController {
 	}
 
 	destroy() {
+		this._clearDragFailsafe();
+		this._cancelPeek();
 		this._cancellable?.cancel();
 		this._dnd?.disconnectObject(this);
 		this._dnd = null;

@@ -3057,6 +3057,17 @@ async function checkIsland() {
 	await callIsland('ShelfClear');
 	await sleep(300);
 	check(!island._pill._shelfBadge.visible, 'island shelf: badge still visible after clear');
+
+	// Regression: empty drag-hover cancel must never leave Drop Shelf card stuck open.
+	const shelfCtrl = island._watchers.get('island-shelf');
+
+	shelfCtrl._onDragHover?.(true);
+	await sleep(350);
+	check(island._card.isOpen && island._card.visible, 'island shelf: drag-hover did not open card');
+	shelfCtrl._onDragHover?.(false);
+	await sleep(450);
+	check(!island._card.isOpen && !island._card.visible,
+		'island shelf: empty drag-hover left Drop Shelf card stuck open');
 	console.log('TEST island shelf PASS');
 
 	// 6. Teardown & Zero-Leak Lifecycle Check
@@ -3115,16 +3126,25 @@ async function checkBatch1() {
 	check(island, 'batch1: Island did not start');
 
 	const { quickSettings } = Main.panel.statusArea;
+	const output = quickSettings._volumeOutput?._output;
+
+	check(output, 'batch1: built-in Sound Output slider missing');
+	check(!quickSettings.menu._grid.get_children().some(child => child.title === 'Audio Mixer'),
+		'batch1: redundant standalone Audio Mixer tile still exists');
+
+	// In headless mode without PipeWire, ensure the menu can open for visual layout verification.
+	output.menuEnabled = true;
 
 	quickSettings.menu.open();
 	await sleep(450);
 
-	// 1. Per-App Volume Mixer drill-down page
-	mixer._toggle.menu.open(true);
-	await sleep(450);
-	check(mixer._toggle.menu.isOpen, 'batch1 mixer: submenu did not open');
+	// 1. Unified Sound Output + Per-App Volume Mixer drill-down page
+	output.menu.open(true);
+	await sleep(500);
+	check(output.menu.isOpen, 'batch1 mixer: Sound Output submenu did not open');
+	check(mixer._mixerSection?.actor?.get_parent(), 'batch1 mixer: Applications section not mounted in Sound Output');
 	await shoot('batch1-mixer-page');
-	mixer._toggle.menu.close(true);
+	output.menu.close(true);
 	await sleep(400);
 	console.log('TEST batch1 mixer PASS');
 
