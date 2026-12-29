@@ -209,6 +209,17 @@ export const LiquidDock = GObject.registerClass(
 
 		// ---- badges ----
 
+		setFocusMuted(muted) {
+			const next = Boolean(muted);
+
+			if (next === this._focusMuted) {
+				return;
+			}
+
+			this._focusMuted = next;
+			this._syncAllBadges?.();
+		}
+
 		_watchNotifications() {
 			const sync = () => {
 				const counts = new Map();
@@ -227,6 +238,7 @@ export const LiquidDock = GObject.registerClass(
 					this._syncBadge(children[i], counts);
 				}
 			};
+			this._syncAllBadges = sync;
 			const track = source => {
 				source.connectObject('notify::count', sync, this._root);
 				sync();
@@ -243,6 +255,14 @@ export const LiquidDock = GObject.registerClass(
 			const app = item.child?.app;
 
 			if (!app || !this._settings.get_boolean('show-badges')) {
+				return;
+			}
+
+			if (this._focusMuted) {
+				if (item._badge) {
+					item._badge.visible = false;
+				}
+
 				return;
 			}
 

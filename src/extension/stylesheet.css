@@ -1013,3 +1013,48 @@
   spacing: 2px;
   padding-right: 2px;
 }
+
+/* Per-App Volume Mixer inside Quick Settings drill-down page. */
+.glass-mixer-item {
+  padding-top: 6px !important;
+  padding-bottom: 6px !important;
+}
+
+.glass-mixer-row {
+  spacing: 4px;
+}
+
+.glass-mixer-head {
+  spacing: 8px;
+}
+
+.glass-mixer-name {
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+.glass-mixer-pct {
+  font-size: 9pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  opacity: 0.78;
+}
+
+.glass-mixer-slider {
+  -barlevel-height: 6px !important;
+  -slider-handle-radius: 6px !important;
+  height: 20px;
+}
+
+.glass-mixer-empty {
+  font-size: 9.5pt;
+  opacity: 0.65;
+}
+
+.glass-mixer-section-title {
+  font-size: 8.5pt;
+  font-weight: 700;
+  opacity: 0.62;
+  padding-top: 4px !important;
+  padding-bottom: 2px !important;
+}

@@ -1982,6 +1982,7 @@ export class Island {
 		if (this._pill && this._clockDisplay && this._clockParent) {
 			const index = this._clockParent.get_children().indexOf(this._pill);
 
+			this._pill._timeline?.stop();
 			this._pill.remove_child(this._clockDisplay);
 			this._clockDisplay.remove_style_class_name('glass-island-clock');
 			this._clockDisplay.add_style_class_name('clock');

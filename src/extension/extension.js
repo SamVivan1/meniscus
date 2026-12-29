@@ -39,6 +39,7 @@ const LIVE_KEYS = [
 	'tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source',
 	'island-bluetooth', 'island-power', 'island-drives', 'island-audio', 'island-disconnected', 'island-hover-expand',
 	'island-osd', 'island-privacy', 'island-live-activities', 'island-notifications', 'island-shelf',
+	'focus-profile',
 ];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
@@ -205,7 +206,32 @@ export default class GlassSurfacesExtension extends Extension {
 			this._motions.push(new FolderDepth());
 		}
 
-		this._modules = new Modules(this._settings, this.path, false);
+		this._focusFrugal = false;
+		this._focusHideBadges = false;
+		this._modules = new Modules(this._settings, this.path, false, {
+			setHideBadges: hidden => {
+				this._focusHideBadges = Boolean(hidden);
+				this._docks?.forEach(dock => dock.setFocusMuted?.(this._focusHideBadges));
+			},
+			setForceFrugal: frugal => {
+				const next = Boolean(frugal);
+
+				if (next !== this._focusFrugal) {
+					this._focusFrugal = next;
+					this._syncWindows();
+				}
+			},
+			startIslandTimer: (seconds, label) => {
+				const island = this._modules?.get('show-island');
+
+				island?._watchers?.get('island-live-activities')?.startTimer?.(seconds, label);
+			},
+			stopIslandTimer: () => {
+				const island = this._modules?.get('show-island');
+
+				island?._watchers?.get('island-live-activities')?.stopTimer?.();
+			},
+		});
 
 		const { activities } = Main.panel.statusArea;
 
@@ -378,7 +404,7 @@ export default class GlassSurfacesExtension extends Extension {
 		const saving = this._settings.get_string('save-power');
 
 		this._windows?.destroy();
-		this._frugal = saving === 'always' || (saving === 'battery' && this._onBattery);
+		this._frugal = Boolean(this._focusFrugal) || saving === 'always' || (saving === 'battery' && this._onBattery);
 		this._windows = new WindowGlass(St.Settings.get().high_contrast, this._frugal);
 	}
 
@@ -395,6 +421,8 @@ export default class GlassSurfacesExtension extends Extension {
 		this._ambient = null;
 		safe(() => this._modules?.destroy());
 		this._modules = null;
+		this._focusFrugal = false;
+		this._focusHideBadges = false;
 		// They hook the same methods, so they go in reverse order.
 		const motions = this._motions?.reverse() ?? [];
 		this._motions = null;

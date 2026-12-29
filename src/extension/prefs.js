@@ -5,6 +5,53 @@ import Gtk from 'gi://Gtk';
 
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
+import { MAX_PRESET_BYTES, parsePreset, serializePreset } from './presetData.js';
+
+const UTF8_DECODER = new TextDecoder('utf-8', { fatal: false });
+const UTF8_ENCODER = new TextEncoder();
+
+function buildSchemaSpec(schema) {
+	const spec = {};
+
+	for (const key of schema.list_keys()) {
+		const schemaKey = schema.get_key(key);
+		const type = schemaKey.get_value_type().dup_string();
+		const entry = { type };
+		const [rangeKind, rangeVal] = schemaKey.get_range().deepUnpack();
+
+		if (rangeKind === 'range' && type === 'i') {
+			const [min, max] = rangeVal;
+
+			entry.min = min;
+			entry.max = max;
+		} else if (rangeKind === 'enum' && type === 's') {
+			entry.choices = rangeVal;
+		}
+
+		spec[key] = entry;
+	}
+
+	return spec;
+}
+
+function readSettingsMap(settings) {
+	const map = {};
+
+	for (const key of settings.settings_schema.list_keys()) {
+		map[key] = settings.get_value(key).deepUnpack();
+	}
+
+	return map;
+}
+
+function writeSettingsMap(settings, applied) {
+	for (const [key, value] of Object.entries(applied)) {
+		const type = settings.settings_schema.get_key(key).get_value_type().dup_string();
+
+		settings.set_value(key, new GLib.Variant(type, value));
+	}
+}
+
 export default class GlassSurfacesPreferences extends ExtensionPreferences {
 	fillPreferencesWindow(window) {
 		const settings = this.getSettings();
@@ -147,6 +194,8 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			[units, sensors, colors].forEach(group => page.add(group));
 		});
 		addPart(bar, 'show-awake', 'Keep Awake', 'A button in Quick Settings that keeps the screen on');
+		addPart(bar, 'show-mixer', 'Audio mixer', 'Per-app volume sliders and output switcher in Quick Settings');
+		addPart(bar, 'show-focus', 'Focus mode', 'Work, Gaming and Deep Focus profiles in Quick Settings');
 		addPart(bar, 'show-island', 'Dynamic Island', 'Device alerts, OSD, privacy dots, live activities and Drop Shelf', page => {
 			const behavior = new Adw.PreferencesGroup({ title: 'Behavior' });
 			const features = new Adw.PreferencesGroup({
@@ -372,8 +421,108 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			'bottom-right': 'Bottom right',
 		});
 
+		const toast = message => window.add_toast?.(new Adw.Toast({ title: message }));
+		const presets = new Adw.PreferencesGroup({
+			title: 'Backup & Presets',
+			description: 'Export or import your full Meniscus configuration as JSON',
+		});
+
+		const exportRow = new Adw.ActionRow({
+			title: 'Export preset (.json)',
+			subtitle: 'Save dock, top bar, motion, vitals and Dynamic Island settings',
+			activatable: true,
+		});
+
+		exportRow.add_suffix(new Gtk.Image({ icon_name: 'document-save-symbolic' }));
+		exportRow.connect('activated', () => {
+			const filter = new Gtk.FileFilter({ name: 'JSON presets' });
+
+			filter.add_suffix('json');
+			new Gtk.FileDialog({
+				title: 'Export Meniscus Preset',
+				initial_name: 'meniscus-preset.json',
+				default_filter: filter,
+			}).save(window, null, (dialog, result) => {
+				try {
+					const file = dialog.save_finish(result);
+					const json = serializePreset(readSettingsMap(settings), this.metadata?.['version-name'] ?? '0.17.0');
+
+					file.replace_contents_async(
+						UTF8_ENCODER.encode(json),
+						null,
+						false,
+						Gio.FileCreateFlags.REPLACE_DESTINATION,
+						null,
+						(target, writeRes) => {
+							try {
+								target.replace_contents_finish(writeRes);
+								toast(`Saved preset to ${target.get_basename()}`);
+							} catch (error) {
+								toast(`Export failed: ${error.message}`);
+							}
+						}
+					);
+				} catch {
+					// Dialog cancelled.
+				}
+			});
+		});
+
+		const importRow = new Adw.ActionRow({
+			title: 'Import preset (.json)',
+			subtitle: 'Validates every key and range before applying (max 256 KiB)',
+			activatable: true,
+		});
+
+		importRow.add_suffix(new Gtk.Image({ icon_name: 'document-open-symbolic' }));
+		importRow.connect('activated', () => {
+			const filter = new Gtk.FileFilter({ name: 'JSON presets' });
+
+			filter.add_suffix('json');
+			new Gtk.FileDialog({
+				title: 'Import Meniscus Preset',
+				default_filter: filter,
+			}).open(window, null, (dialog, result) => {
+				try {
+					const file = dialog.open_finish(result);
+					const info = file.query_info('standard::size', Gio.FileQueryInfoFlags.NONE, null);
+
+					if (info.get_size() > MAX_PRESET_BYTES) {
+						toast('Preset file exceeds 256 KiB limit.');
+						return;
+					}
+
+					file.load_contents_async(null, (target, loadRes) => {
+						try {
+							const [, bytes] = target.load_contents_finish(loadRes);
+							const raw = UTF8_DECODER.decode(bytes);
+							const parsed = parsePreset(raw, buildSchemaSpec(settings.settings_schema));
+
+							if (!parsed.ok) {
+								toast(parsed.error);
+								return;
+							}
+
+							writeSettingsMap(settings, parsed.applied);
+							const appliedCount = Object.keys(parsed.applied).length;
+							const skippedText = parsed.skipped.length > 0 ? ` (${parsed.skipped.length} skipped)` : '';
+
+							toast(`Imported ${appliedCount} settings${skippedText}`);
+						} catch (error) {
+							toast(`Import failed: ${error.message}`);
+						}
+					});
+				} catch {
+					// Dialog cancelled.
+				}
+			});
+		});
+
+		presets.add(exportRow);
+		presets.add(importRow);
+
 		for (const [title, icon_name, groups] of [
-			['Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion]],
+			['Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
 			['Dock', 'view-app-grid-symbolic', [dock, items]],
 			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
 		]) {

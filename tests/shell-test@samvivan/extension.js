@@ -3093,6 +3093,87 @@ async function checkIsland() {
 	console.log('TEST island done');
 }
 
+async function checkBatch1() {
+	const ext = Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = ext._settings;
+	const notifSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.notifications' });
+	const originalBanners = notifSettings.get_boolean('show-banners');
+
+	settings.set_boolean('show-mixer', true);
+	settings.set_boolean('show-focus', true);
+	settings.set_boolean('show-island', true);
+	settings.set_boolean('island-live-activities', true);
+	await sleep(700);
+
+	const getMod = key => ext._modules?.get(key);
+	const mixer = getMod('show-mixer');
+	const focus = getMod('show-focus');
+	const island = getMod('show-island');
+
+	check(mixer, 'batch1: AppMixer did not start');
+	check(focus, 'batch1: FocusMode did not start');
+	check(island, 'batch1: Island did not start');
+
+	const { quickSettings } = Main.panel.statusArea;
+
+	quickSettings.menu.open();
+	await sleep(450);
+
+	// 1. Per-App Volume Mixer drill-down page
+	mixer._toggle.menu.open(true);
+	await sleep(450);
+	check(mixer._toggle.menu.isOpen, 'batch1 mixer: submenu did not open');
+	await shoot('batch1-mixer-page');
+	mixer._toggle.menu.close(true);
+	await sleep(400);
+	console.log('TEST batch1 mixer PASS');
+
+	// 2. Focus Mode drill-down page
+	focus._toggle.menu.open(true);
+	await sleep(450);
+	check(focus._toggle.menu.isOpen, 'batch1 focus: submenu did not open');
+	await shoot('batch1-focus-page');
+	focus._toggle.menu.close(true);
+	await sleep(350);
+
+	quickSettings.menu.close();
+	await sleep(350);
+
+	// 3. Gaming profile: DND + quiet dock badges + force frugal GPU
+	settings.set_string('focus-profile', 'gaming');
+	await sleep(450);
+	check(ext._frugal === true, 'batch1 focus: gaming did not enable frugal mode');
+	check(ext._docks[0]._focusMuted === true, 'batch1 focus: gaming did not hide dock badges');
+	check(notifSettings.get_boolean('show-banners') === false, 'batch1 focus: gaming did not enable DND');
+
+	// 4. Deep Focus profile: restores frugal, keeps badges muted, starts Island timer
+	settings.set_string('focus-profile', 'deep');
+	await sleep(450);
+	check(ext._frugal === false, 'batch1 focus: deep did not restore frugal mode');
+	check(ext._docks[0]._focusMuted === true, 'batch1 focus: deep did not keep dock badges muted');
+	check(island._queue.currentLive()?.key === 'live:timer',
+		'batch1 focus: deep did not start Island Pomodoro timer');
+
+	// 5. Off profile: restores everything cleanly
+	settings.set_string('focus-profile', 'off');
+	await sleep(450);
+	check(ext._frugal === false, 'batch1 focus: off left frugal enabled');
+	check(ext._docks[0]._focusMuted === false, 'batch1 focus: off left dock badges muted');
+	check(notifSettings.get_boolean('show-banners') === originalBanners,
+		'batch1 focus: off did not restore show-banners');
+	check(island._watchers.get('island-live-activities')._tickId === 0,
+		'batch1 focus: off left Island timer ticking');
+	console.log('TEST batch1 focus PASS');
+
+	// 6. Teardown check
+	settings.set_boolean('show-mixer', false);
+	settings.set_boolean('show-focus', false);
+	await sleep(400);
+	check(!ext._modules.get('show-mixer'), 'batch1 teardown: mixer still active');
+	check(!ext._modules.get('show-focus'), 'batch1 teardown: focus still active');
+	console.log('TEST batch1 done');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -3146,6 +3227,11 @@ async function run() {
 
 	if (GLib.getenv('GLASS_TEST_ISLAND')) {
 		await checkIsland();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_BATCH1')) {
+		await checkBatch1();
 		return;
 	}
 

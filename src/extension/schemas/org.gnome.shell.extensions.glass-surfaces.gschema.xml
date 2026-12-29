@@ -149,6 +149,24 @@
       <default>false</default>
       <summary>Show Keep Awake in Quick Settings</summary>
     </key>
+    <key name="show-mixer" type="b">
+      <default>false</default>
+      <summary>Show Per-App Volume Mixer in Quick Settings</summary>
+    </key>
+    <key name="show-focus" type="b">
+      <default>false</default>
+      <summary>Show Focus Mode Profiles in Quick Settings</summary>
+    </key>
+    <key name="focus-profile" type="s">
+      <choices>
+        <choice value="off"/>
+        <choice value="work"/>
+        <choice value="gaming"/>
+        <choice value="deep"/>
+      </choices>
+      <default>'off'</default>
+      <summary>Active Focus Mode profile</summary>
+    </key>
     <key name="show-island" type="b">
       <default>false</default>
       <summary>Show Dynamic Island device alerts integrated with the top bar clock</summary>
