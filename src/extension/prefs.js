@@ -1,4 +1,5 @@
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk';
@@ -6,6 +7,83 @@ import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import { MAX_PRESET_BYTES, parsePreset, serializePreset } from './presetData.js';
+import { canonicalizeAccelerator, findShortcutConflict, normalizeAccelerator } from './spotlightData.js';
+
+function collectSystemKeybindings() {
+	const entries = [];
+	const readSchema = schemaId => {
+		try {
+			const schema = Gio.SettingsSchemaSource.get_default()?.lookup(schemaId, true);
+
+			if (!schema) {
+				return;
+			}
+
+			const gs = new Gio.Settings({ schema_id: schemaId });
+
+			for (const key of schema.list_keys()) {
+				const type = schema.get_key(key).get_value_type().dup_string();
+
+				if (type === 'as') {
+					const vals = gs.get_strv(key);
+
+					if (vals.length > 0) {
+						entries.push({ label: key, bindings: vals });
+					}
+				}
+			}
+		} catch {}
+	};
+
+	readSchema('org.gnome.desktop.wm.keybindings');
+	readSchema('org.gnome.shell.keybindings');
+
+	try {
+		const mediaKeys = new Gio.Settings({ schema_id: 'org.gnome.settings-daemon.plugins.media-keys' });
+		const paths = mediaKeys.get_strv('custom-keybindings');
+
+		for (const path of paths) {
+			try {
+				const custom = new Gio.Settings({
+					schema_id: 'org.gnome.settings-daemon.plugins.media-keys.custom-keybinding',
+					path,
+				});
+				const binding = custom.get_string('binding');
+				const name = custom.get_string('name') || 'Custom shortcut';
+
+				if (binding) {
+					entries.push({ label: name, bindings: [binding] });
+				}
+			} catch {}
+		}
+	} catch {}
+
+	return entries;
+}
+
+function formatAcceleratorLabel(accel) {
+	if (!accel) {
+		return 'Disabled';
+	}
+
+	const [ok, key, mods] = Gtk.accelerator_parse(canonicalizeAccelerator(accel));
+
+	if (ok && key !== 0) {
+		return Gtk.accelerator_get_label(key, mods);
+	}
+
+	return accel;
+}
+
+const MODIFIER_KEYS = new Set([
+	Gdk.KEY_Control_L, Gdk.KEY_Control_R,
+	Gdk.KEY_Alt_L, Gdk.KEY_Alt_R,
+	Gdk.KEY_Super_L, Gdk.KEY_Super_R,
+	Gdk.KEY_Shift_L, Gdk.KEY_Shift_R,
+	Gdk.KEY_Meta_L, Gdk.KEY_Meta_R,
+	Gdk.KEY_Hyper_L, Gdk.KEY_Hyper_R,
+	Gdk.KEY_ISO_Level3_Shift,
+]);
 
 const UTF8_DECODER = new TextDecoder('utf-8', { fatal: false });
 const UTF8_ENCODER = new TextEncoder();
@@ -248,6 +326,23 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			page.add(group);
 		});
 		addPart(bar, 'panel-gestures', 'Panel scroll gestures', 'Scroll left for brightness, center for workspaces, right for volume');
+		{
+			const row = new Adw.ActionRow({
+				title: 'Spotlight launcher',
+				subtitle: 'Apps, files, calc, clipboard, commands &amp; web search in liquid glass',
+				activatable: true,
+			});
+			const toggle = new Gtk.Switch({ valign: Gtk.Align.CENTER, tooltip_text: 'Spotlight launcher' });
+			const arrow = new Gtk.Image({ icon_name: 'go-next-symbolic' });
+
+			bind('show-spotlight', toggle, 'active');
+			row.add_suffix(toggle);
+			row.add_suffix(arrow);
+			row.connect('activated', () => {
+				window.set_visible_page_name('spotlight');
+			});
+			bar.add(row);
+		}
 		addPart(bar, 'show-vitals', 'Vitals', 'Processor, memory, heat and more. Pin what you want to see from its card', page => {
 			const units = new Adw.PreferencesGroup({ title: 'Units' });
 			const sensors = new Adw.PreferencesGroup({ title: 'Sensors' });
@@ -276,7 +371,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			});
 			const devices = new Adw.PreferencesGroup({ title: 'Devices' });
 			const preview = new Adw.PreferencesGroup({
-				title: 'Test & Preview',
+				title: 'Test &amp; Preview',
 				description: 'Trigger sample alerts right in the top bar without disconnecting hardware',
 			});
 
@@ -290,7 +385,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			addSwitch(features, 'island-shelf', 'Drop Shelf', 'Drag files, links or text to the top bar to hold them across apps');
 
 			addSwitch(devices, 'island-bluetooth', 'Bluetooth', 'TWS, headphones, mice, keyboards and live battery');
-			addSwitch(devices, 'island-power', 'Power & 2.4GHz dongles', 'Charger plug/unplug and UPower wireless devices');
+			addSwitch(devices, 'island-power', 'Power &amp; 2.4GHz dongles', 'Charger plug/unplug and UPower wireless devices');
 			addSwitch(devices, 'island-drives', 'USB drives', 'External storage mount and safe removal');
 			addSwitch(devices, 'island-audio', 'Wired audio', 'Headphone jack, USB DAC and speaker output switches');
 
@@ -351,7 +446,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 					actions: [],
 				});
 			});
-			addTestButton('Charger & Wireless Mouse', 'Queues UPower charger and 2.4GHz mouse battery', () => {
+			addTestButton('Charger &amp; Wireless Mouse', 'Queues UPower charger and 2.4GHz mouse battery', () => {
 				trigger({
 					key: 'upower:test-ac',
 					category: 'power',
@@ -495,7 +590,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 
 		const toast = message => window.add_toast?.(new Adw.Toast({ title: message }));
 		const presets = new Adw.PreferencesGroup({
-			title: 'Backup & Presets',
+			title: 'Backup &amp; Presets',
 			description: 'Export or import your full Meniscus configuration as JSON',
 		});
 
@@ -593,16 +688,328 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		presets.add(exportRow);
 		presets.add(importRow);
 
-		for (const [title, icon_name, groups] of [
-			['Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
-			['Dock', 'view-app-grid-symbolic', [dock, items, stacks]],
-			['Top bar', 'focus-top-bar-symbolic', [look, bar]],
+		const spotlightGroups = this._buildSpotlightGroups(window, settings, { addSwitch, addNumber, addChoice });
+
+		for (const [name, title, icon_name, groups] of [
+			['glass', 'Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
+			['dock', 'Dock', 'view-app-grid-symbolic', [dock, items, stacks]],
+			['top-bar', 'Top bar', 'focus-top-bar-symbolic', [look, bar]],
+			['spotlight', 'Spotlight', 'system-search-symbolic', spotlightGroups],
 		]) {
-			const page = new Adw.PreferencesPage({ title, icon_name });
+			const page = new Adw.PreferencesPage({ name, title, icon_name });
 
 			groups.forEach(group => page.add(group));
 			window.add(page);
 		}
+	}
+
+	/** Dedicated top-level Spotlight configuration page with live shortcut recorder and conflict checker. */
+	_buildSpotlightGroups(window, settings, { addSwitch, addNumber, addChoice }) {
+		const general = new Adw.PreferencesGroup({
+			title: 'General',
+			description: 'Launcher toggle, top bar icon visibility and global hotkey',
+		});
+
+		addSwitch(general, 'show-spotlight', 'Enable Spotlight launcher', 'Liquid Glass command palette for apps, files, calc and system controls');
+		addSwitch(general, 'spotlight-panel-button', 'Show Spotlight icon in top bar', 'Toggle the magnifying glass pill on or off in the panel');
+		addChoice(general, 'spotlight-panel-position', 'Top bar icon position', 'Which side of the top bar hosts the Spotlight icon', {
+			right: 'Right',
+			left: 'Left',
+		});
+
+		// Interactive shortcut recorder + conflict detector.
+		const shortcutRow = new Adw.ActionRow({
+			title: 'Global shortcut',
+			subtitle: 'Press a key combination to open or close Spotlight',
+		});
+		const shortcutBadge = new Gtk.Label({
+			valign: Gtk.Align.CENTER,
+			css_classes: ['dim-label', 'heading'],
+		});
+		const recordBtn = new Gtk.Button({
+			label: 'Set Shortcut…',
+			valign: Gtk.Align.CENTER,
+		});
+		const clearBtn = new Gtk.Button({
+			icon_name: 'edit-clear-symbolic',
+			valign: Gtk.Align.CENTER,
+			css_classes: ['flat'],
+			tooltip_text: 'Disable shortcut',
+		});
+
+		shortcutRow.add_suffix(shortcutBadge);
+		shortcutRow.add_suffix(recordBtn);
+		shortcutRow.add_suffix(clearBtn);
+
+		const shortcutPresets = [
+			['<Control>space', 'Ctrl + Space'],
+			['<Alt>space', 'Alt + Space'],
+			['<Super>space', 'Super + Space'],
+			['<Super><Shift>space', 'Super + Shift + Space'],
+			['<Super>k', 'Super + K'],
+			['custom', 'Custom'],
+		];
+		const presetRow = new Adw.ComboRow({
+			title: 'Shortcut preset',
+			subtitle: 'Quick pick using canonical Mutter accelerator syntax',
+			model: Gtk.StringList.new(shortcutPresets.map(([, label]) => label)),
+		});
+		let syncingShortcut = false;
+		let recording = false;
+		let keyController = null;
+
+		const stopRecording = () => {
+			recording = false;
+			recordBtn.label = 'Set Shortcut…';
+			recordBtn.remove_css_class('suggested-action');
+
+			if (keyController) {
+				window.remove_controller(keyController);
+				keyController = null;
+			}
+		};
+
+		const syncShortcutUi = () => {
+			const current = settings.get_strv('spotlight-shortcut')[0] ?? '';
+			const normCurrent = normalizeAccelerator(current);
+
+			shortcutBadge.label = formatAcceleratorLabel(current);
+			clearBtn.sensitive = Boolean(current);
+
+			if (!recording) {
+				const conflict = current ? findShortcutConflict(current, collectSystemKeybindings()) : null;
+
+				if (conflict) {
+					const escaped = GLib.markup_escape_text(conflict, -1);
+
+					shortcutRow.subtitle = `Warning: already used by ${escaped} — pick another shortcut or disable the conflict`;
+				} else if (current) {
+					shortcutRow.subtitle = 'No conflicts detected with system or custom shortcuts';
+				} else {
+					shortcutRow.subtitle = 'Shortcut disabled — click Set Shortcut… or use the top bar icon';
+				}
+			}
+
+			syncingShortcut = true;
+			const idx = shortcutPresets.findIndex(([val]) => normalizeAccelerator(val) === normCurrent);
+
+			presetRow.selected = idx >= 0 ? idx : shortcutPresets.length - 1;
+			syncingShortcut = false;
+		};
+
+		recordBtn.connect('clicked', () => {
+			if (recording) {
+				stopRecording();
+				syncShortcutUi();
+				return;
+			}
+
+			recording = true;
+			recordBtn.label = 'Cancel';
+			recordBtn.add_css_class('suggested-action');
+			shortcutRow.subtitle = 'Press a key combination now (Esc to cancel, BackSpace to disable)…';
+
+			keyController = new Gtk.EventControllerKey({
+				propagation_phase: Gtk.PropagationPhase.CAPTURE,
+			});
+			keyController.connect('key-pressed', (_ctrl, keyval, _keycode, state) => {
+				if (MODIFIER_KEYS.has(keyval)) {
+					return Gdk.EVENT_STOP;
+				}
+
+				const mods = state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK
+					| Gdk.ModifierType.SUPER_MASK | Gdk.ModifierType.SHIFT_MASK);
+
+				if (mods === 0 && keyval === Gdk.KEY_Escape) {
+					stopRecording();
+					syncShortcutUi();
+					return Gdk.EVENT_STOP;
+				}
+
+				if (mods === 0 && (keyval === Gdk.KEY_BackSpace || keyval === Gdk.KEY_Delete)) {
+					settings.set_strv('spotlight-shortcut', []);
+					stopRecording();
+					syncShortcutUi();
+					return Gdk.EVENT_STOP;
+				}
+
+				// Require at least Ctrl, Alt or Super so normal typing keys cannot lock the keyboard.
+				if ((mods & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK | Gdk.ModifierType.SUPER_MASK)) === 0) {
+					shortcutRow.subtitle = 'Include Ctrl, Alt, or Super with your key (Esc to cancel)…';
+					return Gdk.EVENT_STOP;
+				}
+
+				const rawAccel = Gtk.accelerator_name(keyval, mods);
+				const accel = canonicalizeAccelerator(rawAccel);
+
+				if (accel) {
+					settings.set_strv('spotlight-shortcut', [accel]);
+				}
+
+				stopRecording();
+				syncShortcutUi();
+				return Gdk.EVENT_STOP;
+			});
+			window.add_controller(keyController);
+		});
+
+		clearBtn.connect('clicked', () => {
+			stopRecording();
+			settings.set_strv('spotlight-shortcut', []);
+			syncShortcutUi();
+		});
+		presetRow.connect('notify::selected', () => {
+			if (syncingShortcut) {
+				return;
+			}
+
+			const [val] = shortcutPresets[presetRow.selected] ?? ['custom'];
+
+			if (val !== 'custom') {
+				stopRecording();
+				settings.set_strv('spotlight-shortcut', [val]);
+			}
+		});
+		window.connect('close-request', () => {
+			stopRecording();
+			return false;
+		});
+		settings.connect('changed::spotlight-shortcut', syncShortcutUi);
+		syncShortcutUi();
+
+		general.add(shortcutRow);
+		general.add(presetRow);
+
+		const appearance = new Adw.PreferencesGroup({ title: 'Appearance' });
+
+		addSwitch(appearance, 'spotlight-preview', 'Inspector preview pane', 'Shows details, color swatches, metadata and full calc results');
+		addChoice(appearance, 'spotlight-width', 'Window width', 'Horizontal size of the Spotlight card', {
+			compact: 'Compact (600 px)',
+			normal: 'Normal (720 px)',
+			wide: 'Wide (840 px)',
+		});
+		addSwitch(appearance, 'spotlight-dim-backdrop', 'Dim background', 'Subtle dark scrim behind Spotlight while open');
+		addNumber(appearance, 'spotlight-max-results', 'Maximum results', 'Rows displayed per query', 5, 25, 1);
+
+		const providers = new Adw.PreferencesGroup({
+			title: 'Search Providers',
+			description: 'Turn individual sources on or off anytime — changes apply live',
+		});
+
+		addSwitch(providers, 'spotlight-apps', 'Applications', 'Search and launch installed desktop apps');
+		addSwitch(providers, 'spotlight-windows', 'Open windows', 'Jump to, tile, minimize or close active windows');
+		addSwitch(providers, 'spotlight-calc', 'Calculator, unit &amp; color converter', 'Inline math, base conversion, units, HEX/RGB/HSL and date/time');
+		addSwitch(providers, 'spotlight-commands', 'System &amp; window tiling commands', 'Power, Dark/Light mode, Night Light, DND, tiling and Meniscus actions');
+		addSwitch(providers, 'spotlight-files', 'Local &amp; recent files', 'Index recently used files and search home folders asynchronously');
+		addSwitch(providers, 'spotlight-clipboard', 'Clipboard history', 'Keep a searchable ring buffer of copied text (zero polling)');
+		addNumber(providers, 'spotlight-clipboard-max', 'Clipboard history limit', 'Maximum retained entries', 10, 200, 10);
+		addSwitch(providers, 'spotlight-emoji', 'Emoji &amp; developer symbols', 'Quick search and copy emojis, arrows and math symbols');
+		addSwitch(providers, 'spotlight-shell', 'Shell command runner ($)', 'Run commands in terminal or silently in the background');
+		addSwitch(providers, 'spotlight-web', 'Web search &amp; !bangs', 'Offer web search and bangs like !gh, !yt, !w, !mdn, !so');
+		addChoice(providers, 'spotlight-search-engine', 'Default search engine', '', {
+			google: 'Google',
+			duckduckgo: 'DuckDuckGo',
+			bing: 'Bing',
+			brave: 'Brave Search',
+			kagi: 'Kagi',
+		});
+
+		const snippetsGroup = new Adw.PreferencesGroup({
+			title: 'Snippets',
+			description: 'Use {date}, {time}, {iso} or {clipboard} tokens. Prefix ";" or "s " in Spotlight.',
+		});
+		const snippetRows = [];
+		const nameEntry = new Adw.EntryRow({ title: 'Snippet name (e.g. standup)' });
+		const contentEntry = new Adw.EntryRow({ title: 'Expansion text (e.g. Date: {date})' });
+		const addBtn = new Gtk.Button({
+			label: 'Add',
+			valign: Gtk.Align.CENTER,
+			css_classes: ['suggested-action'],
+		});
+
+		contentEntry.add_suffix(addBtn);
+
+		const rebuildSnippets = () => {
+			for (const row of snippetRows) {
+				snippetsGroup.remove(row);
+			}
+
+			snippetRows.length = 0;
+			const entries = settings.get_strv('spotlight-snippets');
+
+			for (const raw of entries) {
+				const sep = raw.indexOf('::');
+				const label = sep > 0 ? raw.slice(0, sep) : raw;
+				const body = sep > 0 ? raw.slice(sep + 2) : '';
+				const row = new Adw.ActionRow({
+					title: GLib.markup_escape_text(label, -1),
+					subtitle: GLib.markup_escape_text(body.replace(/\s+/g, ' '), -1),
+				});
+				const rm = new Gtk.Button({
+					icon_name: 'user-trash-symbolic',
+					valign: Gtk.Align.CENTER,
+					css_classes: ['flat'],
+					tooltip_text: 'Delete snippet',
+				});
+
+				rm.connect('clicked', () => {
+					settings.set_strv('spotlight-snippets', settings.get_strv('spotlight-snippets').filter(item => item !== raw));
+				});
+				row.add_suffix(rm);
+				snippetsGroup.add(row);
+				snippetRows.push(row);
+			}
+		};
+
+		addBtn.connect('clicked', () => {
+			const name = nameEntry.text.trim();
+			const body = contentEntry.text;
+
+			if (!name || !body) {
+				return;
+			}
+
+			const current = settings.get_strv('spotlight-snippets').filter(item => !item.startsWith(`${name}::`));
+
+			settings.set_strv('spotlight-snippets', [...current, `${name}::${body}`]);
+			nameEntry.text = '';
+			contentEntry.text = '';
+		});
+		snippetsGroup.add(nameEntry);
+		snippetsGroup.add(contentEntry);
+		settings.connect('changed::spotlight-snippets', rebuildSnippets);
+		rebuildSnippets();
+
+		const quickRef = new Adw.PreferencesGroup({ title: 'Quick Reference &amp; Test' });
+		const refRow = new Adw.ActionRow({
+			title: 'Prefix shortcuts',
+			subtitle: '= calc   &gt; commands   cb clipboard   w windows   f files   / or ~ browse   : emoji   ; snippets   $ shell   ? web   !gh !yt !w !mdn',
+		});
+		const openRow = new Adw.ActionRow({
+			title: 'Open Spotlight',
+			subtitle: 'Toggles the launcher immediately via D-Bus',
+			activatable: true,
+		});
+
+		openRow.add_suffix(new Gtk.Image({ icon_name: 'system-search-symbolic' }));
+		openRow.connect('activated', () => {
+			Gio.DBus.session.call(
+				'org.gnome.Shell',
+				'/org/gnome/shell/extensions/GlassSurfaces/Spotlight',
+				'org.gnome.shell.extensions.GlassSurfaces.Spotlight',
+				'Toggle',
+				null,
+				null,
+				Gio.DBusCallFlags.NO_AUTO_START,
+				2000,
+				null,
+				null
+			);
+		});
+		quickRef.add(refRow);
+		quickRef.add(openRow);
+
+		return [general, appearance, providers, snippetsGroup, quickRef];
 	}
 
 	/** Batteries of the computer, and the one that was chosen even if it is gone. */

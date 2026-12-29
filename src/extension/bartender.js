@@ -7,7 +7,7 @@ import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
-import { isCollapsibleRole } from './panelToolsData.js';
+import { isCollapsibleIndicator, isCollapsibleRole } from './panelToolsData.js';
 
 const AUTO_HIDE_MS = 3000;
 
@@ -15,11 +15,19 @@ export class Bartender {
 	constructor(settings) {
 		this._settings = settings;
 		this._expanded = false;
+		this._destroyed = false;
 		this._hidden = new Set();
+		this._watched = new Set();
 		this._autoHideId = 0;
 
 		this._button = new PanelMenu.Button(0.5, 'Bartender', true);
 		this._button.add_style_class_name('glass-bartender-btn');
+		this._button.connect('destroy', () => {
+			this._destroyed = true;
+			this._button = null;
+			this._icon = null;
+			this._countLabel = null;
+		});
 
 		const box = new St.BoxLayout({
 			style_class: 'glass-bartender-box',
@@ -82,7 +90,28 @@ export class Bartender {
 
 			const container = indicator?.container;
 
-			if (container && container.get_parent() === rightBox) {
+			if (!container || container.get_parent() !== rightBox) {
+				continue;
+			}
+
+			if (!this._watched.has(indicator)) {
+				this._watched.add(indicator);
+				indicator.connectObject(
+					'notify::visible', () => this._sync(),
+					'destroy', () => {
+						this._watched.delete(indicator);
+						this._sync();
+					},
+					this
+				);
+			}
+
+			if (isCollapsibleIndicator({
+				role,
+				indicatorVisible: Boolean(indicator.visible),
+				containerVisible: Boolean(container.visible),
+				alreadyManaged: this._hidden.has(container),
+			})) {
 				targets.push(container);
 			}
 		}
@@ -125,13 +154,34 @@ export class Bartender {
 	}
 
 	_sync() {
+		if (this._destroyed || !this._button) {
+			return;
+		}
+
+		const rightBox = Main.panel._rightBox;
+
+		for (const indicator of [...this._watched]) {
+			if (indicator?.container?.get_parent?.() !== rightBox) {
+				try {
+					indicator.disconnectObject(this);
+				} catch {}
+				this._watched.delete(indicator);
+			}
+		}
+
 		const targets = this._discoverTargets();
 		const targetSet = new Set(targets);
 
 		for (const tracked of [...this._hidden]) {
 			if (!targetSet.has(tracked)) {
-				tracked.disconnectObject(this);
+				try {
+					tracked.disconnectObject(this);
+				} catch {}
 				this._hidden.delete(tracked);
+
+				try {
+					tracked.visible = true;
+				} catch {}
 			}
 		}
 
@@ -148,6 +198,11 @@ export class Bartender {
 
 		const hasAny = targets.length > 0;
 
+		if (!hasAny && this._expanded) {
+			this._expanded = false;
+			this._cancelAutoHide();
+		}
+
 		this._button.visible = hasAny;
 		this._icon.icon_name = this._expanded ? 'go-next-symbolic' : 'go-previous-symbolic';
 		this._countLabel.visible = !this._expanded && targets.length > 0;
@@ -156,15 +211,28 @@ export class Bartender {
 	}
 
 	destroy() {
+		this._destroyed = true;
 		this._cancelAutoHide();
 		this._settings?.disconnectObject(this);
 		Main.panel._rightBox?.disconnectObject(this);
 		Main.panel?.disconnectObject(this);
 		this._button?.disconnectObject(this);
 
+		for (const indicator of this._watched) {
+			try {
+				indicator.disconnectObject(this);
+			} catch {}
+		}
+
+		this._watched.clear();
+
 		for (const container of this._hidden) {
-			container.disconnectObject(this);
-			container.visible = true;
+			try {
+				container.disconnectObject(this);
+			} catch {}
+			try {
+				container.visible = true;
+			} catch {}
 		}
 
 		this._hidden.clear();

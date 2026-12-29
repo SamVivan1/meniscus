@@ -456,7 +456,8 @@ class Wizard:
                 ('switch', 'logo', 'Logo menu', 'Settings, recent files & power', None),
                 ('switch', 'awake', 'Keep Awake', 'Keep screen awake toggle', None),
                 ('switch', 'mixer', 'Audio mixer', 'Per-app volume in Sound Output', None),
-                ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None)]
+                ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None),
+                ('switch', 'spotlight', 'Spotlight', 'Liquid glass launcher, calc & clipboard', None)]
         return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
             ('Back', self.back), ('Continue', lambda: self.open('options'))]
 
@@ -491,9 +492,9 @@ class Wizard:
     def _review(self):
         names = {'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
                  'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
-                 'mixer': 'mixer', 'focus': 'focus'}
+                 'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight'}
         chosen = self.parts()
-        parts_summary = ('All 10 modules (Glass + top bar & Quick Settings)'
+        parts_summary = (f'All {len(settings.PARTS)} modules (Glass + top bar & Quick Settings)'
                          if len(chosen) == len(settings.PARTS)
                          else ', '.join(['Glass', *(names.get(part, part) for part in chosen)]))
         style = 'Dark' if self.dark else 'Light'

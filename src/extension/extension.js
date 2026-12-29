@@ -40,6 +40,11 @@ const LIVE_KEYS = [
 	'island-bluetooth', 'island-power', 'island-drives', 'island-audio', 'island-disconnected', 'island-hover-expand',
 	'island-osd', 'island-privacy', 'island-live-activities', 'island-notifications', 'island-shelf',
 	'focus-profile', 'bartender-auto-hide',
+	'spotlight-shortcut', 'spotlight-panel-button', 'spotlight-panel-position', 'spotlight-width',
+	'spotlight-dim-backdrop', 'spotlight-apps', 'spotlight-windows', 'spotlight-calc',
+	'spotlight-commands', 'spotlight-emoji', 'spotlight-shell', 'spotlight-preview',
+	'spotlight-clipboard', 'spotlight-clipboard-max', 'spotlight-files', 'spotlight-web',
+	'spotlight-search-engine', 'spotlight-max-results', 'spotlight-snippets',
 ];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
@@ -231,6 +236,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 				island?._watchers?.get('island-live-activities')?.stopTimer?.();
 			},
+			openPrefs: () => Main.extensionManager.openExtensionPrefs(this.uuid, '', {}),
 		});
 
 		const { activities } = Main.panel.statusArea;

@@ -4,7 +4,7 @@
 Usage: settings.py on dark|light [--parts LIST] [--keep-others] [--font]
        settings.py off
 
---parts takes glass, essentials, everything, or a list of dock, media, island, tray, vitals, logo and awake, such as dock,media.
+--parts takes glass, essentials, everything, or a list of dock, media, island, tray, vitals, logo, awake, mixer, focus, bartender and spotlight, such as dock,media.
 Without it everything stays as it is in the settings of the extension.
 --keep-others leaves extensions on that do the same as the chosen parts, such as another dock.
 --font makes SF Pro Display the font of the system, if it is installed. The wizard always asks for it.
@@ -24,7 +24,7 @@ THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
 GLASS = '/org/gnome/shell/extensions/glass-surfaces/'
 
 # What people can pick, and whether it is on when they never did.
-PARTS = {'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False, 'mixer': False, 'focus': False, 'bartender': False}
+PARTS = {'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False, 'mixer': False, 'focus': False, 'bartender': False, 'spotlight': False}
 PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray'], 'everything': [*PARTS]}
 # Whatever does the same would show up twice. The glass itself replaces the blur.
 REPLACES = {

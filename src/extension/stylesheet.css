@@ -1182,3 +1182,334 @@
   font-weight: 700;
   font-feature-settings: "tnum";
 }
+
+/* Liquid Glass Spotlight / Raycast command launcher. */
+.glass-spotlight-overlay {
+  background-color: rgba(0, 0, 0, 0.22);
+}
+
+.glass-spotlight-overlay.no-dim {
+  background-color: transparent;
+}
+
+.glass-spotlight-card {
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background-color: rgba(24, 28, 38, 0.42);
+  color: rgba(245, 247, 252, 0.96);
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.42);
+  padding: 0;
+  overflow: hidden;
+}
+
+.glass-spotlight-card.light {
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background-color: rgba(245, 247, 252, 0.56);
+  color: rgba(20, 24, 34, 0.96);
+  box-shadow: 0 22px 60px rgba(15, 23, 42, 0.24);
+}
+
+.glass-spotlight-header {
+  padding: 14px 16px;
+  spacing: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.glass-spotlight-card.light .glass-spotlight-header {
+  border-bottom: 1px solid rgba(20, 30, 50, 0.10);
+}
+
+.glass-spotlight-search-icon {
+  icon-size: 20px;
+  opacity: 0.78;
+}
+
+.glass-spotlight-mode-chip {
+  font-size: 8.5pt;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 9px;
+  background-color: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+.glass-spotlight-card.light .glass-spotlight-mode-chip {
+  background-color: rgba(20, 30, 50, 0.10);
+  border: 1px solid rgba(20, 30, 50, 0.14);
+}
+
+.glass-spotlight-entry {
+  font-size: 14pt;
+  font-weight: 500;
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 2px 4px;
+  color: inherit;
+  caret-color: currentColor;
+  selection-background-color: rgba(96, 165, 250, 0.45);
+}
+
+.glass-spotlight-entry StLabel.hint-text {
+  opacity: 0.48;
+  color: inherit;
+}
+
+.glass-spotlight-clear-btn {
+  padding: 4px;
+  border-radius: 10px;
+  background-color: transparent;
+  opacity: 0.65;
+}
+
+.glass-spotlight-clear-btn:hover {
+  opacity: 1;
+  background-color: rgba(255, 255, 255, 0.14);
+}
+
+.glass-spotlight-body {
+  min-height: 220px;
+  max-height: 410px;
+}
+
+.glass-spotlight-scroll {
+  min-width: 360px;
+  max-height: 410px;
+}
+
+.glass-spotlight-list {
+  padding: 6px 8px 8px 8px;
+  spacing: 2px;
+}
+
+.glass-spotlight-section {
+  font-size: 8pt;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.56;
+  padding: 8px 10px 3px 10px;
+}
+
+.glass-spotlight-row {
+  padding: 8px 10px;
+  spacing: 10px;
+  border-radius: 12px;
+  background-color: transparent;
+}
+
+.glass-spotlight-row:hover {
+  background-color: rgba(255, 255, 255, 0.09);
+}
+
+.glass-spotlight-row.selected {
+  background-color: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  padding: 7px 9px;
+}
+
+.glass-spotlight-card.light .glass-spotlight-row:hover {
+  background-color: rgba(20, 30, 50, 0.07);
+}
+
+.glass-spotlight-card.light .glass-spotlight-row.selected {
+  background-color: rgba(20, 30, 50, 0.13);
+  border: 1px solid rgba(20, 30, 50, 0.16);
+}
+
+.glass-spotlight-row-icon {
+  icon-size: 22px;
+}
+
+.glass-spotlight-emoji {
+  font-size: 16pt;
+  min-width: 24px;
+  text-align: center;
+}
+
+.glass-spotlight-swatch-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.glass-spotlight-row-text {
+  spacing: 1px;
+}
+
+.glass-spotlight-row-title {
+  font-size: 10pt;
+  font-weight: 600;
+}
+
+.glass-spotlight-row-subtitle {
+  font-size: 8.5pt;
+  opacity: 0.62;
+}
+
+.glass-spotlight-running-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: #34d399;
+}
+
+.glass-spotlight-badge {
+  font-size: 7.5pt;
+  font-weight: 600;
+  opacity: 0.62;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: rgba(128, 128, 128, 0.20);
+  font-feature-settings: "tnum";
+}
+
+.glass-spotlight-empty {
+  padding: 48px 16px;
+  font-size: 10pt;
+  opacity: 0.56;
+}
+
+.glass-spotlight-preview {
+  width: 260px;
+  padding: 16px 16px 14px 16px;
+  spacing: 8px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.glass-spotlight-card.light .glass-spotlight-preview {
+  border-left: 1px solid rgba(20, 30, 50, 0.10);
+}
+
+.glass-spotlight-preview-icon {
+  icon-size: 48px;
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+
+.glass-spotlight-swatch {
+  height: 76px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.30);
+  margin-bottom: 4px;
+}
+
+.glass-spotlight-calc-hero {
+  font-size: 20pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  padding: 12px 6px;
+  text-align: center;
+}
+
+.glass-spotlight-preview-cat {
+  font-size: 7.5pt;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  opacity: 0.54;
+}
+
+.glass-spotlight-preview-title {
+  font-size: 11pt;
+  font-weight: 700;
+}
+
+.glass-spotlight-preview-body {
+  font-size: 8.8pt;
+  opacity: 0.78;
+  line-height: 1.35;
+}
+
+.glass-spotlight-meta {
+  spacing: 4px;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.glass-spotlight-card.light .glass-spotlight-meta {
+  border-top: 1px solid rgba(20, 30, 50, 0.08);
+}
+
+.glass-spotlight-meta-row {
+  spacing: 8px;
+}
+
+.glass-spotlight-meta-key {
+  font-size: 8pt;
+  opacity: 0.56;
+}
+
+.glass-spotlight-meta-val {
+  font-size: 8.2pt;
+  font-weight: 600;
+  font-feature-settings: "tnum";
+  max-width: 155px;
+}
+
+.glass-spotlight-actions-drawer {
+  padding: 6px 8px 8px 8px;
+  spacing: 2px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background-color: rgba(0, 0, 0, 0.16);
+}
+
+.glass-spotlight-card.light .glass-spotlight-actions-drawer {
+  border-top: 1px solid rgba(20, 30, 50, 0.10);
+  background-color: rgba(255, 255, 255, 0.30);
+}
+
+.glass-spotlight-action-row {
+  padding: 7px 10px;
+  spacing: 8px;
+  border-radius: 10px;
+}
+
+.glass-spotlight-action-row.selected,
+.glass-spotlight-action-row:hover {
+  background-color: rgba(255, 255, 255, 0.16);
+}
+
+.glass-spotlight-card.light .glass-spotlight-action-row.selected,
+.glass-spotlight-card.light .glass-spotlight-action-row:hover {
+  background-color: rgba(20, 30, 50, 0.12);
+}
+
+.glass-spotlight-action-label {
+  font-size: 9.2pt;
+  font-weight: 600;
+}
+
+.glass-spotlight-footer {
+  padding: 8px 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  spacing: 8px;
+}
+
+.glass-spotlight-card.light .glass-spotlight-footer {
+  border-top: 1px solid rgba(20, 30, 50, 0.10);
+}
+
+.glass-spotlight-status {
+  font-size: 8.2pt;
+  opacity: 0.72;
+  font-weight: 500;
+}
+
+.glass-spotlight-hints {
+  spacing: 5px;
+}
+
+.glass-spotlight-kbd {
+  font-size: 7.5pt;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background-color: rgba(128, 128, 128, 0.24);
+}
+
+.glass-spotlight-hint-text {
+  font-size: 8pt;
+  opacity: 0.62;
+  padding-right: 6px;
+}

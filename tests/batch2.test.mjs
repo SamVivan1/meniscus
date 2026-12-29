@@ -3,6 +3,7 @@ import test from 'node:test';
 
 import {
 	clampStep,
+	isCollapsibleIndicator,
 	isCollapsibleRole,
 	scrollZone,
 	workspaceDirection,
@@ -50,8 +51,41 @@ test('panelToolsData protects core roles and computes scroll zones and steps', (
 	assert.equal(isCollapsibleRole('quickSettings'), false);
 	assert.equal(isCollapsibleRole('glass-surfaces-bartender'), false);
 	assert.equal(isCollapsibleRole('glass-surfaces-vitals'), false);
+	assert.equal(isCollapsibleRole('glass-surfaces-spotlight'), false);
 	assert.equal(isCollapsibleRole(''), false);
 	assert.equal(isCollapsibleRole('some-third-party-ext'), true);
+
+	// Hidden third-party indicators (e.g. GSConnect / Tiling Assistant) must not be counted or collapsed.
+	assert.equal(isCollapsibleIndicator({
+		role: 'gsconnect-device',
+		indicatorVisible: false,
+		containerVisible: true,
+		alreadyManaged: false,
+	}), false);
+	assert.equal(isCollapsibleIndicator({
+		role: 'third-party-hidden-container',
+		indicatorVisible: true,
+		containerVisible: false,
+		alreadyManaged: false,
+	}), false);
+	assert.equal(isCollapsibleIndicator({
+		role: 'third-party-managed',
+		indicatorVisible: true,
+		containerVisible: false,
+		alreadyManaged: true,
+	}), true);
+	assert.equal(isCollapsibleIndicator({
+		role: 'third-party-active',
+		indicatorVisible: true,
+		containerVisible: true,
+		alreadyManaged: false,
+	}), true);
+	assert.equal(isCollapsibleIndicator({
+		role: 'glass-surfaces-spotlight',
+		indicatorVisible: true,
+		containerVisible: true,
+		alreadyManaged: false,
+	}), false);
 
 	assert.equal(scrollZone(100, 0, 1000), 'left');
 	assert.equal(scrollZone(500, 0, 1000), 'center');

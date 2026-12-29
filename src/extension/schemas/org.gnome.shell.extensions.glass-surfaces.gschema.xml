@@ -43,6 +43,104 @@
       <default>false</default>
       <summary>Scroll on top bar zones to adjust brightness, workspaces and volume</summary>
     </key>
+    <key name="show-spotlight" type="b">
+      <default>false</default>
+      <summary>Enable the Liquid Glass Spotlight launcher</summary>
+    </key>
+    <key name="spotlight-shortcut" type="as">
+      <default>['&lt;Control&gt;space']</default>
+      <summary>Global keyboard shortcut to toggle Spotlight</summary>
+    </key>
+    <key name="spotlight-panel-button" type="b">
+      <default>true</default>
+      <summary>Show a search pill button for Spotlight in the top bar</summary>
+    </key>
+    <key name="spotlight-panel-position" type="s">
+      <choices>
+        <choice value="right"/>
+        <choice value="left"/>
+      </choices>
+      <default>'right'</default>
+      <summary>Which side of the top bar hosts the Spotlight icon</summary>
+    </key>
+    <key name="spotlight-width" type="s">
+      <choices>
+        <choice value="compact"/>
+        <choice value="normal"/>
+        <choice value="wide"/>
+      </choices>
+      <default>'normal'</default>
+      <summary>Width preset for the Spotlight launcher window</summary>
+    </key>
+    <key name="spotlight-dim-backdrop" type="b">
+      <default>true</default>
+      <summary>Slightly dim the background behind Spotlight when open</summary>
+    </key>
+    <key name="spotlight-apps" type="b">
+      <default>true</default>
+      <summary>Search installed applications in Spotlight</summary>
+    </key>
+    <key name="spotlight-windows" type="b">
+      <default>true</default>
+      <summary>Search and manage open windows in Spotlight</summary>
+    </key>
+    <key name="spotlight-calc" type="b">
+      <default>true</default>
+      <summary>Enable calculator, unit converter, color converter and date/time tools</summary>
+    </key>
+    <key name="spotlight-commands" type="b">
+      <default>true</default>
+      <summary>Enable system, power, window tiling and Meniscus commands</summary>
+    </key>
+    <key name="spotlight-emoji" type="b">
+      <default>true</default>
+      <summary>Enable emoji and developer symbols search</summary>
+    </key>
+    <key name="spotlight-shell" type="b">
+      <default>true</default>
+      <summary>Enable shell command runner ($) in Spotlight</summary>
+    </key>
+    <key name="spotlight-preview" type="b">
+      <default>true</default>
+      <summary>Show the right-hand inspector preview pane inside Spotlight</summary>
+    </key>
+    <key name="spotlight-clipboard" type="b">
+      <default>true</default>
+      <summary>Record copied text entries in Spotlight clipboard history</summary>
+    </key>
+    <key name="spotlight-clipboard-max" type="i">
+      <range min="10" max="200"/>
+      <default>50</default>
+      <summary>Maximum number of clipboard history entries retained</summary>
+    </key>
+    <key name="spotlight-files" type="b">
+      <default>true</default>
+      <summary>Search recent and local files inside Spotlight</summary>
+    </key>
+    <key name="spotlight-web" type="b">
+      <default>true</default>
+      <summary>Offer web search and !bang shortcuts in Spotlight</summary>
+    </key>
+    <key name="spotlight-search-engine" type="s">
+      <choices>
+        <choice value="google"/>
+        <choice value="duckduckgo"/>
+        <choice value="bing"/>
+        <choice value="brave"/>
+        <choice value="kagi"/>
+      </choices>
+      <default>'google'</default>
+      <summary>Default web search engine used by Spotlight</summary>
+    </key>
+    <key name="spotlight-max-results" type="i">
+      <range min="5" max="25"/>
+      <default>10</default>
+      <summary>Maximum number of results displayed in Spotlight</summary>
+    </key>
+    <key name="spotlight-snippets" type="as">
+      <default>['date::{date}', 'iso::{iso}', 'shrug::¯\\_(ツ)_/¯']</default>
+      <summary>Quick expandable text snippets in "name::content" format</summary>
+    </key>
     <key name="show-drives" type="b">
       <default>true</default>
       <summary>Show mounted drives</summary>

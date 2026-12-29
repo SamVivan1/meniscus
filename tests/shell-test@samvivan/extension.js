@@ -3259,11 +3259,16 @@ async function checkBatch2() {
 	};
 	const mock1 = makeMock('mock-ext-1', 'emblem-favorite-symbolic');
 	const mock2 = makeMock('mock-ext-2', 'starred-symbolic');
+	const mockHidden = makeMock('mock-ext-hidden', 'dialog-information-symbolic');
+
+	mockHidden.visible = false;
 
 	await sleep(400);
 	const bartender = ext._modules.get('show-bartender');
 
 	check(bartender && bartender._button.visible, 'batch2 bartender: button not visible with mock icons');
+	check(bartender._countLabel.text === '2',
+		`batch2 bartender: expected count 2 (ignoring hidden indicator), got ${bartender._countLabel.text}`);
 	check(!mock1.container.visible && !mock2.container.visible,
 		'batch2 bartender: mock third-party icons were not collapsed');
 	await shoot('batch2-bartender-collapsed');
@@ -3280,7 +3285,51 @@ async function checkBatch2() {
 		'batch2 bartender: disabling did not restore hidden icons');
 	mock1.destroy();
 	mock2.destroy();
+	mockHidden.destroy();
 	console.log('TEST batch2 bartender PASS');
+
+	// 2b. Spotlight launcher
+	settings.set_boolean('show-spotlight', true);
+	await sleep(500);
+	const spotlight = ext._modules.get('show-spotlight');
+
+	check(spotlight, 'spotlight: module did not start');
+	check(Boolean(Main.panel.statusArea['glass-surfaces-spotlight']?.visible),
+		'spotlight: top bar button not visible');
+
+	settings.set_boolean('spotlight-panel-button', false);
+	await sleep(250);
+	check(!Main.panel.statusArea['glass-surfaces-spotlight'],
+		'spotlight: top bar button did not hide when toggled off');
+	settings.set_boolean('spotlight-panel-button', true);
+	await sleep(250);
+	check(Boolean(Main.panel.statusArea['glass-surfaces-spotlight']),
+		'spotlight: top bar button did not reappear when toggled on');
+
+	spotlight.open('= 25 * 4');
+	await sleep(450);
+	check(spotlight._open && spotlight._items[0]?.title === '100',
+		`spotlight: math query failed (open=${spotlight._open}, top=${spotlight._items[0]?.title})`);
+	await shoot('spotlight-calc');
+
+	spotlight.open('#3b82f6');
+	await sleep(350);
+	check(spotlight._items[0]?.title === '#3B82F6',
+		`spotlight: color query failed (top=${spotlight._items[0]?.title})`);
+	spotlight._toggleActionDrawer();
+	await sleep(250);
+	check(spotlight._actionMenuOpen, 'spotlight: action drawer did not open');
+	await shoot('spotlight-color-actions');
+
+	spotlight.close(true);
+	await sleep(200);
+	check(!spotlight._open && Main.modalCount === 0,
+		`spotlight: close left state dirty (open=${spotlight._open}, modal=${Main.modalCount})`);
+	settings.set_boolean('show-spotlight', false);
+	await sleep(300);
+	check(!ext._modules.get('show-spotlight') && !Main.panel.statusArea['glass-surfaces-spotlight'],
+		'spotlight: module or panel button leaked after disable');
+	console.log('TEST spotlight PASS');
 
 	// 3. Panel Scroll Gestures
 	const gestures = ext._modules.get('panel-gestures');

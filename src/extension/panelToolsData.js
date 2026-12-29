@@ -16,11 +16,29 @@ export const PROTECTED_ROLES = new Set([
 	'glass-surfaces-tray',
 	'glass-surfaces-vitals',
 	'glass-surfaces-bartender',
+	'glass-surfaces-spotlight',
 ]);
 
 /** Returns true only for third-party right-box status area roles safe to collapse. */
 export function isCollapsibleRole(role) {
 	return typeof role === 'string' && role.length > 0 && !PROTECTED_ROLES.has(role);
+}
+
+/** Returns true only when a status area indicator is both collapsible and actually visible. */
+export function isCollapsibleIndicator({ role, indicatorVisible, containerVisible, alreadyManaged = false }) {
+	if (!isCollapsibleRole(role)) {
+		return false;
+	}
+
+	if (indicatorVisible === false) {
+		return false;
+	}
+
+	if (!alreadyManaged && containerVisible === false) {
+		return false;
+	}
+
+	return true;
 }
 
 /** Maps a pointer X coordinate along the top bar into left, center, or right gesture zone. */
