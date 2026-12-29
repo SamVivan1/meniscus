@@ -2898,6 +2898,201 @@ async function checkOsd() {
 	check(paneMismatch < 1, `osd: pane is ${paneMismatch.toFixed(1)} px off its pill`);
 }
 
+async function checkIsland() {
+	const ext = Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = ext._settings;
+	const featureKeys = [
+		'island-osd',
+		'island-privacy',
+		'island-live-activities',
+		'island-notifications',
+		'island-shelf',
+	];
+
+	settings.set_boolean('show-island', true);
+
+	for (const key of featureKeys) {
+		settings.set_boolean(key, true);
+	}
+
+	await sleep(600);
+
+	const getIsland = () => ext._modules?._running?.find(([key]) => key === 'show-island')?.[1] ?? null;
+	let island = getIsland();
+
+	check(island, 'island: module did not start');
+	check(Main.panel.statusArea.dateMenu?._glassIslandPill, 'island: _glassIslandPill not attached');
+
+	const callIsland = (method, params = null) => new Promise((resolve, reject) => {
+		Gio.DBus.session.call(
+			'org.gnome.Shell',
+			'/org/gnome/shell/extensions/GlassSurfaces/Island',
+			'org.gnome.shell.extensions.GlassSurfaces.Island',
+			method,
+			params,
+			null,
+			Gio.DBusCallFlags.NO_AUTO_START,
+			3000,
+			null,
+			(conn, res) => {
+				try {
+					resolve(conn.call_finish(res));
+				} catch (err) {
+					reject(err);
+				}
+			}
+		);
+	});
+
+	// 1. Unified OSD
+	const volIcon = Gio.ThemedIcon.new('audio-volume-high-symbolic');
+
+	Main.osdWindowManager.showAll(volIcon, 'Volume', 0.72, 1.0);
+	await sleep(450);
+	check(!Main.osdWindowManager._osdWindows[0].visible, 'island osd: native OSD window stayed visible');
+	check(island._queue.active?.category === 'osd', 'island osd: active alert is not osd');
+	check(Math.abs(island._pill._osdFill.scale_x - 0.72) < 0.05,
+		`island osd: expected scale_x ~0.72, got ${island._pill._osdFill.scale_x}`);
+	await shoot('island-osd');
+
+	for (let i = 0; i < 15; i++) {
+		Main.osdWindowManager.showAll(volIcon, 'Volume', 0.1 + 0.05 * i, 1.0);
+	}
+
+	await sleep(150);
+	check(island._queue.pending.length === 0,
+		`island osd: burst queued ${island._queue.pending.length} items instead of updating in place`);
+	await sleep(1700);
+	check(!island._queue.active, 'island osd: did not dismiss back to idle');
+	console.log('TEST island osd PASS');
+
+	// 2. Privacy Indicators
+	await callIsland('SetPrivacy', new GLib.Variant('(bbb)', [true, true, true]));
+	await sleep(350);
+	check(island._pill._dotCamera.visible && island._pill._dotMic.visible && island._pill._dotScreen.visible,
+		'island privacy: not all three dots visible');
+	await shoot('island-privacy-pill');
+
+	await callIsland('SetExpanded', new GLib.Variant('(b)', [true]));
+	await sleep(500);
+	check(island._card.visible && island._card._privacyBox.visible,
+		'island privacy: expanded privacy card not visible');
+	await shoot('island-privacy-card');
+
+	await callIsland('SetExpanded', new GLib.Variant('(b)', [false]));
+	await sleep(450);
+	await callIsland('SetPrivacy', new GLib.Variant('(bbb)', [false, false, false]));
+	await sleep(200);
+	console.log('TEST island privacy PASS');
+
+	// 3. Live Activities (Pomodoro Timer)
+	await callIsland('StartTimer', new GLib.Variant('(is)', [1500, 'Focus']));
+	await sleep(450);
+	check(island._queue.currentLive()?.key === 'live:timer', 'island timer: live:timer not registered');
+	await shoot('island-timer-pill');
+
+	await sleep(1150);
+	check(island._pill._badgeText.text !== '25:00',
+		`island timer: did not tick down (still ${island._pill._badgeText.text})`);
+
+	await callIsland('SetExpanded', new GLib.Variant('(b)', [true]));
+	await sleep(500);
+	check(island._card.visible && island._card._ring.visible, 'island timer: expanded card ring not visible');
+	await shoot('island-timer-card');
+
+	await callIsland('StopTimer');
+	await sleep(450);
+	check(island._watchers.get('island-live-activities')._tickId === 0,
+		'island timer: 1Hz tick timer still running after stop');
+	console.log('TEST island timer PASS');
+
+	// 4. Notification Morph-in (real MessageTray interception)
+	// Clear any startup notification banner created before the feature was toggled on.
+	if (Main.messageTray._notificationState !== MessageTray.State.HIDDEN) {
+		Main.messageTray._hideNotification(false);
+		await sleep(300);
+	}
+
+	const source = new MessageTray.Source({ title: 'Meniscus Chat', iconName: 'mail-unread-symbolic' });
+
+	Main.messageTray.add(source);
+	const notif = new MessageTray.Notification({
+		source,
+		title: 'Deploy Ready',
+		body: 'All 5 Dynamic Island upgrades passed zero-leak checks.',
+	});
+
+	source.addNotification(notif);
+	await sleep(450);
+	check(island._queue.active?.category === 'notification',
+		'island notif: incoming MessageTray notification was not intercepted');
+	check(Main.messageTray._bannerBin.get_n_children() === 0,
+		'island notif: duplicate native banner appeared in _bannerBin');
+	await shoot('island-notif-pill');
+
+	await callIsland('SetExpanded', new GLib.Variant('(b)', [true]));
+	await sleep(500);
+	check(island._card.visible && island._card._bodyLabel.visible,
+		'island notif: expanded card body not visible');
+	await shoot('island-notif-card');
+
+	await callIsland('Dismiss');
+	await sleep(450);
+	console.log('TEST island notif PASS');
+
+	// 5. Drop Shelf
+	await callIsland('ShelfAdd', new GLib.Variant('(s)', ['file:///home/user/Downloads/meniscus-report.pdf']));
+	await callIsland('ShelfAdd', new GLib.Variant('(s)', ['https://github.com/SamVivan1/meniscus']));
+	await sleep(500);
+	check(island._card.visible && island._card._shelfBox.visible,
+		'island shelf: expanded shelf card not visible');
+	await shoot('island-shelf-card');
+
+	await callIsland('SetExpanded', new GLib.Variant('(b)', [false]));
+	await sleep(450);
+	check(island._pill._shelfBadge.visible && island._pill._shelfCountLabel.text === '2',
+		`island shelf: badge expected 2, got visible=${island._pill._shelfBadge.visible} text=${island._pill._shelfCountLabel.text}`);
+	await shoot('island-shelf-pill');
+
+	await callIsland('ShelfClear');
+	await sleep(300);
+	check(!island._pill._shelfBadge.visible, 'island shelf: badge still visible after clear');
+	console.log('TEST island shelf PASS');
+
+	// 6. Teardown & Zero-Leak Lifecycle Check
+	for (const key of featureKeys) {
+		settings.set_boolean(key, false);
+	}
+
+	await sleep(250);
+
+	for (const key of featureKeys) {
+		check(!island._watchers.has(key), `island teardown: watcher ${key} still active after toggle off`);
+	}
+
+	settings.set_boolean('show-island', false);
+	await sleep(400);
+	check(!Main.panel.statusArea.dateMenu._glassIslandPill, 'island teardown: _glassIslandPill leaked');
+	check(Main.panel.statusArea.dateMenu._clockDisplay.opacity === 255,
+		'island teardown: _clockDisplay opacity was not restored to 255');
+	const leftoverCards = Main.layoutManager.uiGroup.get_children().filter(
+		child => child.constructor?.name === 'GlassSurfacesUnifiedIsland'
+	);
+
+	check(leftoverCards.length === 0, `island teardown: ${leftoverCards.length} UnifiedIsland actor(s) leaked`);
+
+	settings.set_boolean('show-island', true);
+
+	for (const key of featureKeys) {
+		settings.set_boolean(key, true);
+	}
+
+	await sleep(400);
+	island = getIsland();
+	check(island && Main.panel.statusArea.dateMenu?._glassIslandPill, 'island re-enable failed');
+	console.log('TEST island done');
+}
+
 async function run() {
 	const running = () => Shell.AppSystem.get_default().get_running().length;
 
@@ -2946,6 +3141,11 @@ async function run() {
 
 	if (GLib.getenv('GLASS_TEST_OSD')) {
 		await checkOsd();
+		return;
+	}
+
+	if (GLib.getenv('GLASS_TEST_ISLAND')) {
+		await checkIsland();
 		return;
 	}
 

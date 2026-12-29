@@ -48,6 +48,32 @@ const TEST_IFACE_XML = `<node><interface name="${TEST_BUS_IFACE}">
 		<arg name="expanded" type="b" direction="in"/>
 	</method>
 	<method name="Dismiss"/>
+	<method name="TriggerOsd">
+		<arg name="iconName" type="s" direction="in"/>
+		<arg name="label" type="s" direction="in"/>
+		<arg name="level" type="d" direction="in"/>
+		<arg name="maxLevel" type="d" direction="in"/>
+	</method>
+	<method name="StartTimer">
+		<arg name="seconds" type="i" direction="in"/>
+		<arg name="label" type="s" direction="in"/>
+	</method>
+	<method name="PauseTimer"/>
+	<method name="StopTimer"/>
+	<method name="TriggerNotification">
+		<arg name="title" type="s" direction="in"/>
+		<arg name="body" type="s" direction="in"/>
+		<arg name="appName" type="s" direction="in"/>
+	</method>
+	<method name="SetPrivacy">
+		<arg name="camera" type="b" direction="in"/>
+		<arg name="mic" type="b" direction="in"/>
+		<arg name="screen" type="b" direction="in"/>
+	</method>
+	<method name="ShelfAdd">
+		<arg name="value" type="s" direction="in"/>
+	</method>
+	<method name="ShelfClear"/>
 </interface></node>`;
 
 function unpackProp(dict, name) {
@@ -822,8 +848,8 @@ export class AudioWatcher {
 
 /** Session D-Bus bridge so preferences buttons and tools/test-island.sh can preview every scenario. */
 export class IslandTestService {
-	constructor({ onTrigger, onUpdateBattery, onSetExpanded, onDismiss }) {
-		this._callbacks = { onTrigger, onUpdateBattery, onSetExpanded, onDismiss };
+	constructor(callbacks) {
+		this._callbacks = callbacks;
 		this._dbus = Gio.DBusExportedObject.wrapJSObject(TEST_IFACE_XML, this);
 
 		try {
@@ -866,6 +892,52 @@ export class IslandTestService {
 
 	Dismiss() {
 		this._callbacks.onDismiss?.();
+	}
+
+	TriggerOsd(iconName, label, level, maxLevel) {
+		this._callbacks.onTriggerOsd?.({
+			iconName: String(iconName || 'audio-volume-high-symbolic'),
+			label: String(label || ''),
+			level: Number(level),
+			maxLevel: Number(maxLevel) > 0 ? Number(maxLevel) : 1,
+		});
+	}
+
+	StartTimer(seconds, label) {
+		this._callbacks.onStartTimer?.(Number(seconds) || 1500, String(label || 'Focus'));
+	}
+
+	PauseTimer() {
+		this._callbacks.onPauseTimer?.();
+	}
+
+	StopTimer() {
+		this._callbacks.onStopTimer?.();
+	}
+
+	TriggerNotification(title, body, appName) {
+		this._callbacks.onTriggerNotification?.({
+			title: String(title || 'Notification'),
+			body: String(body || ''),
+			appName: String(appName || 'App'),
+		});
+	}
+
+	SetPrivacy(camera, mic, screen) {
+		this._callbacks.onSetPrivacy?.({
+			camera: Boolean(camera),
+			micActive: Boolean(mic),
+			screenRecording: Boolean(screen),
+			micApps: mic ? ['Demo Call'] : [],
+		});
+	}
+
+	ShelfAdd(value) {
+		this._callbacks.onShelfAdd?.(String(value || ''));
+	}
+
+	ShelfClear() {
+		this._callbacks.onShelfClear?.();
 	}
 
 	destroy() {

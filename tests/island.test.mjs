@@ -3,15 +3,25 @@ import test from 'node:test';
 
 import {
 	DISCONNECT_DURATION_MS,
+	MAX_LIVE_ACTIVITIES,
 	MAX_QUEUE,
+	MAX_SHELF_ITEMS,
+	MAX_TEXT_CHARS,
+	OSD_DURATION_MS,
 	SLEEP_GRACE_MS,
 	IslandQueue,
+	PrivacyState,
+	ShelfStore,
+	TimerState,
 	audioIcon,
 	batteryTone,
 	bluetoothIcon,
+	formatDuration,
 	isBluetoothAudioStream,
 	normalizeMac,
 	normalizeName,
+	osdCategory,
+	parseUriList,
 	upowerIcon,
 } from '../src/extension/islandData.js';
 
@@ -237,4 +247,109 @@ test('queue coalesces duplicate keys and evicts oldest when full', () => {
 	assert.equal(coalesced.action, 'coalesced');
 	assert.equal(queue.pending.length, MAX_QUEUE);
 	assert.equal(queue.pending.find(item => item.key === 'd3').title, 'Drive 3 Renamed');
+});
+
+test('formatDuration, parseUriList, and osdCategory handle edge cases cleanly', () => {
+	assert.equal(formatDuration(0), '0:00');
+	assert.equal(formatDuration(65), '1:05');
+	assert.equal(formatDuration(3661), '1:01:01');
+	assert.equal(formatDuration(-10), '0:00');
+
+	const parsed = parseUriList('# comment\r\nfile:///tmp/a.png\r\n\nhttps://example.com\r\nnot-a-uri');
+
+	assert.deepEqual(parsed, ['file:///tmp/a.png', 'https://example.com']);
+	assert.equal(osdCategory('audio-volume-high-symbolic', '').key, 'osd:volume');
+	assert.equal(osdCategory('display-brightness-symbolic', '').key, 'osd:brightness');
+	assert.equal(osdCategory('keyboard-brightness-symbolic', '').key, 'osd:kbd');
+	assert.equal(osdCategory('audio-input-microphone-symbolic', '').key, 'osd:mic');
+});
+
+test('PrivacyState tracks changes, dot order, and summary', () => {
+	const privacy = new PrivacyState();
+
+	assert.equal(privacy.update({ camera: false }), false);
+	assert.equal(privacy.update({ camera: true, micActive: true, micApps: ['Meet'] }), true);
+	assert.equal(privacy.update({ camera: true, micActive: true, micApps: ['Meet'] }), false);
+	assert.deepEqual(privacy.dots(), ['camera', 'mic']);
+	assert.equal(privacy.summary().subtitle, 'Meet');
+
+	privacy.update({ screenRecording: true });
+	assert.deepEqual(privacy.dots(), ['camera', 'mic', 'screen']);
+});
+
+test('TimerState handles start, pause, resume, +60s, and completion accurately', () => {
+	const timer = new TimerState();
+
+	const started = timer.start(120, 'Focus', 1000);
+
+	assert.equal(started.formatted, '2:00');
+	assert.equal(started.running, true);
+
+	const paused = timer.pause(31000);
+
+	assert.equal(paused.paused, true);
+	assert.equal(paused.remainingSec, 90);
+	assert.equal(timer.snapshot(999999).remainingSec, 90);
+
+	timer.resume(50000);
+	timer.addSeconds(60, 50000);
+	assert.equal(timer.snapshot(50000).remainingSec, 150);
+
+	const done = timer.snapshot(200000);
+
+	assert.equal(done.finished, true);
+	assert.equal(done.progress, 100);
+});
+
+test('ShelfStore deduplicates, evicts past MAX_SHELF_ITEMS, and caps text length', () => {
+	const shelf = new ShelfStore();
+
+	shelf.add({ uri: 'file:///home/user/photo.png' });
+	assert.equal(shelf.items[0].kind, 'image');
+	shelf.add({ uri: 'file:///home/user/photo.png' });
+	assert.equal(shelf.count, 1);
+
+	const longText = 'x'.repeat(MAX_TEXT_CHARS + 500);
+
+	shelf.add({ text: longText });
+	assert.equal(shelf.items[0].text.length, MAX_TEXT_CHARS);
+
+	for (let i = 0; i < MAX_SHELF_ITEMS + 3; i++) {
+		shelf.add({ uri: `file:///tmp/file-${i}.txt` });
+	}
+
+	assert.equal(shelf.count, MAX_SHELF_ITEMS);
+	assert.equal(shelf.items[0].label, `file-${MAX_SHELF_ITEMS + 2}.txt`);
+});
+
+test('IslandQueue handles OSD preemption in-place and live activity priority fallback', () => {
+	const queue = new IslandQueue();
+
+	queue.upsertLive({ key: 'live:progress:nautilus', category: 'live-progress', title: 'Files', progress: 40, badgeText: '40%' });
+	queue.upsertLive({ key: 'live:timer', category: 'live-timer', title: 'Focus', progress: 20, badgeText: '20:00' });
+	assert.equal(queue.currentLive().key, 'live:timer');
+
+	queue.upsertLive({ key: 'live:screencast', category: 'live-screencast', title: 'Recording', badgeText: '0:05' });
+	assert.equal(queue.currentLive().key, 'live:screencast');
+
+	for (let i = 0; i < MAX_LIVE_ACTIVITIES + 2; i++) {
+		queue.upsertLive({ key: `live:progress:app${i}`, category: 'live-progress', title: `App ${i}` });
+	}
+
+	assert.equal(queue.liveActivities.size, MAX_LIVE_ACTIVITIES);
+
+	queue.push({ key: 'bt:1', category: 'bluetooth', state: 'connected', title: 'AirPods' }, 1000);
+	const osd1 = queue.push({ key: 'osd:volume', category: 'osd', title: 'Volume', level: 0.5 }, 1200);
+
+	assert.equal(osd1.action, 'show');
+	assert.equal(osd1.item.durationMs, OSD_DURATION_MS);
+	assert.equal(queue.pending[0].key, 'bt:1');
+
+	const osd2 = queue.push({ key: 'osd:volume', category: 'osd', title: 'Volume', level: 0.7 }, 1300);
+
+	assert.equal(osd2.action, 'update');
+	assert.equal(queue.active.level, 0.7);
+	assert.equal(queue.advance().key, 'bt:1');
+	assert.equal(queue.advance(), null);
+	assert.ok(queue.displayItem().persistent);
 });

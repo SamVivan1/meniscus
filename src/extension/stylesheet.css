@@ -806,7 +806,7 @@
 .glass-island-card-title {
   font-weight: 700;
   font-size: 11pt;
-  max-width: 220px;
+  max-width: 248px;
 }
 
 .glass-island-card-sub {
@@ -824,6 +824,145 @@
   border-radius: 16px !important;
   font-size: 9.5pt;
   font-weight: 600;
+}
+
+/* Dynamic Island upgrades: privacy dots, shelf badge, OSD bar, live text, notification body, shelf tray. */
+.glass-island-idle-extras {
+  spacing: 6px;
+}
+
+.glass-island-privacy-dots {
+  spacing: 4px;
+}
+
+.glass-island-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+}
+
+.glass-island-dot.camera {
+  background-color: #34d399;
+}
+
+.glass-island-dot.mic {
+  background-color: #ff9f2e;
+}
+
+.glass-island-dot.screen {
+  background-color: #ff5a4d;
+}
+
+.glass-island-shelf-badge {
+  spacing: 3px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background-color: rgba(128, 128, 128, 0.24);
+}
+
+.glass-island-shelf-badge-icon {
+  icon-size: 11px;
+}
+
+.glass-island-shelf-badge-text {
+  font-size: 8.5pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.glass-island-osd-track {
+  width: 76px;
+  height: 6px;
+  border-radius: 3px;
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.light .glass-island-osd-track {
+  background-color: rgba(20, 23, 31, 0.16);
+}
+
+.glass-island-osd-track.card {
+  width: auto;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.glass-island-osd-fill {
+  border-radius: 3px;
+  background-color: -st-accent-color;
+}
+
+.glass-island-osd-track.card .glass-island-osd-fill {
+  border-radius: 4px;
+}
+
+.glass-island-timer-text {
+  font-size: 0.92em;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.glass-island-timer-text.large {
+  font-size: 11.5pt;
+}
+
+.glass-island-body {
+  font-size: 9.5pt;
+  opacity: 0.88;
+  max-width: 292px;
+}
+
+.glass-island-privacy-panel {
+  spacing: 8px;
+}
+
+.glass-island-shelf-panel {
+  spacing: 6px;
+}
+
+.glass-island-drop-target {
+  spacing: 8px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(52, 211, 153, 0.55);
+  background-color: rgba(52, 211, 153, 0.12);
+  font-size: 9.5pt;
+  font-weight: 600;
+}
+
+.glass-island-drop-target StIcon {
+  icon-size: 18px;
+  color: #34d399;
+}
+
+.light .glass-island-drop-target StIcon {
+  color: #0b8545;
+}
+
+.glass-island-shelf-row {
+  spacing: 8px;
+  padding: 6px 8px;
+  border-radius: 14px;
+  background-color: rgba(128, 128, 128, 0.16);
+}
+
+.glass-island-shelf-icon {
+  icon-size: 18px;
+}
+
+.glass-island-shelf-label {
+  font-size: 9.5pt;
+  font-weight: 600;
+  max-width: 170px;
+}
+
+.glass-island-shelf-detail {
+  font-size: 8.5pt;
+  opacity: 0.65;
+}
+
+.glass-island-shelf-footer {
+  padding-top: 2px;
 }
 
 /* macOS Control Center style drill-down submenu pages inside Quick Settings. */

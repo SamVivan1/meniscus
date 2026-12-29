@@ -4,10 +4,23 @@
 export const COMPACT_DURATION_MS = 3800;
 export const DISCONNECT_DURATION_MS = 2000;
 export const SHORT_DURATION_MS = 3000;
+export const OSD_DURATION_MS = 1400;
+export const NOTIFICATION_DURATION_MS = 4500;
 export const DEDUP_WINDOW_MS = 2500;
 export const BT_AUDIO_SUPPRESS_MS = 4000;
 export const SLEEP_GRACE_MS = 3000;
 export const MAX_QUEUE = 4;
+export const MAX_LIVE_ACTIVITIES = 4;
+export const MAX_SHELF_ITEMS = 8;
+export const MAX_TEXT_CHARS = 8192;
+
+const LIVE_PRIORITY = {
+	'live-screencast': 3,
+	'live-timer': 2,
+	'live-progress': 1,
+};
+
+const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif|svg|avif|bmp|heic|tiff?)$/i;
 
 const MAC_PATTERN = /([0-9A-Fa-f]{2})[:_-]([0-9A-Fa-f]{2})[:_-]([0-9A-Fa-f]{2})[:_-]([0-9A-Fa-f]{2})[:_-]([0-9A-Fa-f]{2})[:_-]([0-9A-Fa-f]{2})/;
 
@@ -147,6 +160,441 @@ export function isBluetoothAudioStream(name = '', iconName = '', description = '
 	return haystack.includes('bluez') || haystack.includes('bluetooth');
 }
 
+/** Formats non-negative seconds as M:SS or H:MM:SS. */
+export function formatDuration(seconds) {
+	const safe = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+	const hrs = Math.floor(safe / 3600);
+	const mins = Math.floor((safe % 3600) / 60);
+	const secs = safe % 60;
+	const pad = n => String(n).padStart(2, '0');
+
+	return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
+}
+
+/** Parses RFC 2483 text/uri-list payloads into a clean array of URI strings. */
+export function parseUriList(raw) {
+	if (typeof raw !== 'string' || !raw) {
+		return [];
+	}
+
+	const uris = [];
+
+	for (const line of raw.split(/\r?\n/)) {
+		const trimmed = line.trim();
+
+		if (!trimmed || trimmed.startsWith('#')) {
+			continue;
+		}
+
+		if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
+			uris.push(trimmed);
+		}
+	}
+
+	return uris;
+}
+
+/** Classifies a GNOME OSD icon/label pair into a stable Dynamic Island key and display copy. */
+export function osdCategory(iconName = '', label = '') {
+	const icon = String(iconName || '');
+	const lower = `${icon} ${label || ''}`.toLowerCase();
+
+	if (lower.includes('microphone') || lower.includes('audio-input')) {
+		return {
+			key: 'osd:mic',
+			title: label || 'Microphone',
+			subtitle: 'Audio Input',
+			iconName: icon || 'audio-input-microphone-symbolic',
+		};
+	}
+
+	if (lower.includes('volume') || lower.includes('speaker') || lower.includes('audio') || lower.includes('mute')) {
+		return {
+			key: 'osd:volume',
+			title: label || (lower.includes('muted') ? 'Muted' : 'Volume'),
+			subtitle: 'Audio Output',
+			iconName: icon || 'audio-volume-high-symbolic',
+		};
+	}
+
+	if (lower.includes('keyboard-brightness') || (lower.includes('keyboard') && lower.includes('backlight'))) {
+		return {
+			key: 'osd:kbd',
+			title: label || 'Keyboard Light',
+			subtitle: 'Backlight',
+			iconName: icon || 'keyboard-brightness-symbolic',
+		};
+	}
+
+	if (lower.includes('brightness') || lower.includes('display')) {
+		return {
+			key: 'osd:brightness',
+			title: label || 'Brightness',
+			subtitle: 'Display',
+			iconName: icon || 'display-brightness-symbolic',
+		};
+	}
+
+	return {
+		key: 'osd:system',
+		title: label || 'System',
+		subtitle: 'Status',
+		iconName: icon || 'preferences-system-symbolic',
+	};
+}
+
+function uriBasename(uri) {
+	try {
+		const clean = uri.split(/[?#]/)[0].replace(/\/+$/, '');
+		const last = clean.slice(clean.lastIndexOf('/') + 1);
+
+		return decodeURIComponent(last) || uri;
+	} catch {
+		return uri;
+	}
+}
+
+/** Normalizes a dropped URI or text snippet into a bounded Drop Shelf entry. */
+export function classifyShelfItem(raw = {}, nextId = 1) {
+	const uri = typeof raw.uri === 'string' && raw.uri.trim() ? raw.uri.trim() : null;
+
+	if (uri) {
+		const isHttp = /^https?:\/\//i.test(uri);
+		const isFile = /^file:\/\//i.test(uri);
+		const label = uriBasename(uri);
+		const isImage = IMAGE_EXTENSIONS.test(label);
+		const kind = isHttp ? 'link' : isImage ? 'image' : 'file';
+		const iconName = kind === 'link'
+			? 'web-browser-symbolic'
+			: kind === 'image'
+				? 'image-x-generic-symbolic'
+				: 'text-x-generic-symbolic';
+
+		return {
+			id: String(raw.id ?? `shelf:${nextId}`),
+			kind,
+			label: label.slice(0, 120),
+			detail: isFile ? 'File' : isHttp ? 'Link' : 'URI',
+			uri,
+			text: null,
+			iconName,
+		};
+	}
+
+	const textRaw = String(raw.text ?? '').trim();
+
+	if (!textRaw) {
+		return null;
+	}
+
+	const text = textRaw.slice(0, MAX_TEXT_CHARS);
+	const singleLine = text.replace(/\s+/g, ' ').trim();
+	const isLink = /^https?:\/\/\S+$/i.test(singleLine);
+
+	return {
+		id: String(raw.id ?? `shelf:${nextId}`),
+		kind: isLink ? 'link' : 'text',
+		label: singleLine.slice(0, 80),
+		detail: isLink ? 'Link' : `${text.length} chars`,
+		uri: isLink ? singleLine : null,
+		text,
+		iconName: isLink ? 'web-browser-symbolic' : 'edit-paste-symbolic',
+	};
+}
+
+/** Tracks active camera, microphone, and screen recording/sharing privacy indicators. */
+export class PrivacyState {
+	constructor() {
+		this.camera = false;
+		this.micActive = false;
+		this.micMuted = false;
+		this.micApps = [];
+		this.screenRecording = false;
+		this.screenSharing = false;
+	}
+
+	update(patch = {}) {
+		const prev = JSON.stringify({
+			c: this.camera,
+			m: this.micActive,
+			mm: this.micMuted,
+			ma: this.micApps,
+			sr: this.screenRecording,
+			ss: this.screenSharing,
+		});
+
+		if (typeof patch.camera === 'boolean') {
+			this.camera = patch.camera;
+		}
+
+		if (typeof patch.micActive === 'boolean') {
+			this.micActive = patch.micActive;
+		}
+
+		if (typeof patch.micMuted === 'boolean') {
+			this.micMuted = patch.micMuted;
+		}
+
+		if (Array.isArray(patch.micApps)) {
+			this.micApps = patch.micApps
+				.map(app => String(app ?? '').trim())
+				.filter(Boolean)
+				.slice(0, 4);
+		}
+
+		if (typeof patch.screenRecording === 'boolean') {
+			this.screenRecording = patch.screenRecording;
+		}
+
+		if (typeof patch.screenSharing === 'boolean') {
+			this.screenSharing = patch.screenSharing;
+		}
+
+		const next = JSON.stringify({
+			c: this.camera,
+			m: this.micActive,
+			mm: this.micMuted,
+			ma: this.micApps,
+			sr: this.screenRecording,
+			ss: this.screenSharing,
+		});
+
+		return prev !== next;
+	}
+
+	dots() {
+		const list = [];
+
+		if (this.camera) {
+			list.push('camera');
+		}
+
+		if (this.micActive) {
+			list.push('mic');
+		}
+
+		if (this.screenRecording || this.screenSharing) {
+			list.push('screen');
+		}
+
+		return list;
+	}
+
+	summary() {
+		const active = [];
+		const allThree = this.camera && this.micActive && (this.screenRecording || this.screenSharing);
+
+		if (this.camera) {
+			active.push(allThree ? 'Cam' : 'Camera');
+		}
+
+		if (this.micActive) {
+			active.push(this.micMuted ? 'Mic (Muted)' : (allThree ? 'Mic' : 'Microphone'));
+		}
+
+		if (this.screenRecording) {
+			active.push(allThree ? 'Rec' : 'Recording');
+		} else if (this.screenSharing) {
+			active.push(allThree ? 'Share' : 'Screen Share');
+		}
+
+		const iconName = this.screenRecording || this.screenSharing
+			? 'media-record-symbolic'
+			: this.camera
+				? 'camera-web-symbolic'
+				: 'audio-input-microphone-symbolic';
+
+		const appList = this.micApps.length > 0 ? this.micApps.join(', ') : '';
+
+		return {
+			active: active.length > 0,
+			title: active.length > 0 ? active.join(' · ') : 'Privacy',
+			subtitle: appList || (active.length > 0 ? 'In use right now' : 'No active sensors'),
+			iconName,
+		};
+	}
+}
+
+/** Monotonic-clock countdown timer/Pomodoro state free of any GLib timers. */
+export class TimerState {
+	constructor() {
+		this._active = false;
+		this._running = false;
+		this._label = 'Timer';
+		this._totalSec = 0;
+		this._remainingMs = 0;
+		this._endMs = 0;
+	}
+
+	get running() {
+		return this._running;
+	}
+
+	start(durationSec, label = 'Timer', nowMs = 0) {
+		const total = Math.max(1, Math.round(Number(durationSec) || 60));
+
+		this._active = true;
+		this._running = true;
+		this._label = String(label || 'Timer').trim() || 'Timer';
+		this._totalSec = total;
+		this._remainingMs = total * 1000;
+		this._endMs = nowMs + this._remainingMs;
+		return this.snapshot(nowMs);
+	}
+
+	pause(nowMs = 0) {
+		if (!this._active || !this._running) {
+			return this.snapshot(nowMs);
+		}
+
+		this._remainingMs = Math.max(0, this._endMs - nowMs);
+		this._running = false;
+		return this.snapshot(nowMs);
+	}
+
+	resume(nowMs = 0) {
+		if (!this._active || this._running) {
+			return this.snapshot(nowMs);
+		}
+
+		this._running = true;
+		this._endMs = nowMs + this._remainingMs;
+		return this.snapshot(nowMs);
+	}
+
+	addSeconds(deltaSec, nowMs = 0) {
+		if (!this._active) {
+			return this.snapshot(nowMs);
+		}
+
+		const deltaMs = Math.round((Number(deltaSec) || 0) * 1000);
+
+		if (this._running) {
+			this._remainingMs = Math.max(1000, this._endMs - nowMs + deltaMs);
+			this._endMs = nowMs + this._remainingMs;
+		} else {
+			this._remainingMs = Math.max(1000, this._remainingMs + deltaMs);
+		}
+
+		this._totalSec = Math.max(this._totalSec, Math.ceil(this._remainingMs / 1000));
+		return this.snapshot(nowMs);
+	}
+
+	stop() {
+		this._active = false;
+		this._running = false;
+		this._totalSec = 0;
+		this._remainingMs = 0;
+		this._endMs = 0;
+	}
+
+	snapshot(nowMs = 0) {
+		if (!this._active) {
+			return {
+				active: false,
+				running: false,
+				paused: false,
+				finished: false,
+				label: this._label,
+				remainingSec: 0,
+				totalSec: 0,
+				progress: 0,
+				formatted: '0:00',
+			};
+		}
+
+		const remMs = this._running ? Math.max(0, this._endMs - nowMs) : Math.max(0, this._remainingMs);
+		const finished = this._running && remMs <= 0;
+		const remainingSec = Math.ceil(remMs / 1000);
+		const elapsed = Math.max(0, this._totalSec * 1000 - remMs);
+		const progress = this._totalSec > 0
+			? Math.max(0, Math.min(100, Math.round((elapsed / (this._totalSec * 1000)) * 100)))
+			: 100;
+
+		return {
+			active: true,
+			running: this._running && !finished,
+			paused: !this._running,
+			finished,
+			label: this._label,
+			remainingSec,
+			totalSec: this._totalSec,
+			progress,
+			formatted: formatDuration(remainingSec),
+		};
+	}
+}
+
+/** Bounded holding tray storing only file URIs and capped UTF-8 text snippets (never raw blobs). */
+export class ShelfStore {
+	constructor(maxItems = MAX_SHELF_ITEMS) {
+		this._max = maxItems;
+		this._nextId = 1;
+		this._items = [];
+	}
+
+	get items() {
+		return this._items.slice();
+	}
+
+	get count() {
+		return this._items.length;
+	}
+
+	add(rawItem) {
+		const item = classifyShelfItem(rawItem, this._nextId++);
+
+		if (!item) {
+			return null;
+		}
+
+		const dupIndex = this._items.findIndex(existing =>
+			(item.uri && existing.uri === item.uri)
+			|| (!item.uri && !existing.uri && existing.text === item.text));
+
+		if (dupIndex !== -1) {
+			this._items.splice(dupIndex, 1);
+		}
+
+		this._items.unshift(item);
+
+		while (this._items.length > this._max) {
+			this._items.pop();
+		}
+
+		return item;
+	}
+
+	remove(id) {
+		const index = this._items.findIndex(item => item.id === id);
+
+		if (index === -1) {
+			return false;
+		}
+
+		this._items.splice(index, 1);
+		return true;
+	}
+
+	clear() {
+		this._items = [];
+	}
+
+	toUriList() {
+		return this._items
+			.map(item => item.uri)
+			.filter(Boolean)
+			.join('\r\n');
+	}
+
+	toPlainText() {
+		return this._items
+			.map(item => item.text ?? item.uri)
+			.filter(Boolean)
+			.join('\n');
+	}
+}
+
 function sanitizeBattery(value) {
 	if (!Number.isFinite(value)) {
 		return null;
@@ -183,12 +631,13 @@ function matchesBatteryTarget(item, { key, mac, normName }) {
 	return false;
 }
 
-/** Coordinates active alert state, FIFO queueing, sleep grace, and cross-watcher deduplication. */
+/** Coordinates active alert state, FIFO queueing, live activities, OSD preemption, and deduplication. */
 export class IslandQueue {
 	constructor() {
 		this._nextId = 1;
 		this.active = null;
 		this.pending = [];
+		this.liveActivities = new Map();
 		this._recentBluetooth = new Map();
 		this.suppressUntilMs = 0;
 	}
@@ -245,28 +694,85 @@ export class IslandQueue {
 
 	_normalize(raw) {
 		const state = raw.state === 'disconnected' ? 'disconnected' : 'connected';
+		const category = String(raw.category ?? 'device');
 		const defaultDuration = state === 'disconnected'
 			? DISCONNECT_DURATION_MS
-			: raw.category === 'audio' ? SHORT_DURATION_MS : COMPACT_DURATION_MS;
+			: category === 'osd'
+				? OSD_DURATION_MS
+				: category === 'notification'
+					? NOTIFICATION_DURATION_MS
+					: category === 'audio' ? SHORT_DURATION_MS : COMPACT_DURATION_MS;
 		const title = String(raw.title ?? 'Device').trim() || 'Device';
 		const mac = normalizeMac(raw.mac) ?? normalizeMac(raw.key);
+		const progress = Number.isFinite(raw.progress)
+			? Math.max(0, Math.min(100, Math.round(raw.progress)))
+			: undefined;
 
 		return {
 			id: this._nextId++,
-			key: String(raw.key ?? `${raw.category ?? 'device'}:${mac ?? title}`),
+			key: String(raw.key ?? `${category}:${mac ?? title}`),
 			mac,
 			normName: normalizeName(title),
-			category: String(raw.category ?? 'device'),
+			category,
 			state,
 			title,
 			subtitle: String(raw.subtitle ?? (state === 'disconnected' ? 'Disconnected' : 'Connected')),
+			body: typeof raw.body === 'string' ? raw.body.trim().slice(0, 320) : '',
 			iconName: String(raw.iconName ?? 'bluetooth-active-symbolic'),
+			gicon: raw.gicon ?? null,
 			battery: state === 'disconnected' ? null : sanitizeBattery(raw.battery),
+			level: Number.isFinite(raw.level) ? raw.level : undefined,
+			maxLevel: Number.isFinite(raw.maxLevel) && raw.maxLevel > 0 ? raw.maxLevel : 1,
+			progress,
+			badgeText: typeof raw.badgeText === 'string' ? raw.badgeText : '',
+			tone: typeof raw.tone === 'string' ? raw.tone : null,
+			persistent: Boolean(raw.persistent),
 			durationMs: Number.isFinite(raw.durationMs) && raw.durationMs > 0 ? raw.durationMs : defaultDuration,
 			actions: Array.isArray(raw.actions) ? raw.actions : [],
-			bypassGrace: Boolean(raw.bypassGrace),
+			bypassGrace: Boolean(raw.bypassGrace || category === 'osd'),
 			isBluetoothAudio: Boolean(raw.isBluetoothAudio),
 		};
+	}
+
+	upsertLive(rawActivity) {
+		const item = this._normalize({
+			...rawActivity,
+			persistent: true,
+			bypassGrace: true,
+		});
+
+		if (!this.liveActivities.has(item.key) && this.liveActivities.size >= MAX_LIVE_ACTIVITIES) {
+			const oldestKey = this.liveActivities.keys().next().value;
+
+			this.liveActivities.delete(oldestKey);
+		}
+
+		this.liveActivities.set(item.key, item);
+		return item;
+	}
+
+	removeLive(key) {
+		return this.liveActivities.delete(key);
+	}
+
+	currentLive() {
+		let best = null;
+		let bestPrio = -1;
+
+		for (const item of this.liveActivities.values()) {
+			const prio = LIVE_PRIORITY[item.category] ?? 0;
+
+			if (prio >= bestPrio) {
+				best = item;
+				bestPrio = prio;
+			}
+		}
+
+		return best;
+	}
+
+	displayItem() {
+		return this.active ?? this.currentLive();
 	}
 
 	push(rawEvent, nowMs) {
@@ -276,6 +782,36 @@ export class IslandQueue {
 
 		if (this.shouldSuppress(item, nowMs)) {
 			return { action: 'suppressed', item };
+		}
+
+		// OSD updates always preempt cleanly and replace each other in place so key repeats never lag.
+		if (item.category === 'osd') {
+			if (this.active?.category === 'osd') {
+				Object.assign(this.active, {
+					key: item.key,
+					title: item.title,
+					subtitle: item.subtitle,
+					iconName: item.iconName,
+					gicon: item.gicon,
+					level: item.level,
+					maxLevel: item.maxLevel,
+					badgeText: item.badgeText,
+					durationMs: item.durationMs,
+					actions: item.actions,
+				});
+				return { action: 'update', item: this.active };
+			}
+
+			if (this.active && !this.active.persistent) {
+				this.pending.unshift(this.active);
+
+				if (this.pending.length > MAX_QUEUE) {
+					this.pending.pop();
+				}
+			}
+
+			this.active = item;
+			return { action: 'show', item };
 		}
 
 		if (item.category === 'bluetooth' && item.state === 'connected') {

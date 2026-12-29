@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Triggers Dynamic Island preview alerts over the session D-Bus test bridge.
-# Usage: test-island.sh [tws|tws-low|bt-off|mouse|charger|drive|audio|expand|dismiss|all]
+# Usage: test-island.sh [tws|tws-low|bt-off|mouse|charger|drive|audio|osd|timer|privacy|notif|shelf|expand|dismiss|all]
 set -euo pipefail
 
 DEST="org.gnome.Shell"
@@ -68,6 +68,38 @@ run_audio() {
   trigger '{"key":"audio:test-hp","category":"audio","state":"connected","title":"Headphones","subtitle":"Audio Output","iconName":"audio-headphones-symbolic","durationMs":3000,"actions":[{"id":"mute","label":"Mute","iconName":"audio-volume-muted-symbolic"}]}'
 }
 
+run_osd() {
+  echo "→ Volume OSD (72%)..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerOsd" "audio-volume-high-symbolic" "Volume" 0.72 1.0 >/dev/null
+}
+
+run_timer() {
+  echo "→ Starting 25m Focus Timer..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.StartTimer" 1500 "Focus" >/dev/null
+}
+
+run_privacy() {
+  echo "→ Enabling Privacy Dots (Camera + Mic)..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.SetPrivacy" true true false >/dev/null
+}
+
+run_notif() {
+  echo "→ Incoming Notification Morph..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerNotification" "New Message" "Build passed with 0 leaks!" "Chat" >/dev/null
+}
+
+run_shelf() {
+  echo "→ Adding sample file & link to Drop Shelf..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.ShelfAdd" "file:///home/user/Downloads/meniscus-notes.pdf" >/dev/null
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.ShelfAdd" "https://github.com/SamVivan1/meniscus" >/dev/null
+}
+
 run_expand() {
   run_tws
   sleep 0.35
@@ -85,6 +117,11 @@ case "$cmd" in
   charger) run_charger ;;
   drive) run_drive ;;
   audio) run_audio ;;
+  osd) run_osd ;;
+  timer) run_timer ;;
+  privacy) run_privacy ;;
+  notif) run_notif ;;
+  shelf) run_shelf ;;
   expand) run_expand ;;
   dismiss) dismiss; echo "→ Dismissed." ;;
   all)

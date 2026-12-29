@@ -147,16 +147,26 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			[units, sensors, colors].forEach(group => page.add(group));
 		});
 		addPart(bar, 'show-awake', 'Keep Awake', 'A button in Quick Settings that keeps the screen on');
-		addPart(bar, 'show-island', 'Dynamic Island', 'Device alerts around the clock with battery and quick actions', page => {
+		addPart(bar, 'show-island', 'Dynamic Island', 'Device alerts, OSD, privacy dots, live activities and Drop Shelf', page => {
 			const behavior = new Adw.PreferencesGroup({ title: 'Behavior' });
+			const features = new Adw.PreferencesGroup({
+				title: 'Features',
+				description: 'Every feature is event-driven and stops completely when turned off',
+			});
 			const devices = new Adw.PreferencesGroup({ title: 'Devices' });
 			const preview = new Adw.PreferencesGroup({
 				title: 'Test & Preview',
 				description: 'Trigger sample alerts right in the top bar without disconnecting hardware',
 			});
 
-			addSwitch(behavior, 'island-hover-expand', 'Expand on hover', 'Opens a glass card with battery ring and quick actions');
+			addSwitch(behavior, 'island-hover-expand', 'Expand on hover', 'Opens a glass card with details and quick actions');
 			addSwitch(behavior, 'island-disconnected', 'Disconnected alerts', 'Shows a short alert when a device disconnects or unplugs');
+
+			addSwitch(features, 'island-osd', 'Unified OSD', 'Shows volume, brightness and keyboard light inside the Island');
+			addSwitch(features, 'island-privacy', 'Privacy indicators', 'Live dots for camera, mic and screen share with quick Mute/Stop');
+			addSwitch(features, 'island-live-activities', 'Live activities', 'Countdown timers, Pomodoro, screen recording and download progress');
+			addSwitch(features, 'island-notifications', 'Notification morph-in', 'Shows new notifications in the Island before Notification Center');
+			addSwitch(features, 'island-shelf', 'Drop Shelf', 'Drag files, links or text to the top bar to hold them across apps');
 
 			addSwitch(devices, 'island-bluetooth', 'Bluetooth', 'TWS, headphones, mice, keyboards and live battery');
 			addSwitch(devices, 'island-power', 'Power & 2.4GHz dongles', 'Charger plug/unplug and UPower wireless devices');
@@ -319,7 +329,24 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 				});
 			});
 
-			[behavior, devices, preview].forEach(group => page.add(group));
+			addTestButton('Volume OSD', 'Compact GPU-scaled progress bar inside the pill', () => {
+				callIsland('TriggerOsd', new GLib.Variant('(ssdd)', ['audio-volume-high-symbolic', 'Volume', 0.72, 1.0]));
+			});
+			addTestButton('Start 25m Pomodoro', 'Starts a live countdown ring in the Island', () => {
+				callIsland('StartTimer', new GLib.Variant('(is)', [1500, 'Focus']));
+			});
+			addTestButton('Privacy Indicators (Cam + Mic)', 'Shows green/orange dots with Mute control on hover', () => {
+				callIsland('SetPrivacy', new GLib.Variant('(bbb)', [true, true, false]));
+			});
+			addTestButton('Incoming Notification', 'Morphs a sample notification with Open and Dismiss', () => {
+				callIsland('TriggerNotification', new GLib.Variant('(sss)', ['New Message', 'Build passed with 0 leaks!', 'Chat']));
+			});
+			addTestButton('Drop Shelf Sample', 'Adds a sample file and text snippet to the holding tray', () => {
+				callIsland('ShelfAdd', new GLib.Variant('(s)', ['file:///home/user/Downloads/meniscus-notes.pdf']));
+				callIsland('ShelfAdd', new GLib.Variant('(s)', ['https://github.com/SamVivan1/meniscus']));
+			});
+
+			[behavior, features, devices, preview].forEach(group => page.add(group));
 		});
 
 		const motion = new Adw.PreferencesGroup({ title: 'Motion', description: 'Reduced Motion turns all of it off' });

@@ -12,8 +12,17 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {
 	IslandQueue,
+	NOTIFICATION_DURATION_MS,
 	batteryTone,
+	osdCategory,
 } from './islandData.js';
+import {
+	DropShelfController,
+	LiveActivityWatcher,
+	NotificationMorphBridge,
+	PrivacyWatcher,
+	UnifiedOsdBridge,
+} from './islandFeatures.js';
 import {
 	AudioWatcher,
 	BluetoothWatcher,
@@ -82,9 +91,14 @@ const ISLAND_ICON_FILES = {
 	'audio-volume-high-symbolic': 'island-unmute-symbolic',
 };
 
+const MAX_ICON_CACHE = 64;
 const iconCache = new Map();
 
-function resolveIcon(extPath, iconName) {
+function resolveIcon(extPath, iconName, giconOverride = null) {
+	if (giconOverride) {
+		return giconOverride;
+	}
+
 	const name = String(iconName || 'bluetooth-active-symbolic');
 	const cacheKey = `${extPath ?? ''}:${name}`;
 	const cached = iconCache.get(cacheKey);
@@ -105,6 +119,13 @@ function resolveIcon(extPath, iconName) {
 	}
 
 	gicon ??= Gio.ThemedIcon.new(name);
+
+	if (iconCache.size >= MAX_ICON_CACHE) {
+		const oldestKey = iconCache.keys().next().value;
+
+		iconCache.delete(oldestKey);
+	}
+
 	iconCache.set(cacheKey, gicon);
 	return gicon;
 }
@@ -142,15 +163,16 @@ const BatteryRing = GObject.registerClass(
 			this.connect('style-changed', () => this._area.queue_repaint());
 		}
 
-		setPercentage(percentage) {
+		setPercentage(percentage, toneOverride = null) {
 			const next = Number.isFinite(percentage) ? Math.max(0, Math.min(100, Math.round(percentage))) : null;
 
-			if (next === this._percentage) {
+			if (next === this._percentage && toneOverride === this._toneOverride) {
 				return;
 			}
 
 			this._percentage = next;
-			setToneClass(this, batteryTone(next));
+			this._toneOverride = toneOverride;
+			setToneClass(this, toneOverride ?? batteryTone(next));
 
 			if (this._label) {
 				this._label.text = next === null ? '' : `${next}%`;
@@ -161,34 +183,36 @@ const BatteryRing = GObject.registerClass(
 
 		_paint() {
 			const context = this._area.get_context();
-			const [width, height] = this._area.get_surface_size();
-			const size = Math.min(width, height);
 
-			if (size <= 0) {
-				context.$dispose();
-				return;
-			}
+			try {
+				const [width, height] = this._area.get_surface_size();
+				const size = Math.min(width, height);
 
-			const { red, green, blue } = this.get_theme_node().get_foreground_color();
-			const thick = this._compact ? Math.max(2, size / 6.5) : Math.max(3, size / 10);
-			const radius = (size - thick) / 2;
-			const start = -Math.PI / 2;
-			const part = this._percentage === null ? 0 : this._percentage / 100;
+				if (size <= 0) {
+					return;
+				}
 
-			context.setLineWidth(thick);
-			context.setLineCap(1); // Cairo.LineCap.ROUND
+				const { red, green, blue } = this.get_theme_node().get_foreground_color();
+				const thick = this._compact ? Math.max(2, size / 6.5) : Math.max(3, size / 10);
+				const radius = (size - thick) / 2;
+				const start = -Math.PI / 2;
+				const part = this._percentage === null ? 0 : this._percentage / 100;
 
-			context.setSourceRGBA(red / 255, green / 255, blue / 255, 0.22);
-			context.arc(width / 2, height / 2, radius, 0, Math.PI * 2);
-			context.stroke();
+				context.setLineWidth(thick);
+				context.setLineCap(1); // Cairo.LineCap.ROUND
 
-			if (part > 0) {
-				context.setSourceRGBA(red / 255, green / 255, blue / 255, 1);
-				context.arc(width / 2, height / 2, radius, start, start + part * Math.PI * 2);
+				context.setSourceRGBA(red / 255, green / 255, blue / 255, 0.22);
+				context.arc(width / 2, height / 2, radius, 0, Math.PI * 2);
 				context.stroke();
-			}
 
-			context.$dispose();
+				if (part > 0) {
+					context.setSourceRGBA(red / 255, green / 255, blue / 255, 1);
+					context.arc(width / 2, height / 2, radius, start, start + part * Math.PI * 2);
+					context.stroke();
+				}
+			} finally {
+				context.$dispose();
+			}
 		}
 	}
 );
@@ -209,6 +233,44 @@ const IslandMorph = GObject.registerClass(
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 			this._part = new Spring(0, PILL_STIFFNESS, PILL_DAMPING);
 			this._fg = false;
+
+			// Idle trailing cluster right next to the clock (0 extra blur passes, 0 allocations at rest).
+			this._idleExtras = new St.BoxLayout({
+				style_class: 'glass-island-idle-extras',
+				y_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+
+			this._privacyDots = new St.BoxLayout({
+				style_class: 'glass-island-privacy-dots',
+				y_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+			this._dotCamera = new St.Widget({ style_class: 'glass-island-dot camera', visible: false });
+			this._dotMic = new St.Widget({ style_class: 'glass-island-dot mic', visible: false });
+			this._dotScreen = new St.Widget({ style_class: 'glass-island-dot screen', visible: false });
+			this._privacyDots.add_child(this._dotCamera);
+			this._privacyDots.add_child(this._dotMic);
+			this._privacyDots.add_child(this._dotScreen);
+
+			this._shelfBadge = new St.BoxLayout({
+				style_class: 'glass-island-shelf-badge',
+				y_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+			this._shelfBadge.add_child(new St.Icon({
+				icon_name: 'mail-attachment-symbolic',
+				style_class: 'glass-island-shelf-badge-icon',
+				y_align: Clutter.ActorAlign.CENTER,
+			}));
+			this._shelfCountLabel = new St.Label({
+				style_class: 'glass-island-shelf-badge-text',
+				y_align: Clutter.ActorAlign.CENTER,
+			});
+			this._shelfBadge.add_child(this._shelfCountLabel);
+
+			this._idleExtras.add_child(this._privacyDots);
+			this._idleExtras.add_child(this._shelfBadge);
 
 			// Build compact inline notification strip.
 			this._compact = new St.BoxLayout({
@@ -236,6 +298,28 @@ const IslandMorph = GObject.registerClass(
 				visible: false,
 			});
 
+			// Layout-free GPU-scaled OSD progress bar (only visible during OSD alerts).
+			this._osdTrack = new St.Widget({
+				style_class: 'glass-island-osd-track',
+				layout_manager: new Clutter.BinLayout(),
+				y_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+			this._osdFill = new St.Widget({
+				style_class: 'glass-island-osd-fill',
+				x_expand: true,
+				y_expand: true,
+				scale_x: 0,
+			});
+			this._osdFill.set_pivot_point(0, 0.5);
+			this._osdTrack.add_child(this._osdFill);
+
+			this._badgeText = new St.Label({
+				style_class: 'glass-island-timer-text',
+				y_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+
 			this._batteryBox = new St.BoxLayout({
 				style_class: 'glass-island-battery-badge',
 				y_align: Clutter.ActorAlign.CENTER,
@@ -251,10 +335,13 @@ const IslandMorph = GObject.registerClass(
 
 			this._compact.add_child(this._icon);
 			this._compact.add_child(this._title);
+			this._compact.add_child(this._osdTrack);
 			this._compact.add_child(this._status);
+			this._compact.add_child(this._badgeText);
 			this._compact.add_child(this._batteryBox);
 
 			this.add_child(this._clock);
+			this.add_child(this._idleExtras);
 			this.add_child(this._compact);
 
 			this._timeline = new Clutter.Timeline({ actor: this, duration: 1000, repeat_count: -1 });
@@ -266,9 +353,62 @@ const IslandMorph = GObject.registerClass(
 			});
 		}
 
+		setPrivacyDots(dots = []) {
+			const hasCam = dots.includes('camera');
+			const hasMic = dots.includes('mic');
+			const hasScreen = dots.includes('screen');
+			const any = hasCam || hasMic || hasScreen;
+			const dirty = this._dotCamera.visible !== hasCam
+				|| this._dotMic.visible !== hasMic
+				|| this._dotScreen.visible !== hasScreen
+				|| this._privacyDots.visible !== any;
+
+			if (!dirty) {
+				return;
+			}
+
+			this._dotCamera.visible = hasCam;
+			this._dotMic.visible = hasMic;
+			this._dotScreen.visible = hasScreen;
+			this._privacyDots.visible = any;
+			this._idleExtras.visible = any || this._shelfBadge.visible;
+			this.queue_relayout();
+		}
+
+		setShelfCount(count = 0) {
+			const safe = Math.max(0, Math.floor(count));
+			const visible = safe > 0;
+			const label = String(safe);
+
+			if (this._shelfBadge.visible === visible && this._shelfCountLabel.text === label) {
+				return;
+			}
+
+			this._shelfBadge.visible = visible;
+			this._shelfCountLabel.text = label;
+			this._idleExtras.visible = visible || this._privacyDots.visible;
+			this.queue_relayout();
+		}
+
+		setDropHover(active) {
+			if (!active) {
+				return;
+			}
+
+			this._icon.gicon = resolveIcon(this._extPath, 'folder-download-symbolic');
+			this._title.text = 'Drop to hold';
+			this._status.visible = false;
+			this._osdTrack.visible = false;
+			this._badgeText.visible = false;
+			this._batteryBox.visible = false;
+			this._compact.visible = true;
+			setToneClass(this, 'good');
+			this.queue_relayout();
+		}
+
 		setItem(item) {
 			let dirty = false;
-			const gicon = resolveIcon(this._extPath, item.iconName);
+			const gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
 
 			if (this._icon.gicon !== gicon) {
 				this._icon.gicon = gicon;
@@ -281,8 +421,44 @@ const IslandMorph = GObject.registerClass(
 			}
 
 			const disconnected = item.state === 'disconnected';
+			const isOsd = item.category === 'osd' && Number.isFinite(item.level);
+			const tone = item.tone ?? (disconnected ? 'hot' : null);
 
-			setToneClass(this, disconnected ? 'hot' : null);
+			setToneClass(this, tone);
+
+			if (this._osdTrack.visible !== isOsd) {
+				this._osdTrack.visible = isOsd;
+				dirty = true;
+			}
+
+			if (isOsd) {
+				const ratio = Math.clamp(item.level / (item.maxLevel || 1), 0, 1);
+
+				this._osdFill.scale_x = ratio;
+				const pctText = `${Math.round(ratio * 100)}%`;
+
+				if (this._badgeText.text !== pctText) {
+					this._badgeText.text = pctText;
+					dirty = true;
+				}
+
+				if (!this._badgeText.visible) {
+					this._badgeText.visible = true;
+					dirty = true;
+				}
+			} else {
+				const hasBadge = Boolean(item.badgeText);
+
+				if (this._badgeText.visible !== hasBadge) {
+					this._badgeText.visible = hasBadge;
+					dirty = true;
+				}
+
+				if (hasBadge && this._badgeText.text !== item.badgeText) {
+					this._badgeText.text = item.badgeText;
+					dirty = true;
+				}
+			}
 
 			if (disconnected) {
 				if (this._status.text !== 'Disconnected') {
@@ -299,7 +475,11 @@ const IslandMorph = GObject.registerClass(
 				dirty = true;
 			}
 
-			if (this.setBattery(item.battery, disconnected, false)) {
+			const ringPct = !isOsd && Number.isFinite(item.progress)
+				? item.progress
+				: (!isOsd ? item.battery : null);
+
+			if (this.setBattery(ringPct, disconnected, false, Number.isFinite(item.progress), item.tone)) {
 				dirty = true;
 			}
 
@@ -313,7 +493,7 @@ const IslandMorph = GObject.registerClass(
 			}
 		}
 
-		setBattery(percentage, disconnected = false, relayout = true) {
+		setBattery(percentage, disconnected = false, relayout = true, hideText = false, toneOverride = null) {
 			const hasBattery = !disconnected && Number.isFinite(percentage);
 			let dirty = false;
 
@@ -326,14 +506,19 @@ const IslandMorph = GObject.registerClass(
 				const rounded = Math.max(0, Math.min(100, Math.round(percentage)));
 				const text = `${rounded}%`;
 
-				this._batteryRing.setPercentage(rounded);
+				this._batteryRing.setPercentage(rounded, toneOverride);
 
-				if (this._batteryLabel.text !== text) {
+				if (this._batteryLabel.visible !== !hideText) {
+					this._batteryLabel.visible = !hideText;
+					dirty = true;
+				}
+
+				if (!hideText && this._batteryLabel.text !== text) {
 					this._batteryLabel.text = text;
 					dirty = true;
 				}
 
-				setToneClass(this._batteryBox, batteryTone(rounded));
+				setToneClass(this._batteryBox, toneOverride ?? batteryTone(rounded));
 			}
 
 			if (dirty && relayout) {
@@ -383,6 +568,7 @@ const IslandMorph = GObject.registerClass(
 				this._compact.visible = false;
 				this._compact.opacity = 0;
 				this._clock.opacity = 255;
+				this._idleExtras.opacity = 255;
 				setToneClass(this, null);
 			}
 		}
@@ -407,7 +593,16 @@ const IslandMorph = GObject.registerClass(
 		}
 
 		_clockWidth(forHeight) {
-			return this._clock.get_preferred_width(forHeight);
+			const [cMin, cNat] = this._clock.get_preferred_width(forHeight);
+
+			if (!this._idleExtras.visible) {
+				return [cMin, cNat];
+			}
+
+			const [eMin, eNat] = this._idleExtras.get_preferred_width(forHeight);
+			const gap = 6 * this._scale;
+
+			return [cMin + gap + eMin, cNat + gap + eNat];
 		}
 
 		_alertWidth(forHeight) {
@@ -456,17 +651,36 @@ const IslandMorph = GObject.registerClass(
 
 			const [, clockNatW] = this._clock.get_preferred_width(availH);
 			const [, clockNatH] = this._clock.get_preferred_height(-1);
-			const clockW = Math.min(availW, clockNatW);
-			const clockX = content.x1 + Math.round((availW - clockW) / 2);
+			const hasExtras = this._idleExtras.visible;
+			const [, extrasNatW] = hasExtras ? this._idleExtras.get_preferred_width(availH) : [0, 0];
+			const [, extrasNatH] = hasExtras ? this._idleExtras.get_preferred_height(-1) : [0, 0];
+			const gap = hasExtras ? Math.round(6 * this._scale) : 0;
+			const groupW = Math.min(availW, clockNatW + gap + extrasNatW);
+			const groupX = content.x1 + Math.round((availW - groupW) / 2);
+			const clockW = Math.min(clockNatW, Math.max(0, groupW - gap - extrasNatW));
 			const clockY = content.y1 + Math.round((availH - clockNatH) / 2);
+			const idleOpacity = Math.round(255 * ramp(1 - part, 0.4, 1));
 
 			this._clock.allocate(new Clutter.ActorBox({
-				x1: clockX,
+				x1: groupX,
 				y1: clockY,
-				x2: clockX + clockW,
+				x2: groupX + clockW,
 				y2: clockY + clockNatH,
 			}));
-			this._clock.opacity = Math.round(255 * ramp(1 - part, 0.4, 1));
+			this._clock.opacity = idleOpacity;
+
+			if (hasExtras) {
+				const extrasX = groupX + clockW + gap;
+				const extrasY = content.y1 + Math.round((availH - extrasNatH) / 2);
+
+				this._idleExtras.allocate(new Clutter.ActorBox({
+					x1: extrasX,
+					y1: extrasY,
+					x2: extrasX + extrasNatW,
+					y2: extrasY + extrasNatH,
+				}));
+				this._idleExtras.opacity = idleOpacity;
+			}
 
 			if (this._compact.visible) {
 				const [, compactNatW] = this._compact.get_preferred_width(availH);
@@ -566,9 +780,41 @@ const UnifiedIsland = GObject.registerClass({
 		this._ring.set_pivot_point(0.5, 0.5);
 		this._ring.visible = false;
 
+		this._cardBadge = new St.Label({
+			style_class: 'glass-island-timer-text large',
+			y_align: Clutter.ActorAlign.CENTER,
+			visible: false,
+		});
+
 		this._head.add_child(this._iconBadge);
 		this._head.add_child(this._meta);
+		this._head.add_child(this._cardBadge);
 		this._head.add_child(this._ring);
+
+		this._bodyLabel = new St.Label({
+			style_class: 'glass-island-body',
+			x_align: Clutter.ActorAlign.START,
+			visible: false,
+		});
+		this._bodyLabel.clutter_text.single_line_mode = false;
+		this._bodyLabel.clutter_text.line_wrap = true;
+		this._bodyLabel.clutter_text.line_wrap_mode = Pango.WrapMode.WORD_CHAR;
+		this._bodyLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+
+		this._cardOsdTrack = new St.Widget({
+			style_class: 'glass-island-osd-track card',
+			layout_manager: new Clutter.BinLayout(),
+			x_expand: true,
+			visible: false,
+		});
+		this._cardOsdFill = new St.Widget({
+			style_class: 'glass-island-osd-fill',
+			x_expand: true,
+			y_expand: true,
+			scale_x: 0,
+		});
+		this._cardOsdFill.set_pivot_point(0, 0.5);
+		this._cardOsdTrack.add_child(this._cardOsdFill);
 
 		this._actions = new St.BoxLayout({
 			style_class: 'glass-chips glass-island-actions',
@@ -576,8 +822,26 @@ const UnifiedIsland = GObject.registerClass({
 			visible: false,
 		});
 
+		this._privacyBox = new St.BoxLayout({
+			style_class: 'glass-island-privacy-panel',
+			orientation: Clutter.Orientation.VERTICAL,
+			x_expand: true,
+			visible: false,
+		});
+
+		this._shelfBox = new St.BoxLayout({
+			style_class: 'glass-island-shelf-panel',
+			orientation: Clutter.Orientation.VERTICAL,
+			x_expand: true,
+			visible: false,
+		});
+
 		this._body.add_child(this._head);
+		this._body.add_child(this._bodyLabel);
+		this._body.add_child(this._cardOsdTrack);
 		this._body.add_child(this._actions);
+		this._body.add_child(this._privacyBox);
+		this._body.add_child(this._shelfBox);
 		this.add_child(this._body);
 
 		// Add above panelBox so the expanded island cleanly consumes the top-bar clock slot.
@@ -592,7 +856,7 @@ const UnifiedIsland = GObject.registerClass({
 			let target = event.get_source();
 
 			while (target && target !== this) {
-				if (target === this._actions) {
+				if (target === this._actions || target === this._privacyBox || target === this._shelfBox) {
 					return Clutter.EVENT_PROPAGATE;
 				}
 
@@ -610,6 +874,8 @@ const UnifiedIsland = GObject.registerClass({
 			this._timeline.stop();
 			this._endFg();
 			this._releaseAnchor();
+			this._anchor?.disconnectObject(this);
+			this._anchor = null;
 			this._pane = null;
 		});
 	}
@@ -619,18 +885,247 @@ const UnifiedIsland = GObject.registerClass({
 	}
 
 	setItem(item, anchor, dateMenu) {
-		this._anchor = anchor;
+		this._setAnchor(anchor);
 		this._dateMenu = dateMenu;
-		this._icon.gicon = resolveIcon(this._extPath, item.iconName);
+		this._privacyBox.visible = false;
+		this._shelfBox.visible = false;
+		this._icon.gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
 		this._title.text = item.title;
 		this._subtitle.text = item.subtitle;
 
+		const hasBody = Boolean(item.body);
+
+		this._bodyLabel.visible = hasBody;
+		this._bodyLabel.text = item.body ?? '';
+
+		const isOsd = item.category === 'osd' && Number.isFinite(item.level);
+
+		this._cardOsdTrack.visible = isOsd;
+
+		if (isOsd) {
+			const ratio = Math.clamp(item.level / (item.maxLevel || 1), 0, 1);
+
+			this._cardOsdFill.scale_x = ratio;
+			this._cardBadge.text = `${Math.round(ratio * 100)}%`;
+			this._cardBadge.visible = true;
+		} else {
+			const hasBadge = Boolean(item.badgeText);
+
+			this._cardBadge.visible = hasBadge;
+			this._cardBadge.text = item.badgeText ?? '';
+		}
+
 		const disconnected = item.state === 'disconnected';
+		const tone = item.tone ?? (disconnected ? 'hot' : batteryTone(item.battery));
 
-		setToneClass(this._iconBadge, disconnected ? 'hot' : batteryTone(item.battery));
-		this.setBattery(item.battery, disconnected);
+		setToneClass(this._iconBadge, tone);
+		const ringPct = !isOsd && Number.isFinite(item.progress)
+			? item.progress
+			: (!isOsd ? item.battery : null);
+
+		this.setBattery(ringPct, disconnected, item.tone);
 		this._rebuildActions(item.actions);
+		this._relayoutIfVisible();
+	}
 
+	setHubView({ privacy, shelf, dropHover = false, liveEnabled = false, actions = {} }, anchor, dateMenu) {
+		this._setAnchor(anchor);
+		this._dateMenu = dateMenu;
+		this._bodyLabel.visible = false;
+		this._cardOsdTrack.visible = false;
+		this._cardBadge.visible = false;
+		this._ring.visible = false;
+		this._actions.visible = false;
+
+		const hasPrivacy = Boolean(privacy && privacy.dots().length > 0);
+		const hasShelf = Boolean(shelf && shelf.count > 0);
+
+		if (dropHover) {
+			this._icon.gicon = resolveIcon(this._extPath, 'folder-download-symbolic');
+			this._title.text = 'Drop Shelf';
+			this._subtitle.text = 'Release to hold files or text';
+			setToneClass(this._iconBadge, 'good');
+		} else if (hasShelf) {
+			this._icon.gicon = resolveIcon(this._extPath, 'mail-attachment-symbolic');
+			this._title.text = 'Drop Shelf';
+			this._subtitle.text = `${shelf.count} held ${shelf.count === 1 ? 'item' : 'items'}`;
+			setToneClass(this._iconBadge, 'good');
+		} else if (hasPrivacy) {
+			const sum = privacy.summary();
+
+			this._icon.gicon = resolveIcon(this._extPath, sum.iconName);
+			this._title.text = sum.title;
+			this._subtitle.text = sum.subtitle;
+			setToneClass(this._iconBadge, privacy.screenRecording || privacy.screenSharing ? 'hot' : 'warm');
+		} else {
+			this._icon.gicon = resolveIcon(this._extPath, 'alarm-symbolic');
+			this._title.text = 'Dynamic Island';
+			this._subtitle.text = 'Quick tools';
+			setToneClass(this._iconBadge, null);
+		}
+
+		this._privacyBox.destroy_all_children();
+		this._privacyBox.visible = hasPrivacy && !dropHover;
+
+		if (this._privacyBox.visible) {
+			const row = new St.BoxLayout({ style_class: 'glass-chips', x_expand: true });
+
+			if (privacy.micActive) {
+				const btn = this._makeChip(
+					privacy.micMuted ? 'Unmute Mic' : 'Mute Mic',
+					privacy.micMuted ? 'audio-input-microphone-symbolic' : 'microphone-sensitivity-muted-symbolic',
+					() => actions.toggleMic?.()
+				);
+
+				row.add_child(btn);
+			}
+
+			if (privacy.screenRecording || privacy.screenSharing) {
+				const btn = this._makeChip(
+					'Stop Share',
+					'media-playback-stop-symbolic',
+					() => actions.stopScreen?.()
+				);
+
+				row.add_child(btn);
+			}
+
+			if (row.get_n_children() > 0) {
+				this._privacyBox.add_child(row);
+			} else {
+				this._privacyBox.visible = false;
+			}
+		}
+
+		this._shelfBox.destroy_all_children();
+		this._shelfBox.visible = dropHover || hasShelf;
+
+		if (dropHover) {
+			const dropZone = new St.BoxLayout({
+				style_class: 'glass-island-drop-target',
+				x_expand: true,
+				y_align: Clutter.ActorAlign.CENTER,
+			});
+
+			dropZone.add_child(new St.Icon({
+				gicon: resolveIcon(this._extPath, 'folder-download-symbolic'),
+				y_align: Clutter.ActorAlign.CENTER,
+			}));
+			dropZone.add_child(new St.Label({
+				text: 'Drop files, links, or text here',
+				x_expand: true,
+				x_align: Clutter.ActorAlign.CENTER,
+				y_align: Clutter.ActorAlign.CENTER,
+			}));
+			this._shelfBox.add_child(dropZone);
+		} else if (hasShelf) {
+			for (const entry of shelf.items) {
+				const row = new St.BoxLayout({
+					style_class: 'glass-island-shelf-row',
+					x_expand: true,
+					y_align: Clutter.ActorAlign.CENTER,
+				});
+
+				row.add_child(new St.Icon({
+					gicon: resolveIcon(this._extPath, entry.iconName),
+					style_class: 'glass-island-shelf-icon',
+					y_align: Clutter.ActorAlign.CENTER,
+				}));
+
+				const textCol = new St.BoxLayout({
+					orientation: Clutter.Orientation.VERTICAL,
+					x_expand: true,
+					y_align: Clutter.ActorAlign.CENTER,
+				});
+				const nameLabel = new St.Label({ text: entry.label, style_class: 'glass-island-shelf-label' });
+
+				nameLabel.clutter_text.ellipsize = Pango.EllipsizeMode.END;
+				textCol.add_child(nameLabel);
+				textCol.add_child(new St.Label({ text: entry.detail, style_class: 'glass-island-shelf-detail' }));
+				row.add_child(textCol);
+
+				const copyBtn = new St.Button({
+					style_class: 'icon-button flat glass-mini',
+					icon_name: 'edit-copy-symbolic',
+					accessible_name: 'Copy',
+					can_focus: true,
+				});
+
+				copyBtn.connect('clicked', () => actions.copyShelfItem?.(entry));
+				row.add_child(copyBtn);
+
+				if (entry.uri) {
+					const openBtn = new St.Button({
+						style_class: 'icon-button flat glass-mini',
+						icon_name: 'folder-open-symbolic',
+						accessible_name: 'Open',
+						can_focus: true,
+					});
+
+					openBtn.connect('clicked', () => actions.openShelfItem?.(entry));
+					row.add_child(openBtn);
+				}
+
+				const rmBtn = new St.Button({
+					style_class: 'icon-button flat glass-mini',
+					icon_name: 'window-close-symbolic',
+					accessible_name: 'Remove',
+					can_focus: true,
+				});
+
+				rmBtn.connect('clicked', () => actions.removeShelfItem?.(entry.id));
+				row.add_child(rmBtn);
+
+				this._shelfBox.add_child(row);
+			}
+
+			const footer = new St.BoxLayout({ style_class: 'glass-chips glass-island-shelf-footer', x_expand: true });
+
+			footer.add_child(this._makeChip('Copy All', 'edit-copy-symbolic', () => actions.copyAllShelf?.()));
+			footer.add_child(this._makeChip('Clear', 'user-trash-symbolic', () => actions.clearShelf?.()));
+			this._shelfBox.add_child(footer);
+		}
+
+		if (liveEnabled && !dropHover && !hasShelf && !hasPrivacy) {
+			this._actions.destroy_all_children();
+			this._actions.add_child(this._makeChip('25m Focus', 'alarm-symbolic', () => actions.startTimer?.(1500, 'Focus')));
+			this._actions.add_child(this._makeChip('5m Break', 'alarm-symbolic', () => actions.startTimer?.(300, 'Break')));
+			this._actions.visible = true;
+		}
+
+		this._relayoutIfVisible();
+	}
+
+	_makeChip(label, iconName, onClick) {
+		const content = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
+
+		if (iconName) {
+			content.add_child(new St.Icon({
+				gicon: resolveIcon(this._extPath, iconName),
+				y_align: Clutter.ActorAlign.CENTER,
+			}));
+		}
+
+		content.add_child(new St.Label({ text: label, y_align: Clutter.ActorAlign.CENTER }));
+
+		const button = new St.Button({
+			style_class: 'glass-chip glass-island-chip',
+			can_focus: true,
+			x_expand: true,
+			child: content,
+		});
+
+		button.connect('clicked', () => {
+			try {
+				onClick?.();
+			} catch (error) {
+				console.warn(`glass-surfaces: Island action failed: ${error.message}`);
+			}
+		});
+		return button;
+	}
+
+	_relayoutIfVisible() {
 		if (this.visible) {
 			this._measureGeometry();
 			this.set_position(this._end.x, this._end.y);
@@ -639,14 +1134,14 @@ const UnifiedIsland = GObject.registerClass({
 		}
 	}
 
-	setBattery(percentage, disconnected = false) {
+	setBattery(percentage, disconnected = false, toneOverride = null) {
 		const hasBattery = !disconnected && Number.isFinite(percentage);
 
 		this._ring.visible = hasBattery;
 
 		if (hasBattery) {
-			this._ring.setPercentage(percentage);
-			setToneClass(this._iconBadge, batteryTone(percentage));
+			this._ring.setPercentage(percentage, toneOverride);
+			setToneClass(this._iconBadge, toneOverride ?? batteryTone(percentage));
 		}
 	}
 
@@ -659,33 +1154,11 @@ const UnifiedIsland = GObject.registerClass({
 		}
 
 		for (const action of actions) {
-			const row = new St.BoxLayout({ y_align: Clutter.ActorAlign.CENTER });
-
-			if (action.iconName) {
-				row.add_child(new St.Icon({
-					gicon: resolveIcon(this._extPath, action.iconName),
-					y_align: Clutter.ActorAlign.CENTER,
-				}));
-			}
-
-			row.add_child(new St.Label({ text: action.label, y_align: Clutter.ActorAlign.CENTER }));
-
-			const button = new St.Button({
-				style_class: 'glass-chip glass-island-chip',
-				can_focus: true,
-				x_expand: true,
-				child: row,
-			});
-
-			button.connect('clicked', () => {
-				try {
-					action.run?.();
-				} catch (error) {
-					console.warn(`glass-surfaces: Island action failed: ${error.message}`);
-				}
-
+			const button = this._makeChip(action.label, action.iconName, () => {
+				action.run?.();
 				this.emit('action-invoked');
 			});
+
 			this._actions.add_child(button);
 		}
 
@@ -710,10 +1183,23 @@ const UnifiedIsland = GObject.registerClass({
 			h: Math.max(24, Math.round(ph - 2 * rim)),
 		};
 
-		const [, natW] = this.get_preferred_width(-1);
-		const [, natH] = this.get_preferred_height(natW);
-		const endW = Math.max(natW, 324 * this._scale);
-		const endH = Math.max(natH, this._start.h);
+		this.ensure_style();
+		this._body.ensure_style();
+
+		const node = this.get_theme_node();
+		const hPad = node.get_horizontal_padding()
+			+ node.get_border_width(St.Side.LEFT)
+			+ node.get_border_width(St.Side.RIGHT);
+		const vPad = node.get_vertical_padding()
+			+ node.get_border_width(St.Side.TOP)
+			+ node.get_border_width(St.Side.BOTTOM);
+
+		// Measure _body (never `this`), because set_size() on `this` pins get_preferred_* to the old size.
+		const [, bodyNatW] = this._body.get_preferred_width(-1);
+		const endW = Math.round(Math.max(bodyNatW + hPad, 324 * this._scale));
+		const contentW = Math.max(1, endW - hPad);
+		const [, bodyNatH] = this._body.get_preferred_height(contentW);
+		const endH = Math.round(Math.max(bodyNatH + vPad, this._start.h));
 		const margin = 12 * this._scale;
 		const idealX = Math.round(this._start.x + this._start.w / 2 - endW / 2);
 
@@ -725,13 +1211,29 @@ const UnifiedIsland = GObject.registerClass({
 		};
 	}
 
+	_setAnchor(anchor) {
+		if (anchor === this._anchor) {
+			return;
+		}
+
+		this._anchor?.disconnectObject(this);
+		this._anchor = anchor ?? null;
+		this._anchor?.connectObject('destroy', () => {
+			this._anchor = null;
+		}, this);
+	}
+
 	_claimAnchor() {
 		if (this._dateMenu) {
 			this._dateMenu._glassIslandExpanded = true;
 		}
 
 		if (this._anchor) {
-			this._anchor.opacity = 0;
+			try {
+				this._anchor.opacity = 0;
+			} catch {
+				this._anchor = null;
+			}
 		}
 
 		this._dateMenu?._glassPillsRedraw?.();
@@ -743,7 +1245,11 @@ const UnifiedIsland = GObject.registerClass({
 		}
 
 		if (this._anchor) {
-			this._anchor.opacity = 255;
+			try {
+				this._anchor.opacity = 255;
+			} catch {
+				this._anchor = null;
+			}
 		}
 
 		this._dateMenu?._glassPillsRedraw?.();
@@ -768,14 +1274,14 @@ const UnifiedIsland = GObject.registerClass({
 
 	open(anchor, dateMenu, immediate = false) {
 		this._ensurePane();
-		this._anchor = anchor;
+		this._setAnchor(anchor);
 		this._dateMenu = dateMenu;
 		this._open = true;
+		this.visible = true;
 		this._measureGeometry();
 		this.set_position(this._end.x, this._end.y);
 		this.set_size(this._end.w, this._end.h);
 		this._claimAnchor();
-		this.visible = true;
 		this._part.target = 1;
 
 		if (immediate || !motionAllowed()) {
@@ -824,8 +1330,13 @@ const UnifiedIsland = GObject.registerClass({
 		this._subtitle.set_translation(0, 0, 0);
 		this._ring.set_scale(1, 1);
 		this._ring.set_translation(0, 0, 0);
+		this._bodyLabel.opacity = 255;
+		this._cardOsdTrack.opacity = 255;
+		this._cardBadge.opacity = 255;
 		this._actions.opacity = 255;
 		this._actions.set_translation(0, 0, 0);
+		this._privacyBox.opacity = 255;
+		this._shelfBox.opacity = 255;
 		this.visible = false;
 		this._releaseAnchor();
 	}
@@ -919,8 +1430,15 @@ const UnifiedIsland = GObject.registerClass({
 		this._ring.set_scale(ringScale, ringScale);
 		this._ring.set_translation(mix((sx + sw - (ex + ew)) - 4 * this._scale, 0, clamped), mix(headShiftY, 0, clamped), 0);
 
-		this._actions.opacity = Math.round(255 * ramp(clamped, 0.5, 1.0));
+		const detailOpacity = Math.round(255 * ramp(clamped, 0.5, 1.0));
+
+		this._bodyLabel.opacity = detailOpacity;
+		this._cardOsdTrack.opacity = detailOpacity;
+		this._cardBadge.opacity = detailOpacity;
+		this._actions.opacity = detailOpacity;
 		this._actions.set_translation(0, mix(-10 * this._scale, 0, clamped), 0);
+		this._privacyBox.opacity = detailOpacity;
+		this._shelfBox.opacity = detailOpacity;
 
 		if (inv <= 0.001) {
 			this._body.remove_clip();
@@ -998,9 +1516,97 @@ export class Island {
 			onUpdateBattery: payload => this._handleBattery(payload),
 			onSetExpanded: expanded => this._setExpandedForTest(expanded),
 			onDismiss: () => this._dismissAll(false),
+			onTriggerOsd: payload => this._handleOsd(payload),
+			onStartTimer: (sec, label) => this._watchers.get('island-live-activities')?.startTimer(sec, label),
+			onPauseTimer: () => this._watchers.get('island-live-activities')?.pauseTimer(),
+			onStopTimer: () => this._watchers.get('island-live-activities')?.stopTimer(),
+			onTriggerNotification: payload => this._handleEvent({
+				key: `notif:test:${Date.now()}`,
+				category: 'notification',
+				state: 'connected',
+				title: payload.title,
+				subtitle: payload.appName,
+				body: payload.body,
+				iconName: 'preferences-system-notifications-symbolic',
+				durationMs: NOTIFICATION_DURATION_MS,
+				actions: [
+					{ id: 'open', label: 'Open', iconName: 'folder-open-symbolic', run: () => {} },
+					{ id: 'dismiss', label: 'Dismiss', iconName: 'window-close-symbolic', run: () => {} },
+				],
+				bypassGrace: true,
+			}),
+			onSetPrivacy: patch => this._watchers.get('island-privacy')?.setOverride(patch),
+			onShelfAdd: value => this._watchers.get('island-shelf')?.addManual(value),
+			onShelfClear: () => this._watchers.get('island-shelf')?.clear(),
 		});
 
 		this._syncWatchers();
+	}
+
+	_hotZone() {
+		const monitor = Main.layoutManager.primaryMonitor;
+
+		if (!monitor || !this._pill?.mapped) {
+			return null;
+		}
+
+		const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+		const [px, py] = this._pill.get_transformed_position();
+		const [pw, ph] = this._pill.get_transformed_size();
+
+		return {
+			x1: px - 160 * scale,
+			y1: Math.min(monitor.y, py),
+			x2: px + pw + 160 * scale,
+			y2: py + ph + 44 * scale,
+		};
+	}
+
+	_hubActions() {
+		return {
+			toggleMic: () => this._watchers.get('island-privacy')?.toggleMicMute(),
+			stopScreen: () => this._watchers.get('island-privacy')?.stopScreen(),
+			startTimer: (sec, label) => this._watchers.get('island-live-activities')?.startTimer(sec, label),
+			copyShelfItem: item => this._watchers.get('island-shelf')?.copyItem(item),
+			copyAllShelf: () => this._watchers.get('island-shelf')?.copyAll(),
+			openShelfItem: item => this._watchers.get('island-shelf')?.openItem(item),
+			removeShelfItem: id => this._watchers.get('island-shelf')?.removeItem(id),
+			clearShelf: () => this._watchers.get('island-shelf')?.clear(),
+		};
+	}
+
+	_canOpenHub() {
+		const privacy = this._watchers.get('island-privacy')?.state;
+		const shelf = this._watchers.get('island-shelf')?.store;
+		const dropHover = Boolean(this._watchers.get('island-shelf')?.hovering);
+
+		return Boolean(
+			dropHover
+			|| (shelf && shelf.count > 0)
+			|| (privacy && privacy.dots().length > 0)
+		);
+	}
+
+	_syncHubCard(dropHover = false) {
+		this._card?.setHubView({
+			privacy: this._watchers.get('island-privacy')?.state ?? null,
+			shelf: this._watchers.get('island-shelf')?.store ?? null,
+			dropHover,
+			liveEnabled: this._settings.get_boolean('island-live-activities'),
+			actions: this._hubActions(),
+		}, this._pill, this._dateMenu);
+	}
+
+	_handleOsd(raw) {
+		const info = raw.key ? raw : { ...osdCategory(raw.iconName, raw.label), ...raw };
+
+		this._handleEvent({
+			...info,
+			category: 'osd',
+			state: 'connected',
+			actions: [],
+			bypassGrace: true,
+		});
 	}
 
 	_syncWatchers() {
@@ -1023,6 +1629,85 @@ export class Island {
 			['island-audio', () => new AudioWatcher({
 				onEvent: event => this._handleEvent(event),
 			})],
+			['island-privacy', () => new PrivacyWatcher({
+				onChange: state => {
+					this._pill?.setPrivacyDots(state.dots());
+
+					if (this._card?.isOpen && !this._queue.displayItem()) {
+						this._syncHubCard(false);
+					}
+				},
+			})],
+			['island-osd', () => new UnifiedOsdBridge({
+				onOsd: payload => this._handleOsd(payload),
+				onHide: () => {
+					if (this._queue.active?.category === 'osd') {
+						this._advanceOrHide();
+					}
+				},
+				isEnabled: () => this._settings.get_boolean('island-osd'),
+			})],
+			['island-notifications', () => new NotificationMorphBridge({
+				onNotification: event => this._handleEvent(event),
+				isEnabled: () => this._settings.get_boolean('island-notifications'),
+				isDateMenuOpen: () => Boolean(this._dateMenu?.menu?.isOpen),
+			})],
+			['island-live-activities', () => new LiveActivityWatcher({
+				onUpsert: activity => {
+					this._queue.upsertLive(activity);
+
+					if (!this._queue.active) {
+						this._showLive(this._queue.currentLive());
+					}
+				},
+				onRemove: key => {
+					this._queue.removeLive(key);
+
+					if (!this._queue.active) {
+						const nextLive = this._queue.currentLive();
+
+						if (nextLive) {
+							this._showLive(nextLive);
+						} else {
+							this._card?.close();
+							this._pill?.setOpen(false);
+						}
+					}
+				},
+				onAlert: event => this._handleEvent(event),
+			})],
+			['island-shelf', () => new DropShelfController({
+				getHotZone: () => this._hotZone(),
+				onDragHover: active => {
+					if (active) {
+						this._cancelDismiss();
+						this._pill?.setDropHover(true);
+						this._pill?.setOpen(true);
+						this._syncHubCard(true);
+						this._card?.open(this._pill, this._dateMenu);
+					} else if (!this._isHovered()) {
+						this._card?.close();
+
+						const display = this._queue.displayItem();
+
+						if (display) {
+							this._pill?.setItem(display);
+						} else {
+							this._pill?.setOpen(false);
+						}
+					}
+				},
+				onShelfChanged: store => {
+					this._pill?.setShelfCount(store.count);
+
+					if (store.count > 0 && !this._queue.active) {
+						this._syncHubCard(false);
+						this._card?.open(this._pill, this._dateMenu);
+					} else if (this._card?.isOpen && !this._queue.displayItem()) {
+						this._syncHubCard(false);
+					}
+				},
+			})],
 		];
 
 		for (const [key, create] of specs) {
@@ -1038,8 +1723,30 @@ export class Island {
 			} else if (!enabled && existing) {
 				existing.destroy();
 				this._watchers.delete(key);
+
+				if (key === 'island-privacy') {
+					this._pill?.setPrivacyDots([]);
+				} else if (key === 'island-shelf') {
+					this._pill?.setShelfCount(0);
+				} else if (key === 'island-live-activities') {
+					this._queue.liveActivities.clear();
+
+					if (!this._queue.active) {
+						this._pill?.setOpen(false);
+					}
+				}
 			}
 		}
+	}
+
+	_showLive(live) {
+		if (!live || !this._pill || this._dateMenu?.menu.isOpen) {
+			return;
+		}
+
+		this._pill.setItem(live);
+		this._card.setItem(live, this._pill, this._dateMenu);
+		this._pill.setOpen(true);
 	}
 
 	_handleEvent(rawEvent) {
@@ -1072,7 +1779,8 @@ export class Island {
 		this._card.setItem(item, this._pill, this._dateMenu);
 		this._pill.setOpen(true);
 
-		if (this._isHovered() && this._settings.get_boolean('island-hover-expand')) {
+		// Keep OSD compact in Stage 1 unless the user hovers over it.
+		if (item.category !== 'osd' && this._isHovered() && this._settings.get_boolean('island-hover-expand')) {
 			this._cancelDismiss();
 			this._card.open(this._pill, this._dateMenu);
 		} else {
@@ -1081,16 +1789,28 @@ export class Island {
 	}
 
 	_setExpandedForTest(expanded) {
-		if (!this._queue.active) {
+		const display = this._queue.displayItem();
+
+		if (!display && !this._canOpenHub()) {
 			return;
 		}
 
 		if (expanded) {
 			this._cancelDismiss();
+
+			if (display) {
+				this._card.setItem(display, this._pill, this._dateMenu);
+			} else {
+				this._syncHubCard(false);
+			}
+
 			this._card.open(this._pill, this._dateMenu);
 		} else {
 			this._card.close();
-			this._scheduleDismiss(RESUME_TAIL_MS);
+
+			if (this._queue.active) {
+				this._scheduleDismiss(RESUME_TAIL_MS);
+			}
 		}
 	}
 
@@ -1099,7 +1819,10 @@ export class Island {
 	}
 
 	_onHoverChanged() {
-		if (!this._queue.active) {
+		const display = this._queue.displayItem();
+		const canHub = this._canOpenHub();
+
+		if (!display && !canHub) {
 			return;
 		}
 
@@ -1111,7 +1834,17 @@ export class Island {
 				this._dwellTimer = this._timeout(HOVER_DWELL_MS, () => {
 					this._dwellTimer = 0;
 
-					if (this._queue.active && this._isHovered()) {
+					if (!this._isHovered()) {
+						return;
+					}
+
+					const current = this._queue.displayItem();
+
+					if (current) {
+						this._card.setItem(current, this._pill, this._dateMenu);
+						this._card.open(this._pill, this._dateMenu);
+					} else if (this._canOpenHub()) {
+						this._syncHubCard(false);
 						this._card.open(this._pill, this._dateMenu);
 					}
 				});
@@ -1123,12 +1856,23 @@ export class Island {
 				this._leaveTimer = this._timeout(LEAVE_GRACE_MS, () => {
 					this._leaveTimer = 0;
 
-					if (!this._queue.active || this._isHovered()) {
+					if (this._isHovered()) {
 						return;
 					}
 
 					this._card.close();
-					this._scheduleDismiss(RESUME_TAIL_MS);
+
+					if (this._queue.active) {
+						this._scheduleDismiss(RESUME_TAIL_MS);
+					} else {
+						const live = this._queue.currentLive();
+
+						if (live) {
+							this._showLive(live);
+						} else {
+							this._pill?.setOpen(false);
+						}
+					}
 				});
 			}
 		}
@@ -1153,6 +1897,14 @@ export class Island {
 		if (next) {
 			this._card.close();
 			this._showItem(next);
+			return;
+		}
+
+		const live = this._queue.currentLive();
+
+		if (live) {
+			this._card.close();
+			this._showLive(live);
 		} else {
 			this._card.close();
 			this._pill.setOpen(false);
@@ -1245,6 +1997,8 @@ export class Island {
 		this._clockDisplay = null;
 		this._clockParent = null;
 		this._dateMenu = null;
+		this._queue.liveActivities.clear();
 		this._queue.clear();
+		iconCache.clear();
 	}
 }
