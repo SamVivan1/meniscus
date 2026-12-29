@@ -79,6 +79,31 @@ def says_font():
     return any('sets the font' in row[3] for row in page.describe()[2])
 
 
+def check_wizard_parts():
+    """Every key in settings.PARTS must appear cleanly in both _parts() and _review()."""
+    sys.path.insert(0, f'{os.environ["HOME"]}/theme/tools')
+    import settings
+    import wizard
+
+    page = wizard.Wizard(wizard.System())
+    page.open('check')
+    page.amount = 'everything'
+    page.open('review')
+    review_text = page.describe()[2][1][3]
+    assert 'All 10 modules' in review_text, f'Unexpected review summary: {review_text!r}'
+
+    page.amount = 'pick'
+    page.open('parts')
+    switch_keys = {row[1] for row in page.describe()[2] if row[0] == 'switch'}
+    assert switch_keys == set(settings.PARTS), f'Mismatch: {switch_keys} != {set(settings.PARTS)}'
+
+    # Verify rendering all 10 switches inside both 80x26 and min card size 78x24 throws no errors.
+    for size in ((80, 26), (78, 24)):
+        canvas = wizard.Canvas(*size)
+        page.draw(canvas)
+        assert canvas.pixels and canvas.text
+
+
 def fonts():
     return [read('gsettings', 'get', *key.split()) for key in (
         'org.gnome.desktop.interface font-name', 'org.gnome.desktop.interface document-font-name',
@@ -208,6 +233,7 @@ def inside():
 
     subprocess.run([f'{home}/theme/install.sh', 'dark'], check=True, capture_output=True)
     check_parts()
+    check_wizard_parts()
 
 
 def main():

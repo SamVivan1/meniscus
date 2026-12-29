@@ -438,7 +438,7 @@ class Wizard:
     def _amount(self):
         choices = [('glass', 'Just glass', 'Glass, blur and motion, next to the dock you have'),
                    ('essentials', 'Essentials', 'Also the dock, what is playing, and a tray for apps'),
-                   ('everything', 'Everything', 'Also sensors, a logo menu and Keep Awake'),
+                   ('everything', 'Everything', 'Also Dynamic Island, sensors, mixer, Focus, Bartender & more'),
                    ('pick', 'Let me pick', 'A switch for each of them')]
         if self.system.installed:
             choices.insert(0, ('keep', 'Keep what I have', 'Only updates it'))
@@ -448,11 +448,15 @@ class Wizard:
 
     def _parts(self):
         rows = [('switch', 'dock', 'Dock', 'Liquid, with your files', None),
-                ('switch', 'media', 'Now playing', 'In the top bar and on the lock screen', None),
-                ('switch', 'tray', 'Tray', 'Icons of apps in the background', None),
-                ('switch', 'vitals', 'Vitals', 'Temperature, memory, network and more', None),
-                ('switch', 'logo', 'Logo menu', 'Settings, recent files and power', None),
-                ('switch', 'awake', 'Keep Awake', 'Keeps the screen on when you ask', None)]
+                ('switch', 'media', 'Now playing', 'Top bar & lock screen', None),
+                ('switch', 'island', 'Dynamic Island', 'Alerts, OSD, privacy & Drop Shelf', None),
+                ('switch', 'tray', 'Tray', 'Background app icons', None),
+                ('switch', 'bartender', 'Bartender', 'Collapse extra top bar icons', None),
+                ('switch', 'vitals', 'Vitals', 'CPU, RAM, heat & network', None),
+                ('switch', 'logo', 'Logo menu', 'Settings, recent files & power', None),
+                ('switch', 'awake', 'Keep Awake', 'Keep screen awake toggle', None),
+                ('switch', 'mixer', 'Audio mixer', 'Per-app volume in Sound Output', None),
+                ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None)]
         return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
             ('Back', self.back), ('Continue', lambda: self.open('options'))]
 
@@ -485,12 +489,18 @@ class Wizard:
         return [title for name, title in settings.replaced(self.parts()).items() if name in self.system.enabled]
 
     def _review(self):
-        names = {'dock': 'dock', 'media': 'now playing', 'tray': 'tray', 'vitals': 'vitals', 'logo': 'logo menu', 'awake': 'Keep Awake'}
+        names = {'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
+                 'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
+                 'mixer': 'mixer', 'focus': 'focus'}
+        chosen = self.parts()
+        parts_summary = ('All 10 modules (Glass + top bar & Quick Settings)'
+                         if len(chosen) == len(settings.PARTS)
+                         else ', '.join(['Glass', *(names.get(part, part) for part in chosen)]))
         style = 'Dark' if self.dark else 'Light'
         active = self.use['activate']
         font = any(title == 'SF Pro Display' and state for title, _, state in self.checks)
         rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
-                ('state', True, 'Glass Surfaces extension', ', '.join(['Glass', *(names[part] for part in self.parts())]), None),
+                ('state', True, 'Glass Surfaces extension', parts_summary, None),
                 ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
                  'Read only' if active else 'Until you turn it on', None),
                 ('state', active or None, 'Turned on' if active else 'Not turned on',
@@ -526,6 +536,7 @@ class Wizard:
         if page == 'check':
             self.look()
         self.page = page
+        self.placed = False
         self.slide.jump(-16 if back else 16)
         self.slide.target = 0
         self.focus = 0
@@ -739,7 +750,7 @@ class Wizard:
             self.placed = False
             return
         x, y, width, height = places[self.focus]
-        target = (x, y * 2 - 1, width, height * 2 + 2)
+        target = (x, y * 2, width, 2) if height == 1 else (x, y * 2 - 1, width, height * 2 + 2)
         for spring, value in zip(self.highlight, target):
             spring.target = value
             if not self.placed:
@@ -747,7 +758,8 @@ class Wizard:
         self.placed = True
         if self.focus < len(places) - 1:
             x, y, width, height = (spring.value for spring in self.highlight)
-            canvas.glass(x + shift, y, width, height, 3, (255, 255, 255), 0.15 + 0.4 * light, 0.4)
+            radius = 1 if height <= 2 else 3
+            canvas.glass(x + shift, y, width, height, radius, (255, 255, 255), 0.15 + 0.4 * light, 0.4)
 
     def draw_row(self, canvas, row, place, index, shift, fade, ink, faint, empty):
         kind, name, title, detail, _ = row
@@ -766,8 +778,14 @@ class Wizard:
         elif kind == 'switch':
             knob = clamp(self.knobs[name].value, -0.15, 1.15)
             at = x + width - 9
-            canvas.glass(at, y * 2 + 1, 7, 2, 1, mix((128, 134, 148), ACCENT, clamp(knob, 0, 1)), 0.9)
-            canvas.glass(at + 4 * knob, y * 2 + 1, 3, 2, 1, (255, 255, 255), 0.97)
+            if height == 1:
+                on = knob >= 0.5
+                pill_text = '━━●' if on else '○━━'
+                canvas.write(at + 2, y, pill_text, ACCENT if on else faint, True, fade)
+                canvas.write(at + 6, y, 'ON' if on else 'OFF', ink if on else faint, on, fade)
+            else:
+                canvas.glass(at, y * 2 + 1, 7, 2, 1, mix((128, 134, 148), ACCENT, clamp(knob, 0, 1)), 0.9)
+                canvas.glass(at + 4 * knob, y * 2 + 1, 3, 2, 1, (255, 255, 255), 0.97)
             width -= 10
         canvas.write(text, y, short(title, width - (text - x) - 2), faint if name == 'waiting' else ink, True, fade)
         if detail:
