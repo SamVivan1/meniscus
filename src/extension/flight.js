@@ -148,11 +148,22 @@ export class Flight {
 		perf.sample(seconds);
 
 		const fades = this.alpha.value !== this.alpha.target;
-
 		// The first frame of a new size takes long.
-		[...this._springs, this.alpha].forEach(spring => spring.step(Math.min(seconds, 1 / 30)));
+		const dt = Math.min(seconds, 1 / 30);
+		const springs = this._springs;
+		let rests = true;
 
-		const rests = this._springs.map(spring => spring.rests(0.25)).every(Boolean);
+		for (let i = 0; i < springs.length; i++) {
+			const spring = springs[i];
+
+			spring.step(dt);
+
+			if (!spring.rests(0.25)) {
+				rests = false;
+			}
+		}
+
+		this.alpha.step(dt);
 
 		if (this.alpha.rests(0.01) && (rests || !this.alpha.target)) {
 			this.end();

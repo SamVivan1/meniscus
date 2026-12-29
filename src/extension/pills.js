@@ -10,6 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Spring } from './liquid.js';
 import { motionAllowed } from './motion.js';
 import { BLUR_RADIUS, GlassSheet, LENS_MARGIN } from './pane.js';
+import { perf } from './perf.js';
 
 // shortcut: a bar with more items than this leaves the last ones without a pill, raise it if anyone has that many.
 const MOST = 24;
@@ -28,6 +29,8 @@ export const PanelGlass = GObject.registerClass(
 			this._addWindows();
 			// button -> how much its pill has swollen
 			this._swells = new Map();
+			this._rims = new WeakMap();
+			this._pillsBuffer = new Array(MOST * 4).fill(0);
 			this._boxes = [Main.panel._leftBox, Main.panel._centerBox, Main.panel._rightBox];
 
 			for (const box of this._boxes) {
@@ -41,10 +44,22 @@ export const PanelGlass = GObject.registerClass(
 
 			this._clockTarget = null;
 			this._clockBox = null;
+			this._dark = false;
+			Main.panel.connectObject('style-changed', () => {
+				this._syncTheme();
+				this._queueDraw();
+			}, this);
 			this._bindClock();
 			this.connect('notify::allocation', () => this._queueDraw());
+			this.connect('notify::mapped', () => {
+				if (this.mapped) {
+					this._syncTheme();
+					this._queueDraw();
+				}
+			});
 			this.connect('destroy', () => {
 				this._timeline?.stop();
+				Main.panel.disconnectObject(this);
 				this._clockTarget?.disconnectObject(this);
 				this._clockBox?.disconnectObject(this);
 
@@ -57,6 +72,18 @@ export const PanelGlass = GObject.registerClass(
 					this._drawLaterId = 0;
 				}
 			});
+		}
+
+		_syncTheme() {
+			const themeActor = this._clock ?? Main.panel;
+
+			if (!themeActor?.get_stage()) {
+				return;
+			}
+
+			const { red, green, blue } = themeActor.get_theme_node().get_foreground_color();
+
+			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
 		}
 
 		_bindClock() {
@@ -76,10 +103,15 @@ export const PanelGlass = GObject.registerClass(
 			this._clockTarget = next;
 			// Its text turns white in the overview, whichever style is on.
 			this._clockTarget?.connectObject(
-				'style-changed', () => this._queueDraw(),
+				'style-changed', () => {
+					this._rims.delete(this._clockTarget);
+					this._syncTheme();
+					this._queueDraw();
+				},
 				'notify::allocation', () => this._queueDraw(),
 				'notify::opacity', () => this._queueDraw(),
 				this);
+			this._syncTheme();
 			this._queueDraw();
 		}
 
@@ -119,6 +151,10 @@ export const PanelGlass = GObject.registerClass(
 
 			this._swells.set(button, new Spring(0, 420, 0.45));
 			button.connectObject(
+				'style-changed', () => {
+					this._rims.delete(button);
+					draw();
+				},
 				'notify::allocation', draw,
 				'notify::visible', draw,
 				// What is pressed gives and swings back, see kinetic.js, and takes its glass along.
@@ -127,7 +163,10 @@ export const PanelGlass = GObject.registerClass(
 				'notify::translation-x', draw,
 				'notify::translation-y', draw,
 				'notify::hover', () => this._swell(button),
-				'destroy', () => this._swells.delete(button),
+				'destroy', () => {
+					this._swells.delete(button);
+					this._rims.delete(button);
+				},
 				this);
 
 			if (button.has_style_class_name('clock-display')) {
@@ -176,11 +215,19 @@ export const PanelGlass = GObject.registerClass(
 		}
 
 		_tick(seconds) {
-			const swells = [...this._swells.values()];
+			perf.sample(seconds);
 
-			swells.forEach(swell => swell.step(seconds));
+			let resting = true;
 
-			if (swells.every(swell => swell.rests(0.05))) {
+			for (const swell of this._swells.values()) {
+				swell.step(seconds);
+
+				if (!swell.rests(0.05)) {
+					resting = false;
+				}
+			}
+
+			if (resting) {
 				this._timeline.stop();
 			}
 
@@ -189,15 +236,28 @@ export const PanelGlass = GObject.registerClass(
 
 		/** Middle and half the size of the pill of a button, from the corner of the top bar. */
 		_pill(button, swell) {
+			const result = [0, 0, 0, 0];
+
+			return this._writePill(button, swell, result, 0) >= 0 ? result : null;
+		}
+
+		_writePill(button, swell, out, offset) {
 			// The unified expanded Dynamic Island replaces this pill pixel-for-pixel while open.
-			if (button.has_style_class_name('clock-display')
-				&& Main.panel.statusArea.dateMenu?._glassIslandExpanded) {
-				return null;
+			const isClock = button.has_style_class_name('clock-display');
+
+			if (isClock && Main.panel.statusArea.dateMenu?._glassIslandExpanded) {
+				return -1;
 			}
 
 			// The clock has room beside it for the sign of new messages.
-			const target = button.has_style_class_name('clock-display') ? this._clock : button;
-			const rim = target.get_theme_node().get_border_width(St.Side.TOP);
+			const target = isClock ? this._clock : button;
+			let rim = this._rims.get(target);
+
+			if (rim === undefined) {
+				rim = target.get_theme_node().get_border_width(St.Side.TOP);
+				this._rims.set(target, rim);
+			}
+
 			const { allocation } = target;
 			const width = allocation.get_width() - 2 * rim;
 			const height = allocation.get_height() - 2 * rim;
@@ -206,7 +266,7 @@ export const PanelGlass = GObject.registerClass(
 
 			for (let actor = target; actor && actor !== this.get_parent(); actor = actor.get_parent()) {
 				if (!actor.visible) {
-					return null;
+					return -1;
 				}
 
 				x += actor.allocation.x1;
@@ -214,12 +274,18 @@ export const PanelGlass = GObject.registerClass(
 			}
 
 			// An item that has shrunk to nothing.
-			return width < height / 2 ? null : [
-				x + button.translation_x,
-				y + button.translation_y,
-				(width * button.scale_x + swell) / 2,
-				(height * button.scale_y + swell / 2) / 2,
-			];
+			if (width < height / 2) {
+				return -1;
+			}
+
+			const halfH = (height * button.scale_y + swell / 2) / 2;
+
+			out[offset] = x + button.translation_x;
+			out[offset + 1] = y + button.translation_y;
+			out[offset + 2] = (width * button.scale_x + swell) / 2;
+			out[offset + 3] = halfH;
+
+			return halfH;
 		}
 
 		_draw() {
@@ -229,22 +295,40 @@ export const PanelGlass = GObject.registerClass(
 			}
 
 			// Its parent is still being taken apart, or it has not been laid out yet.
-			if (!this.get_parent() || !this.has_allocation() || !this.get_stage()) {
+			if (!this.get_parent() || !this.has_allocation() || !this.get_stage() || !this.mapped || !this.visible) {
 				return;
 			}
 
-			const pills = [...this._swells]
-				.map(([button, swell]) => this._pill(button, swell.value))
-				.filter(pill => pill)
-				.slice(0, MOST);
-			const { red, green, blue } = (this._clock ?? Main.panel).get_theme_node().get_foreground_color();
+			const buffer = this._pillsBuffer;
+			let count = 0;
+			let radius = Infinity;
+
+			for (const [button, swell] of this._swells) {
+				if (count >= MOST) {
+					break;
+				}
+
+				const halfH = this._writePill(button, swell.value, buffer, count * 4);
+
+				if (halfH >= 0) {
+					if (halfH < radius) {
+						radius = halfH;
+					}
+
+					count++;
+				}
+			}
+
+			for (let i = count * 4; i < MOST * 4; i++) {
+				buffer[i] = 0;
+			}
+
 			const { x1, y1 } = this.get_parent().allocation;
 
-			this.pillCount = pills.length;
-			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
-			this._radius = Math.min(...pills.map(([, , , half]) => half));
+			this.pillCount = count;
+			this._radius = radius;
 			this._look(x1, y1, this.allocation.get_width(), this.allocation.get_height(), {
-				pills: Array.from({ length: MOST * 4 }, (_, i) => pills[i >> 2]?.[i % 4] ?? 0),
+				pills: buffer,
 				glass_shadow: 0.22,
 			});
 		}

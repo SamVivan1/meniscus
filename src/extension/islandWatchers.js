@@ -132,7 +132,12 @@ export class BluetoothWatcher {
 
 		this._subs.push(
 			this._conn.signal_subscribe(
-				BLUEZ_BUS, DBUS_PROPS, 'PropertiesChanged', null, null,
+				BLUEZ_BUS, DBUS_PROPS, 'PropertiesChanged', null, BLUEZ_DEVICE,
+				Gio.DBusSignalFlags.NONE,
+				(_conn, _sender, path, _iface, _signal, params) => this._onPropsChanged(path, params)
+			),
+			this._conn.signal_subscribe(
+				BLUEZ_BUS, DBUS_PROPS, 'PropertiesChanged', null, BLUEZ_BATTERY,
 				Gio.DBusSignalFlags.NONE,
 				(_conn, _sender, path, _iface, _signal, params) => this._onPropsChanged(path, params)
 			),
@@ -359,7 +364,7 @@ export class UPowerWatcher {
 
 		this._subs.push(
 			this._conn.signal_subscribe(
-				UPOWER_BUS, DBUS_PROPS, 'PropertiesChanged', UPOWER_PATH, null,
+				UPOWER_BUS, DBUS_PROPS, 'PropertiesChanged', UPOWER_PATH, UPOWER_BUS,
 				Gio.DBusSignalFlags.NONE,
 				(_conn, _sender, _path, _iface, _signal, params) => this._onRootProps(params)
 			),
@@ -384,7 +389,7 @@ export class UPowerWatcher {
 				}
 			),
 			this._conn.signal_subscribe(
-				UPOWER_BUS, DBUS_PROPS, 'PropertiesChanged', null, null,
+				UPOWER_BUS, DBUS_PROPS, 'PropertiesChanged', null, UPOWER_DEVICE,
 				Gio.DBusSignalFlags.NONE,
 				(_conn, _sender, path, _iface, _signal, params) => this._onDeviceProps(path, params)
 			)

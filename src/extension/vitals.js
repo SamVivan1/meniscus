@@ -29,6 +29,12 @@ function line(style = '') {
 }
 
 function setLevel(actor, name) {
+	if (actor._vitalLevel === name) {
+		return;
+	}
+
+	actor._vitalLevel = name;
+
 	for (const other of ['warm', 'hot']) {
 		if (other === name) {
 			actor.add_style_class_name(other);
@@ -82,6 +88,10 @@ const Ring = GObject.registerClass(
 		}
 
 		setPart(value) {
+			if (Math.abs(value - this._part) < 0.004) {
+				return;
+			}
+
 			this._part = value;
 			this._circle.queue_repaint();
 		}
@@ -112,49 +122,69 @@ const Ring = GObject.registerClass(
  * The same thing in several sizes, of which the largest that fits shows. It gives way like a Fold does: what the Shell
  * hands out decides, and without any room it is gone. So whatever else is in the top bar, the system icons stay whole.
  */
-const Stages = GObject.registerClass(
-	class GlassSurfacesStages extends St.Widget {
-		// From wide to narrow.
-		setStages(stages) {
-			this.destroy_all_children();
-			stages.forEach(stage => this.add_child(stage));
-		}
+const Stages = GObject.registerClass({
+	Signals: { 'shown-changed': {} },
+}, class GlassSurfacesStages extends St.Widget {
+	_init(params) {
+		super._init(params);
+		this._emitIdleId = 0;
+		this.connect('destroy', () => {
+			if (this._emitIdleId) {
+				GLib.source_remove(this._emitIdleId);
+				this._emitIdleId = 0;
+			}
+		});
+	}
 
-		get shown() {
-			return this._shown ?? null;
-		}
+	// From wide to narrow.
+	setStages(stages) {
+		this._shown = null;
+		this.destroy_all_children();
+		stages.forEach(stage => this.add_child(stage));
+	}
 
-		/** The largest one that fits into `width`, and how wide it is. */
-		pick(width) {
-			return this.get_children().map(stage => [stage, stage.get_preferred_width(-1)[1]])
-				.find(([, wanted]) => wanted <= width + 0.5) ?? [null, 0];
-		}
+	get shown() {
+		return this._shown ?? null;
+	}
 
-		vfunc_get_preferred_width(_forHeight) {
-			return [0, Math.max(0, ...this.get_children().map(stage => stage.get_preferred_width(-1)[1]))];
-		}
+	/** The largest one that fits into `width`, and how wide it is. */
+	pick(width) {
+		return this.get_children().map(stage => [stage, stage.get_preferred_width(-1)[1]])
+			.find(([, wanted]) => wanted <= width + 0.5) ?? [null, 0];
+	}
 
-		vfunc_get_preferred_height(_forWidth) {
-			return [0, Math.max(0, ...this.get_children().map(stage => stage.get_preferred_height(-1)[1]))];
-		}
+	vfunc_get_preferred_width(_forHeight) {
+		return [0, Math.max(0, ...this.get_children().map(stage => stage.get_preferred_width(-1)[1]))];
+	}
 
-		vfunc_allocate(box) {
-			this.set_allocation(box);
+	vfunc_get_preferred_height(_forWidth) {
+		return [0, Math.max(0, ...this.get_children().map(stage => stage.get_preferred_height(-1)[1]))];
+	}
 
-			const [width, height] = [box.get_width(), box.get_height()];
-			const stages = this.get_children();
-			const widths = stages.map(stage => stage.get_preferred_width(-1)[1]);
+	vfunc_allocate(box) {
+		this.set_allocation(box);
 
-			[this._shown] = this.pick(width);
-			stages.forEach((stage, index) => {
-				// Hiding would ask for another layout in the middle of this one.
-				stage.opacity = stage === this._shown ? 255 : 0;
-				// Whatever is left over stays on the side of the clock.
-				stage.allocate(new Clutter.ActorBox({ x1: width - widths[index], y1: 0, x2: width, y2: height }));
+		const [width, height] = [box.get_width(), box.get_height()];
+		const stages = this.get_children();
+		const widths = stages.map(stage => stage.get_preferred_width(-1)[1]);
+		const previous = this._shown;
+
+		[this._shown] = this.pick(width);
+		stages.forEach((stage, index) => {
+			// Hiding would ask for another layout in the middle of this one.
+			stage.opacity = stage === this._shown ? 255 : 0;
+			// Whatever is left over stays on the side of the clock.
+			stage.allocate(new Clutter.ActorBox({ x1: width - widths[index], y1: 0, x2: width, y2: height }));
+		});
+
+		if (this._shown !== previous && !this._emitIdleId) {
+			this._emitIdleId = GLib.idle_add_once(GLib.PRIORITY_DEFAULT_IDLE, () => {
+				this._emitIdleId = 0;
+				this.emit('shown-changed');
 			});
 		}
 	}
-);
+});
 
 /** A bar that fills up. */
 const Meter = GObject.registerClass(
@@ -167,6 +197,11 @@ const Meter = GObject.registerClass(
 		}
 
 		setPart(value) {
+			if (this._part !== undefined && Math.abs(value - this._part) < 0.002) {
+				return;
+			}
+
+			this._part = value;
 			this._bar.ease({ scale_x: value, duration: 600, mode: Clutter.AnimationMode.EASE_OUT_CUBIC });
 		}
 	}
@@ -247,11 +282,14 @@ export class Vitals {
 		});
 		this._rows = new Map();
 		this._history = new Map();
+		this._icons = new Map();
+		this._stageShows = new Map();
 
 		this._capsule = new Capsule('Vitals');
 		// Its neighbours keep their distance already, and without any room nothing of it may be left.
 		this._capsule.style = '-minimum-hpadding: 0; -natural-hpadding: 0;';
 		this._stages = new Stages({ y_expand: true });
+		this._stages.connect('shown-changed', () => this._runStageShows());
 		this._capsule.add_child(this._stages);
 		this._capsule.fit = width => this._stages.pick(width)[1];
 		this._pages = new St.Widget({
@@ -297,7 +335,14 @@ export class Vitals {
 	}
 
 	_icon(category) {
-		return Gio.FileIcon.new(Gio.File.new_for_path(`${this._path}/icons/${category}-symbolic.svg`));
+		let icon = this._icons.get(category);
+
+		if (!icon) {
+			icon = Gio.FileIcon.new(Gio.File.new_for_path(`${this._path}/icons/${category}-symbolic.svg`));
+			this._icons.set(category, icon);
+		}
+
+		return icon;
 	}
 
 	_syncTimer(soon = false) {
@@ -307,7 +352,10 @@ export class Vitals {
 			return;
 		}
 
-		this._refresh();
+		if (!this._reading) {
+			this._refresh();
+		}
+
 		this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._interval, () => {
 			this._refresh();
 			return GLib.SOURCE_CONTINUE;
@@ -453,7 +501,22 @@ export class Vitals {
 		const text = Main.panel.statusArea.quickSettings?._system?._percentageLabel?.clutter_text;
 
 		if (text) {
-			text.ellipsize = whole ? Pango.EllipsizeMode.NONE : Pango.EllipsizeMode.END;
+			const mode = whole ? Pango.EllipsizeMode.NONE : Pango.EllipsizeMode.END;
+
+			if (text.ellipsize !== mode) {
+				text.ellipsize = mode;
+			}
+		}
+	}
+
+	_runStageShows(pins = this._pinned.map(id => this._rows.get(id)).filter(Boolean)) {
+		const shown = this._stages.shown;
+		const callbacks = shown ? this._stageShows.get(shown) : null;
+
+		if (callbacks) {
+			callbacks.forEach(show => show(pins));
+		} else {
+			this._shows.forEach(show => show(pins));
 		}
 	}
 
@@ -467,7 +530,7 @@ export class Vitals {
 			this._fillCapsule(pins);
 		}
 
-		this._shows.forEach(show => show(pins));
+		this._runStageShows(pins);
 
 		if (this._capsule.menu.isOpen) {
 			this._page.update();
@@ -488,14 +551,29 @@ export class Vitals {
 
 		this._shownPins = pins.map(({ id }) => id).join();
 		this._shows = [];
+		this._stageShows.clear();
+
+		const addShow = (stage, callback) => {
+			let list = this._stageShows.get(stage);
+
+			if (!list) {
+				list = [];
+				this._stageShows.set(stage, list);
+			}
+
+			list.push(callback);
+			this._shows.push(callback);
+		};
 
 		for (const pin of pins) {
-			wide.add_child(this._number(pin, false));
-			brief.add_child(pin.kind === 'percent' ? this._ring(pin) : this._number(pin, true));
+			wide.add_child(this._number(pin, false, cb => addShow(wide, cb)));
+			brief.add_child(pin.kind === 'percent'
+				? this._ring(pin, cb => addShow(brief, cb))
+				: this._number(pin, true, cb => addShow(brief, cb)));
 		}
 
 		if (pins.length) {
-			this._addHighest(single, pins);
+			this._addHighest(single, pins, cb => addShow(single, cb));
 		} else {
 			// Something to open the card with.
 			single.add_child(new St.Icon({ style_class: 'system-status-icon', gicon: this._icon('system') }));
@@ -504,26 +582,30 @@ export class Vitals {
 		this._stages.setStages([wide, brief, single].filter(stage => stage.get_n_children()));
 	}
 
-	_number(pin, brief) {
+	_number(pin, brief, register) {
 		const box = new St.BoxLayout({ style_class: 'glass-vital', y_align: Clutter.ActorAlign.CENTER });
 		const number = new Steady(widest(pin, this._units, brief));
 
 		box.add_child(new St.Icon({ gicon: this._icon(pin.category), y_align: Clutter.ActorAlign.CENTER }));
 		box.add_child(number);
-		this._shows.push(() => {
+		register(() => {
 			const now = this._rows.get(pin.id);
+			const next = (brief ? short : full)(now, this._units);
 
-			number.text = (brief ? short : full)(now, this._units);
+			if (number.text !== next) {
+				number.text = next;
+			}
+
 			setLevel(box, level(now, this._limits));
 		});
 
 		return box;
 	}
 
-	_ring(pin) {
+	_ring(pin, register) {
 		const ring = new Ring(this._icon(pin.category));
 
-		this._shows.push(() => {
+		register(() => {
 			const now = this._rows.get(pin.id);
 
 			setLevel(ring, level(now, this._limits));
@@ -534,10 +616,9 @@ export class Vitals {
 	}
 
 	/** One ring, for whichever is the highest right now. */
-	_addHighest(box, pins) {
+	_addHighest(box, pins, register) {
 		let shown = null;
-
-		this._shows.push(now => {
+		const update = now => {
 			const top = highest(now);
 
 			if (top.id !== shown?.id) {
@@ -548,8 +629,10 @@ export class Vitals {
 
 			setLevel(shown.actor, level(top, this._limits));
 			shown.actor.setPart?.(part(top));
-		});
-		this._shows.at(-1)(pins);
+		};
+
+		register(update);
+		update(pins);
 	}
 
 	// Without any end there is nothing to go around.

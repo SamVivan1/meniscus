@@ -123,9 +123,30 @@ const Equalizer = GObject.registerClass(
 				return;
 			}
 
-			this._bars.forEach((bar, i) => bar.ease({
-				scale_y: 0.25 + 0.75 * levels[i], duration: motionAllowed() ? duration : 0, mode: Clutter.AnimationMode.LINEAR,
-			}));
+			const bars = this._bars;
+
+			if (duration === 0) {
+				for (let i = 0; i < bars.length; i++) {
+					const bar = bars[i];
+					const next = 0.25 + 0.75 * levels[i];
+
+					if (Math.abs(next - bar.scale_y) >= 0.005) {
+						bar.scale_y = next;
+					}
+				}
+
+				return;
+			}
+
+			const activeDuration = motionAllowed() ? duration : 0;
+
+			for (let i = 0; i < bars.length; i++) {
+				bars[i].ease({
+					scale_y: 0.25 + 0.75 * levels[i],
+					duration: activeDuration,
+					mode: Clutter.AnimationMode.LINEAR,
+				});
+			}
 		}
 
 		_stop() {
@@ -167,9 +188,13 @@ const Tint = GObject.registerClass(
 		setColor(color) {
 			const { scale_factor: scale } = St.ThemeContext.get_for_stage(global.stage);
 			const radius = this._surface.get_theme_node().get_border_radius(St.Corner.TOPLEFT) / scale;
-
-			this.style = color ? `border-radius: ${radius}px; background-gradient-direction: vertical;`
+			const nextStyle = color ? `border-radius: ${radius}px; background-gradient-direction: vertical;`
 				+ `background-gradient-start: rgba(${color}, 0.42); background-gradient-end: rgba(${color}, 0.05);` : '';
+
+			if (nextStyle !== this._lastStyle) {
+				this._lastStyle = nextStyle;
+				this.style = nextStyle;
+			}
 		}
 	}
 );
@@ -688,9 +713,16 @@ const Card = GObject.registerClass(
 
 		_showTimes(position) {
 			const { length } = this._players.track;
+			const passed = clock(position);
+			const left = `-${clock(length - Math.floor(position))}`;
 
-			this._passed.text = clock(position);
-			this._left.text = `-${clock(length - Math.floor(position))}`;
+			if (this._passed.text !== passed) {
+				this._passed.text = passed;
+			}
+
+			if (this._left.text !== left) {
+				this._left.text = left;
+			}
 		}
 
 		_jump() {

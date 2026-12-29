@@ -162,7 +162,7 @@ export class QuickMotion {
 	}
 
 	_gridItems() {
-		return this._menu._grid.get_children().filter(child => child !== this._placeholder);
+		return this._cachedGridItems ?? this._menu._grid.get_children().filter(child => child !== this._placeholder);
 	}
 
 	_beginFg() {
@@ -354,6 +354,7 @@ export class QuickMotion {
 		this._ensureScrollable(submenu);
 		this._closingSubmenu = null;
 		this._activeSubmenu = submenu;
+		this._cachedGridItems = this._menu._grid.get_children().filter(child => child !== this._placeholder);
 
 		// Prevent GNOME's accordion placeholder from pushing toggles off-screen.
 		this._placeholderConstraints.forEach(c => (c.enabled = false));
@@ -501,6 +502,8 @@ export class QuickMotion {
 			child.opacity = 255;
 			child.translation_x = 0;
 		}
+
+		this._cachedGridItems = null;
 	}
 
 	_restoreImmediate() {
@@ -522,6 +525,8 @@ export class QuickMotion {
 				child.opacity = 255;
 				child.translation_x = 0;
 			}
+
+			this._cachedGridItems = null;
 		}
 	}
 

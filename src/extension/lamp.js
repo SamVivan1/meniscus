@@ -43,28 +43,55 @@ const LampEffect = GObject.registerClass(
 			this.progress = 0;
 		}
 
+		prepare() {
+			const actor = this.actor;
+
+			if (!actor) {
+				return;
+			}
+
+			const sideways = this._sideways;
+			const ax = sideways ? actor.y : actor.x;
+			const ay = sideways ? actor.x : actor.y;
+			const aw = sideways ? actor.height : actor.width;
+			const ah = sideways ? actor.width : actor.height;
+			const icon = this._icon;
+			const ix = sideways ? icon.y : icon.x;
+			const iy = sideways ? icon.x : icon.y;
+			const iw = sideways ? icon.height : icon.width;
+			const ih = sideways ? icon.width : icon.height;
+			const mouth = iy + ih / 2;
+			const down = mouth > ay + ah / 2;
+
+			this._ax = ax;
+			this._ay = ay;
+			this._aw = aw;
+			this._ah = ah;
+			this._ix = ix;
+			this._iw = iw;
+			this._mouth = mouth;
+			this._down = down;
+			this._far = down ? ay : ay + ah;
+			this._near = down ? ay + ah : ay;
+			this._bend = ease(this.progress, 0, BENT);
+			this._slide = ease(this.progress, SLIDES, 1);
+		}
+
 		vfunc_deform_vertex(width, height, vertex) {
-			// Written for an icon above or below; sideways, both swap their axes.
-			const turn = box => this._sideways
-				? { x: box.y, y: box.x, width: box.height, height: box.width } : box;
-			const { x, y, width: windowWidth, height: windowHeight } = turn(this.actor);
-			const icon = turn(this._icon);
-			const [tx, ty] = this._sideways ? [vertex.ty, vertex.tx] : [vertex.tx, vertex.ty];
-			const mouth = icon.y + icon.height / 2;
-			// The edge next to the icon goes first, whichever that is.
-			const down = mouth > y + windowHeight / 2;
-			const far = down ? y : y + windowHeight;
-			const near = down ? y + windowHeight : y;
-			const bend = ease(this.progress, 0, BENT);
-			const stretched = mix(far, mix(near, mouth, bend), down ? ty : 1 - ty);
-			const row = mix(stretched, mouth, ease(this.progress, SLIDES, 1));
+			const sideways = this._sideways;
+			const tx = sideways ? vertex.ty : vertex.tx;
+			const ty = sideways ? vertex.tx : vertex.ty;
+			const far = this._far;
+			const mouth = this._mouth;
+			const bend = this._bend;
+			const stretched = far + (this._near + (mouth - this._near) * bend - far) * (this._down ? ty : 1 - ty);
+			const row = stretched + (mouth - stretched) * this._slide;
 			const narrow = bend * ease((row - far) / (mouth - far), 0, 1);
+			const column = (this._ax + tx * this._aw + (this._ix + tx * this._iw - (this._ax + tx * this._aw)) * narrow - this._ax) / this._aw;
+			const line = (row - this._ay) / this._ah;
 
-			const column = (mix(x + tx * windowWidth, icon.x + tx * icon.width, narrow) - x) / windowWidth;
-			const line = (row - y) / windowHeight;
-
-			vertex.x = (this._sideways ? line : column) * width;
-			vertex.y = (this._sideways ? column : line) * height;
+			vertex.x = (sideways ? line : column) * width;
+			vertex.y = (sideways ? column : line) * height;
 		}
 
 		// This kind of effect tests against a depth buffer that GNOME 51 leaves unset, and would draw nothing.
@@ -134,6 +161,7 @@ export class MagicLamp {
 			effect.progress = mix(from, to, timeline.get_progress());
 			// What is left behind the icon in the end.
 			actor.opacity = 255 * (1 - ease(effect.progress, 0.85, 1));
+			effect.prepare();
 			effect.invalidate();
 			global.stage.queue_redraw();
 		};

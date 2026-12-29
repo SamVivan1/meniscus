@@ -227,6 +227,14 @@ const Board = GObject.registerClass({
 	}
 
 	_arrange(added = []) {
+		const layoutKey = `${this.pinned.map(i => i.address).join(',')}|${this.others.map(i => i.address).join(',')}|${this._dragged?.item.address ?? ''}`;
+
+		if (added.length === 0 && layoutKey === this._lastLayoutKey) {
+			return;
+		}
+
+		this._lastLayoutKey = layoutKey;
+
 		const places = board(this.pinned.length, this.others.length, this._sizes);
 		// Nobody sees it get in place.
 		const duration = this.mapped ? SLIDE : 0;
@@ -361,7 +369,10 @@ export class Tray {
 	}
 
 	_showInBar(items) {
-		if (items.length !== this._buttons.length || items.some((item, index) => item !== this._buttons[index].item)) {
+		const changed = items.length !== this._buttons.length
+			|| items.some((item, index) => item !== this._buttons[index].item);
+
+		if (changed) {
 			this._buttons.forEach(button => button.destroy());
 			this._buttons = items.map(item => {
 				const button = this._createButton(item, { style_class: 'glass-tray-pin' });
@@ -373,7 +384,10 @@ export class Tray {
 		}
 
 		this._buttons.forEach(button => button.update());
-		this._fold.queue_relayout();
+
+		if (changed) {
+			this._fold.queue_relayout();
+		}
 	}
 
 	_save() {

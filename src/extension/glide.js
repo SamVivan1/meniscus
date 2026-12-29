@@ -14,6 +14,7 @@ import { GlassPane } from './pane.js';
 const ROWS = ['glass-row', 'glass-tray-cell'];
 const BOXES = ['popup-menu-content', 'quick-toggle-menu'];
 const [FADE_IN, FADE_OUT] = [120, 260];
+const ORIGIN_3D = new Graphene.Point3D();
 
 const isRow = actor => actor instanceof PopupBaseMenuItem || ROWS.some(name => actor.has_style_class_name?.(name));
 const isChosen = row => row instanceof PopupBaseMenuItem ? row.active : row.hover || row.has_key_focus();
@@ -43,13 +44,25 @@ const Glide = GObject.registerClass(
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 			this._springs = [0, 0, 0, 0].map(value => new Spring(value, 420, 0.72));
 			// Below the rows, on top of the glass.
+			let hostAlive = true;
+			host.connectObject('destroy', () => {
+				hostAlive = false;
+			}, this);
 			host.insert_child_at_index(this, host.get_first_child() instanceof GlassPane ? 1 : 0);
 			host.add_style_class_name('glass-gliding');
 			this._timeline = new Clutter.Timeline({ actor: this._drop, duration: 1000, repeat_count: -1 });
 			this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
 			this.connect('destroy', () => {
 				this._timeline.stop();
-				host.remove_style_class_name('glass-gliding');
+				if (hostAlive) {
+					hostAlive = false;
+					try {
+						host.disconnectObject(this);
+					} catch {}
+					try {
+						host.remove_style_class_name('glass-gliding');
+					} catch {}
+				}
 			});
 		}
 
@@ -81,7 +94,10 @@ const Glide = GObject.registerClass(
 			if (row) {
 				const radius = row.get_theme_node().get_border_radius(St.Corner.TOPLEFT) / this._scale;
 
-				this._drop.style = `border-radius: ${radius}px;`;
+				if (radius !== this._lastRadius) {
+					this._lastRadius = radius;
+					this._drop.style = `border-radius: ${radius}px;`;
+				}
 
 				if (this._drop.opacity === 0 || !motionAllowed()) {
 					this._aim();
@@ -122,14 +138,28 @@ const Glide = GObject.registerClass(
 		/** To where the row is now, which may be moving itself. */
 		_aim() {
 			const row = this._row;
+			const parent = this.get_parent();
+
+			if (!row || !parent) {
+				return;
+			}
+
 			// Also where a list between the two has scrolled to.
-			const { x, y } = row.apply_relative_transform_to_point(this.get_parent(), new Graphene.Point3D());
+			const { x, y } = row.apply_relative_transform_to_point(parent, ORIGIN_3D);
 			const width = row.allocation.get_width() * row.scale_x;
 			const height = row.allocation.get_height() * row.scale_y;
-			const place = [x, y, width, height];
+
+			if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
+				return;
+			}
+
+			const springs = this._springs;
 
 			this._setBaseSize(width, height);
-			this._springs.forEach((spring, index) => (spring.target = place[index]));
+			springs[0].target = x;
+			springs[1].target = y;
+			springs[2].target = width;
+			springs[3].target = height;
 		}
 
 		_tick(seconds) {
@@ -137,10 +167,21 @@ const Glide = GObject.registerClass(
 				this._aim();
 			}
 
-			this._springs.forEach(spring => spring.step(seconds));
+			const springs = this._springs;
+			let allRest = true;
+
+			for (let i = 0; i < 4; i++) {
+				const spring = springs[i];
+
+				spring.step(seconds);
+
+				if (!spring.rests(0.1)) {
+					allRest = false;
+				}
+			}
 
 			// While a row is lit it stays awake only as long as something moves.
-			if (this._springs.every(spring => spring.rests(0.1)) && !this._row?.get_transition('translation-y')) {
+			if (allRest && !this._row?.get_transition('translation-y')) {
 				this._timeline.stop();
 			}
 
@@ -155,9 +196,20 @@ const Glide = GObject.registerClass(
 		}
 
 		_draw() {
-			const [x, y, width, height] = this._springs.map(spring => spring.value);
+			const springs = this._springs;
+			const x = springs[0].value;
+			const y = springs[1].value;
+			const width = springs[2].value;
+			const height = springs[3].value;
+
+			if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(width) || !Number.isFinite(height)) {
+				return;
+			}
+
 			// Longer the faster it goes, like a drop.
-			const [longer, higher] = this._springs.map(spring => Math.min(12 * this._scale, Math.abs(spring.velocity) / 90));
+			const maxStretch = 12 * this._scale;
+			const longer = Math.min(maxStretch, Math.abs(springs[2].velocity) / 90);
+			const higher = Math.min(maxStretch, Math.abs(springs[3].velocity) / 90);
 			const baseWidth = this._baseWidth || Math.max(1, width);
 			const baseHeight = this._baseHeight || Math.max(1, height);
 
@@ -183,11 +235,23 @@ export class Glides {
 	}
 
 	destroy() {
-		global.stage.disconnectObject(this);
-		this._rows.forEach(row => row.disconnectObject(this));
+		try {
+			global.stage.disconnectObject(this);
+		} catch {}
+		const rows = [...this._rows];
 		this._rows.clear();
-		[...this._glides.values()].forEach(glide => glide.destroy());
+		rows.forEach(row => {
+			try {
+				row.disconnectObject(this);
+			} catch {}
+		});
+		const glides = [...this._glides.values()];
 		this._glides.clear();
+		glides.forEach(glide => {
+			try {
+				glide.destroy();
+			} catch {}
+		});
 	}
 
 	get hasActive() {
@@ -212,6 +276,14 @@ export class Glides {
 
 		const row = actor;
 		const sync = () => this._sync(row);
+		const cachedHost = hostOf(row);
+		const wake = () => {
+			const glide = this._glides.get(cachedHost ?? hostOf(row));
+
+			if (glide?.row === row) {
+				glide.wake();
+			}
+		};
 
 		this._rows.add(row);
 		row.connectObject(
@@ -220,8 +292,8 @@ export class Glides {
 			'key-focus-out', sync,
 			// Its page made way for another one.
 			'notify::mapped', sync,
-			'notify::allocation', () => this._glides.get(hostOf(row))?.wake(),
-			'notify::translation-y', () => this._glides.get(hostOf(row))?.wake(),
+			'notify::allocation', wake,
+			'notify::translation-y', wake,
 			'destroy', () => {
 				this._rows.delete(row);
 				this._glides.forEach(glide => glide.row === row && glide.go(null));

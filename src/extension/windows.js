@@ -46,14 +46,16 @@ const WindowPane = GObject.registerClass(
 				this._frost.clear_effects();
 				this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
 			} else {
-				if (wallpaper) {
-					this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
-				}
-
 				this._backdrop.add_child(new Clutter.Clone({ source: Main.layoutManager._backgroundGroup }));
 			}
 
 			this._baseCount = this._backdrop.get_n_children();
+			this._lastPosX = NaN;
+			this._lastPosY = NaN;
+			this._lastW = NaN;
+			this._lastH = NaN;
+			this._lastSolidStyle = null;
+			this.connect('destroy', () => this._clones.clear());
 			actor.insert_child_at_index(this, 0);
 		}
 
@@ -81,13 +83,31 @@ const WindowPane = GObject.registerClass(
 			const [x, y] = [frame.x + left, frame.y + top];
 			const [width, height] = [frame.width - left - right, frame.height - top - bottom];
 
-			this.set_position(x - this._actor.x, y - this._actor.y);
-			this.set_size(width, height);
+			const posX = x - this._actor.x;
+			const posY = y - this._actor.y;
+
+			if (posX !== this._lastPosX || posY !== this._lastPosY) {
+				this._lastPosX = posX;
+				this._lastPosY = posY;
+				this.set_position(posX, posY);
+			}
+
+			if (width !== this._lastW || height !== this._lastH) {
+				this._lastW = width;
+				this._lastH = height;
+				this.set_size(width, height);
+			}
 
 			// The app stays see-through under High Contrast, so it gets a plain backing instead.
 			if (this._solid) {
 				this._lens.hide();
-				this.style = `background-color: ${this._dark ? '#1e1e1e' : '#ffffff'}; border-radius: ${this._radius / this._scale}px;`;
+				const nextStyle = `background-color: ${this._dark ? '#1e1e1e' : '#ffffff'}; border-radius: ${this._radius / this._scale}px;`;
+
+				if (nextStyle !== this._lastSolidStyle) {
+					this._lastSolidStyle = nextStyle;
+					this.style = nextStyle;
+				}
+
 				return;
 			}
 
@@ -126,7 +146,15 @@ const WindowPane = GObject.registerClass(
 					this._backdrop.set_child_at_index(clone, index);
 				}
 
-				clone.set_position(actor.x + surface.x, actor.y + surface.y);
+				const cx = actor.x + surface.x;
+				const cy = actor.y + surface.y;
+
+				if (cx !== clone._lastX || cy !== clone._lastY) {
+					clone._lastX = cx;
+					clone._lastY = cy;
+					clone.set_position(cx, cy);
+				}
+
 				index++;
 			}
 		}
@@ -273,16 +301,22 @@ export class WindowGlass {
 		this._solid = solid;
 		this._frugal = frugal;
 
-		if (!solid) {
-			this._wallpaper = new BlurredWallpaper(frugal ? BLUR_RADIUS : 0, 1);
+		if (!solid && frugal) {
+			this._wallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
 			this._wallpaper.hide();
 			Main.uiGroup.insert_child_at_index(this._wallpaper, 0);
 		}
 
 		// Window actor -> its pane, or null while it has none.
 		this._panes = new Map();
+		this._paneCount = 0;
+		this._probing = new Set();
+		this._reprobe = new Set();
 		this._tintCache = new Map();
 		this._timeouts = new Set();
+		this._actorTimers = new Map();
+		this._behind = [];
+		perf.onStateChange(this, () => this._queueSync());
 
 		global.display.connectObject(
 			'window-created', (_display, window) => this._watch(window.get_compositor_private()),
@@ -321,10 +355,14 @@ export class WindowGlass {
 	}
 
 	destroy() {
+		perf.disconnectOwner(this);
 		global.display.disconnectObject(this);
 		St.Settings.get().disconnectObject(this);
 		this._timeouts.forEach(id => GLib.source_remove(id));
 		this._timeouts.clear();
+		this._actorTimers.clear();
+		this._probing.clear();
+		this._reprobe.clear();
 
 		if (this._laterId) {
 			global.compositor.get_laters().remove(this._laterId);
@@ -342,6 +380,8 @@ export class WindowGlass {
 
 		this._dragged = null;
 		this._panes = null;
+		this._paneCount = 0;
+		this._behind = [];
 		this._tintCache.clear();
 		this._wallpaper?.destroy();
 		this._wallpaper = null;
@@ -361,13 +401,52 @@ export class WindowGlass {
 		}
 	}
 
-	_later(delay, callback) {
+	_later(delay, callback, actor = null) {
 		const id = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, delay, () => {
 			this._timeouts.delete(id);
+
+			if (actor) {
+				const set = this._actorTimers.get(actor);
+
+				if (set) {
+					set.delete(id);
+
+					if (set.size === 0) {
+						this._actorTimers.delete(actor);
+					}
+				}
+			}
+
 			callback();
 		});
 
 		this._timeouts.add(id);
+
+		if (actor) {
+			let set = this._actorTimers.get(actor);
+
+			if (!set) {
+				set = new Set();
+				this._actorTimers.set(actor, set);
+			}
+
+			set.add(id);
+		}
+	}
+
+	_clearActorTimers(actor) {
+		const set = this._actorTimers.get(actor);
+
+		if (!set) {
+			return;
+		}
+
+		for (const id of set) {
+			this._timeouts.delete(id);
+			GLib.source_remove(id);
+		}
+
+		this._actorTimers.delete(actor);
 	}
 
 	_watch(actor) {
@@ -387,16 +466,27 @@ export class WindowGlass {
 			'first-frame', () => this._probe(actor),
 			'notify::visible', () => this._queueSync(),
 			'destroy', () => {
+				this._clearActorTimers(actor);
+				this._probing.delete(actor);
+				this._reprobe.delete(actor);
 				this._unwatch(actor);
+
+				if (this._panes.get(actor)) {
+					this._paneCount = Math.max(0, this._paneCount - 1);
+				}
+
 				this._panes.delete(actor);
 				this._queueSync();
 			}, this);
-		this._probe(actor);
+
+		if (actor.get_texture()) {
+			this._probe(actor);
+		}
 
 		// Some apps map their window first and fill it later.
 		if (WINDOWS.includes(window.window_type)) {
 			for (const delay of [1200, 5000]) {
-				this._later(delay, () => this._panes.has(actor) && !this._panes.get(actor) && this._probe(actor));
+				this._later(delay, () => this._panes.has(actor) && !this._panes.get(actor) && this._probe(actor), actor);
 			}
 		}
 	}
@@ -407,41 +497,73 @@ export class WindowGlass {
 	}
 
 	async _probe(actor) {
+		if (!this._panes?.has(actor)) {
+			return;
+		}
+
+		if (this._probing.has(actor)) {
+			this._reprobe.add(actor);
+			return;
+		}
+
 		const window = actor.meta_window;
 
 		if (![...WINDOWS, ...POPUPS].includes(window?.window_type)) {
 			return;
 		}
 
-		const isPopup = POPUPS.includes(window.window_type);
-		const cacheKey = isPopup && window.wm_class
-			? `${window.wm_class}\0${window.get_gtk_application_id?.() ?? ''}\0${window.window_type}` : null;
-		let dark = null;
-		let insets = null;
+		this._probing.add(actor);
 
 		try {
-			dark = cacheKey && this._tintCache.has(cacheKey)
-				? this._tintCache.get(cacheKey) : await readTint(actor);
+			const isPopup = POPUPS.includes(window.window_type);
+			const cacheKey = isPopup && window.wm_class
+				? `${window.wm_class}\0${window.get_gtk_application_id?.() ?? ''}\0${window.window_type}` : null;
+			let dark = null;
+			let insets = null;
 
-			if (cacheKey && dark !== null) {
-				this._tintCache.set(cacheKey, dark);
+			try {
+				dark = cacheKey && this._tintCache.has(cacheKey)
+					? this._tintCache.get(cacheKey) : await readTint(actor);
+
+				if (cacheKey && dark !== null) {
+					this._tintCache.set(cacheKey, dark);
+				}
+
+				if (dark !== null) {
+					insets = isPopup ? await readInsets(actor) : NO_INSETS;
+				}
+			} catch (error) {
+				console.warn(`glass-surfaces: no glass for ${window?.wm_class}: ${error.message}`);
 			}
 
-			if (dark !== null) {
-				insets = isPopup ? await readInsets(actor) : NO_INSETS;
+			// Closed, or the extension turned off, in the meantime.
+			if (!this._panes?.has(actor)) {
+				return;
 			}
-		} catch (error) {
-			console.warn(`glass-surfaces: no glass for ${window?.wm_class}: ${error.message}`);
-		}
 
-		// Closed, or the extension turned off, in the meantime.
-		if (!this._panes?.has(actor)) {
-			return;
-		}
+			const previous = this._panes.get(actor);
 
-		this._panes.get(actor)?.destroy();
-		this._panes.set(actor, dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper, this._frugal));
-		this._queueSync();
+			if (previous) {
+				previous.destroy();
+				this._paneCount = Math.max(0, this._paneCount - 1);
+			}
+
+			const next = dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper, this._frugal);
+
+			this._panes.set(actor, next);
+
+			if (next) {
+				this._paneCount++;
+			}
+
+			this._queueSync();
+		} finally {
+			this._probing.delete(actor);
+
+			if (this._reprobe.delete(actor) && this._panes?.has(actor)) {
+				this._probe(actor);
+			}
+		}
 	}
 
 	// Once per frame at most, however many windows move.
@@ -454,25 +576,58 @@ export class WindowGlass {
 	}
 
 	_sync() {
-		const shown = global.get_window_actors()
-			.filter(actor => actor.visible && !actor.is_destroyed() && !actor.meta_window.minimized)
-			.map(actor => ({ actor, frame: actor.meta_window.get_frame_rect() }));
+		if (!this._paneCount) {
+			return;
+		}
 
-		shown.forEach(({ actor, frame }, index) => {
-			const pane = this._panes.get(actor);
+		const actors = global.get_window_actors();
+		const shown = [];
+
+		for (let i = 0; i < actors.length; i++) {
+			const actor = actors[i];
+
+			if (actor.visible && !actor.is_destroyed() && !actor.meta_window.minimized) {
+				shown.push({ actor, frame: actor.meta_window.get_frame_rect() });
+			}
+		}
+
+		const behind = this._behind;
+
+		for (let index = 0; index < shown.length; index++) {
+			const entry = shown[index];
+			const pane = this._panes.get(entry.actor);
 
 			if (!pane) {
-				return;
+				continue;
+			}
+
+			let covered = entry.actor.meta_window.is_fullscreen();
+
+			if (!covered) {
+				for (let j = index + 1; j < shown.length; j++) {
+					if (contains(shown[j].frame, entry.frame)) {
+						covered = true;
+						break;
+					}
+				}
 			}
 
 			// Behind a window that covers it the glass would cost time and never be seen.
-			pane.visible = !actor.meta_window.is_fullscreen()
-				&& !shown.slice(index + 1).some(({ frame: above }) => contains(above, frame));
+			pane.visible = !covered;
 
 			if (pane.visible) {
-				pane.sync(frame, shown.slice(0, index)
-					.filter(({ frame: below }) => below.overlap(frame)).map(({ actor: below }) => below));
+				behind.length = 0;
+
+				for (let j = 0; j < index; j++) {
+					if (shown[j].frame.overlap(entry.frame)) {
+						behind.push(shown[j].actor);
+					}
+				}
+
+				pane.sync(entry.frame, behind);
 			}
-		});
+		}
+
+		behind.length = 0;
 	}
 }

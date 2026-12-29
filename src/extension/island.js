@@ -44,6 +44,12 @@ const mix = (from, to, part) => from + (to - from) * part;
 const ramp = (value, from, to) => Math.clamp((value - from) / (to - from), 0, 1);
 
 function setToneClass(actor, tone) {
+	if (actor._toneClass === tone) {
+		return;
+	}
+
+	actor._toneClass = tone;
+
 	for (const name of ['good', 'warm', 'hot']) {
 		if (name === tone) {
 			actor.add_style_class_name(name);
@@ -261,39 +267,80 @@ const IslandMorph = GObject.registerClass(
 		}
 
 		setItem(item) {
-			this._icon.gicon = resolveIcon(this._extPath, item.iconName);
-			this._title.text = item.title;
+			let dirty = false;
+			const gicon = resolveIcon(this._extPath, item.iconName);
+
+			if (this._icon.gicon !== gicon) {
+				this._icon.gicon = gicon;
+				dirty = true;
+			}
+
+			if (this._title.text !== item.title) {
+				this._title.text = item.title;
+				dirty = true;
+			}
 
 			const disconnected = item.state === 'disconnected';
 
 			setToneClass(this, disconnected ? 'hot' : null);
 
 			if (disconnected) {
-				this._status.text = 'Disconnected';
-				this._status.visible = true;
-			} else {
+				if (this._status.text !== 'Disconnected') {
+					this._status.text = 'Disconnected';
+					dirty = true;
+				}
+
+				if (!this._status.visible) {
+					this._status.visible = true;
+					dirty = true;
+				}
+			} else if (this._status.visible) {
 				this._status.visible = false;
+				dirty = true;
 			}
 
-			this.setBattery(item.battery, disconnected);
-			this._compact.visible = true;
-			this.queue_relayout();
+			if (this.setBattery(item.battery, disconnected, false)) {
+				dirty = true;
+			}
+
+			if (!this._compact.visible) {
+				this._compact.visible = true;
+				dirty = true;
+			}
+
+			if (dirty) {
+				this.queue_relayout();
+			}
 		}
 
-		setBattery(percentage, disconnected = false) {
+		setBattery(percentage, disconnected = false, relayout = true) {
 			const hasBattery = !disconnected && Number.isFinite(percentage);
+			let dirty = false;
 
-			this._batteryBox.visible = hasBattery;
+			if (this._batteryBox.visible !== hasBattery) {
+				this._batteryBox.visible = hasBattery;
+				dirty = true;
+			}
 
 			if (hasBattery) {
 				const rounded = Math.max(0, Math.min(100, Math.round(percentage)));
+				const text = `${rounded}%`;
 
 				this._batteryRing.setPercentage(rounded);
-				this._batteryLabel.text = `${rounded}%`;
+
+				if (this._batteryLabel.text !== text) {
+					this._batteryLabel.text = text;
+					dirty = true;
+				}
+
 				setToneClass(this._batteryBox, batteryTone(rounded));
 			}
 
-			this.queue_relayout();
+			if (dirty && relayout) {
+				this.queue_relayout();
+			}
+
+			return dirty;
 		}
 
 		setOpen(open, immediate = false) {
@@ -534,20 +581,8 @@ const UnifiedIsland = GObject.registerClass({
 		this.add_child(this._body);
 
 		// Add above panelBox so the expanded island cleanly consumes the top-bar clock slot.
+		// GlassPane is created lazily on first open() so zero idle clones/blur/lens exist.
 		Main.layoutManager.uiGroup.add_child(this);
-
-		if (!St.Settings.get().high_contrast) {
-			try {
-				this._pane = new GlassPane(this, { margin: CARD_MARGIN });
-				this._pane.connect('destroy', () => {
-					this._pane = null;
-				});
-				this.insert_child_at_index(this._pane, 0);
-			} catch (error) {
-				console.warn(`glass-surfaces: no glass for Island card: ${error.message}`);
-				this._pane = null;
-			}
-		}
 
 		this.connect('button-release-event', (_actor, event) => {
 			if (event.get_button() !== Clutter.BUTTON_PRIMARY) {
@@ -714,7 +749,25 @@ const UnifiedIsland = GObject.registerClass({
 		this._dateMenu?._glassPillsRedraw?.();
 	}
 
+	_ensurePane() {
+		if (this._pane || St.Settings.get().high_contrast) {
+			return;
+		}
+
+		try {
+			this._pane = new GlassPane(this, { margin: CARD_MARGIN });
+			this._pane.connect('destroy', () => {
+				this._pane = null;
+			});
+			this.insert_child_at_index(this._pane, 0);
+		} catch (error) {
+			console.warn(`glass-surfaces: no glass for Island card: ${error.message}`);
+			this._pane = null;
+		}
+	}
+
 	open(anchor, dateMenu, immediate = false) {
+		this._ensurePane();
 		this._anchor = anchor;
 		this._dateMenu = dateMenu;
 		this._open = true;

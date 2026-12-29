@@ -55,7 +55,9 @@ export const PanelBlur = GObject.registerClass(
 
 			frost.add_constraint(bind(Clutter.BindCoordinate.WIDTH));
 			frost.add_constraint(bind(Clutter.BindCoordinate.HEIGHT, margin * 2));
-			frost.add_effect(blurEffect(PANEL_RADIUS, 1));
+			const effect = blurEffect(PANEL_RADIUS, 1);
+
+			frost.add_effect(effect);
 
 			// Windows move all the time; that must not lay out the bar again.
 			const backdrop = new Clutter.Actor();
@@ -67,12 +69,29 @@ export const PanelBlur = GObject.registerClass(
 			frost.add_child(backdrop);
 			this.add_child(frost);
 
+			let lastTx = NaN;
+			let lastTy = NaN;
 			const place = () => {
-				backdrop.translation_x = -panelBox.allocation.x1;
-				backdrop.translation_y = margin - panelBox.allocation.y1;
+				const tx = -panelBox.allocation.x1;
+				const ty = margin - panelBox.allocation.y1;
+
+				if (tx !== lastTx) {
+					lastTx = tx;
+					backdrop.translation_x = tx;
+				}
+
+				if (ty !== lastTy) {
+					lastTy = ty;
+					backdrop.translation_y = ty;
+				}
 			};
 			const fade = () => {
-				this.opacity = 255 * (1 - Math.min(overview.value, 1));
+				const alpha = 1 - Math.min(overview.value, 1);
+				const active = alpha > 0.001;
+
+				this.opacity = Math.round(255 * alpha);
+				this.visible = active;
+				effect.enabled = active;
 			};
 
 			panelBox.connectObject('notify::allocation', place, this);

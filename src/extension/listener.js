@@ -18,7 +18,8 @@ export class Listener {
 		this._onLevels = onLevels;
 		this._cancellable = new Gio.Cancellable();
 		this._process = Gio.Subprocess.new(COMMAND, Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_SILENCE);
-		this._listen(this._process.get_stdout_pipe()).catch(error => {
+		this._stream = this._process.get_stdout_pipe();
+		this._listen(this._stream).catch(error => {
 			if (!error.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
 				console.warn(`glass-surfaces: listening failed: ${error.message}`);
 			}
@@ -27,6 +28,14 @@ export class Listener {
 
 	stop() {
 		this._cancellable.cancel();
+
+		try {
+			this._stream?.close(null);
+		} catch {
+			// Stream already closed.
+		}
+
+		this._stream = null;
 		this._process.force_exit();
 	}
 
@@ -45,7 +54,12 @@ export class Listener {
 				return;
 			}
 
-			this._onLevels(bands.read(new Int16Array(bytes.toArray().slice().buffer, 0, bytes.get_size() >> 1)));
+			const raw = bytes.toArray();
+			const samples = (raw.byteOffset & 1) === 0
+				? new Int16Array(raw.buffer, raw.byteOffset, raw.byteLength >> 1)
+				: new Int16Array(raw.slice().buffer, 0, raw.byteLength >> 1);
+
+			this._onLevels(bands.read(samples));
 		}
 	}
 }

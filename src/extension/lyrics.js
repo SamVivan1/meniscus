@@ -6,11 +6,13 @@ import Soup from 'gi://Soup';
 import { parseLyrics } from './lrc.js';
 
 const SERVICE = 'https://lrclib.net/api/get';
+const DECODER = new TextDecoder();
+let session = null;
 
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
 Gio._promisify(Soup.Session.prototype, 'send_and_read_async');
 
-const decode = bytes => new TextDecoder().decode(bytes);
+const decode = bytes => DECODER.decode(bytes);
 
 async function besideFile(url, cancellable) {
 	if (!url.startsWith('file://')) {
@@ -36,7 +38,9 @@ async function online({ title, artist, album, length }, cancellable) {
 		...album && { album_name: album }, ...length && { duration: String(Math.round(length)) },
 	};
 	const message = Soup.Message.new_from_encoded_form('GET', SERVICE, Soup.form_encode_hash(query));
-	const session = new Soup.Session({ user_agent: 'glass-surfaces', timeout: 10 });
+
+	session ??= new Soup.Session({ user_agent: 'glass-surfaces', timeout: 10 });
+
 	const bytes = await session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, cancellable);
 
 	if (message.status_code !== Soup.Status.OK) {

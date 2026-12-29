@@ -73,7 +73,11 @@ export async function loadCover(url, cancellable) {
 
 		return null;
 	} finally {
-		file.delete(null);
+		try {
+			file.delete(null);
+		} catch {
+			// Already gone.
+		}
 	}
 }
 
@@ -92,7 +96,10 @@ export const Cover = GObject.registerClass(
 			this._picture = new St.DrawingArea({ x_expand: true, y_expand: true });
 			this._picture.connect('repaint', () => this._paint());
 			this.child = this._note;
-			this.connect('destroy', () => this._note.get_parent() ? this._picture.destroy() : this._note.destroy());
+			this.connect('destroy', () => {
+				this._surface = null;
+				this._note.get_parent() ? this._picture.destroy() : this._note.destroy();
+			});
 		}
 
 		/** @param {Cairo.ImageSurface | null} surface */

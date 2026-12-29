@@ -210,7 +210,23 @@ export const LiquidDock = GObject.registerClass(
 		// ---- badges ----
 
 		_watchNotifications() {
-			const sync = () => this._box.get_children().forEach(item => this._syncBadge(item));
+			const sync = () => {
+				const counts = new Map();
+
+				for (const source of Main.messageTray.getSources()) {
+					const id = (source.app ?? source._app)?.get_id();
+
+					if (id) {
+						counts.set(id, (counts.get(id) ?? 0) + source.count);
+					}
+				}
+
+				const children = this._box.get_children();
+
+				for (let i = 0; i < children.length; i++) {
+					this._syncBadge(children[i], counts);
+				}
+			};
 			const track = source => {
 				source.connectObject('notify::count', sync, this._root);
 				sync();
@@ -223,17 +239,26 @@ export const LiquidDock = GObject.registerClass(
 			Main.messageTray.getSources().forEach(track);
 		}
 
-		_syncBadge(item) {
+		_syncBadge(item, counts = null) {
 			const app = item.child?.app;
 
 			if (!app || !this._settings.get_boolean('show-badges')) {
 				return;
 			}
 
-			// The two notification services of the Shell name their app differently.
-			const count = Main.messageTray.getSources()
-				.filter(source => (source.app ?? source._app)?.get_id() === app.get_id())
-				.reduce((sum, source) => sum + source.count, 0);
+			const appId = app.get_id();
+			let count = 0;
+
+			if (counts) {
+				count = counts.get(appId) ?? 0;
+			} else {
+				// The two notification services of the Shell name their app differently.
+				for (const source of Main.messageTray.getSources()) {
+					if ((source.app ?? source._app)?.get_id() === appId) {
+						count += source.count;
+					}
+				}
+			}
 
 			if (!item._badge) {
 				item._badge = new St.Label({
@@ -244,7 +269,12 @@ export const LiquidDock = GObject.registerClass(
 				item.child._iconContainer.add_child(item._badge);
 			}
 
-			item._badge.text = count > 99 ? '99+' : `${count}`;
+			const nextText = count > 99 ? '99+' : `${count}`;
+
+			if (item._badge.text !== nextText) {
+				item._badge.text = nextText;
+			}
+
 			item._badge.visible = count > 0;
 		}
 
@@ -630,54 +660,103 @@ export const LiquidDock = GObject.registerClass(
 				}
 			}
 
-			const springs = [[shown, 0.001], [focus, 0.001], [dropAt, 0.1], [dropRise, 0.05], [dropSize, 0.002]];
+			const step = spring => (still ? spring.settle() : spring.step(seconds));
+			let rests = true;
 
-			for (const entry of row) {
+			step(shown);
+			step(focus);
+			step(dropAt);
+			step(dropRise);
+			step(dropSize);
+
+			if (!shown.rests(0.001)) {
+				rests = false;
+			}
+
+			if (!focus.rests(0.001)) {
+				rests = false;
+			}
+
+			if (!dropAt.rests(0.1)) {
+				rests = false;
+			}
+
+			if (!dropRise.rests(0.05)) {
+				rests = false;
+			}
+
+			if (!dropSize.rests(0.002)) {
+				rests = false;
+			}
+
+			let hopping = false;
+
+			for (let i = 0; i < row.length; i++) {
+				const entry = row[i];
 				const { scale, jump } = this._motion(entry.item);
 				const reached = !liquid || spread >= 1 || Math.abs(entry.center - middle) < spread * half;
 
 				scale.target = reached
 					? 1 + (follows ? this._grow * bell(entry.center - this._pointer, REACH * pitch) : 0)
 					: 0;
-				springs.push([scale, 0.001], [jump, 0.05]);
+				step(scale);
+				step(jump);
+
+				// Every spring has to be asked, and before drawing, because resting also puts it on its target.
+				if (!scale.rests(0.001)) {
+					rests = false;
+				}
+
+				if (!jump.rests(0.05)) {
+					rests = false;
+				}
+
+				if (this._stepHop(entry.item, seconds, still)) {
+					hopping = true;
+				}
+
+				entry.scale = entry.item.child ? Math.max(0, scale.value) : 1;
 			}
 
-			springs.forEach(([spring]) => (still ? spring.settle() : spring.step(seconds)));
-
-			// Every spring has to be asked, and before drawing, because resting also puts it on its target.
-			const hopping = row.map(({ item }) => this._stepHop(item, seconds, still)).some(Boolean);
-			const rests = springs.map(([spring, precision]) => spring.rests(precision)).every(Boolean) && !hopping;
-
-			for (const entry of row) {
-				entry.scale = entry.item.child ? Math.max(0, this._motion(entry.item).scale.value) : 1;
+			if (hopping) {
+				rests = false;
 			}
 
 			const { offsets, left, right } = wave(row, this._pointer, focus.value);
 			const away = (1 - shown.value) * (this._vertical ? this.width : this.height);
-			const [offsetX, offsetY] = this._out.map(part => part * away);
+			const offsetX = this._out[0] * away;
+			const offsetY = this._out[1] * away;
 
 			this.translation_x = offsetX;
 			this.translation_y = offsetY;
-			row.forEach((entry, index) => this._place(entry, offsets[index]));
+
+			for (let i = 0; i < row.length; i++) {
+				this._place(row[i], offsets[i]);
+			}
 
 			if (this._pane) {
-				const thickness = this._vertical ? glass.get_width() : glass.get_height();
+				const vertical = this._vertical;
+				const thickness = vertical ? glass.get_width() : glass.get_height();
 				const size = radius * Math.max(0, dropSize.value);
 				// Along the dock, and towards the edge of the screen.
-				const vector = (along, across) => this._vertical ? [across * this._out[0], along] : [along, across];
-				const [shiftX, shiftY] = vector((right - left) / 2, 0);
-				// Never shorter than a drop.
-				const [growX, growY] = vector(Math.max((left + right) / 2, thickness / 2 - half), 0);
-				const [dropX, dropY] = vector(dropAt.value - middle, size - thickness / 2 - dropRise.value * this._scale);
-				const [stretchX, stretchY] = vector(Math.min(Math.abs(dropAt.velocity) / (3000 * this._scale), 0.35), 0);
+				const outX = this._out[0];
+				const shiftAlong = (right - left) / 2;
+				const growAlong = Math.max((left + right) / 2, thickness / 2 - half);
+				const dropAlong = dropAt.value - middle;
+				const dropAcross = size - thickness / 2 - dropRise.value * this._scale;
+				const stretchAlong = Math.min(Math.abs(dropAt.velocity) / (3000 * this._scale), 0.35);
 
 				this._pane.setShape({
-					glass_shift_x: shiftX, glass_shift_y: shiftY,
-					glass_grow_x: growX, glass_grow_y: growY,
+					glass_shift_x: vertical ? 0 : shiftAlong,
+					glass_shift_y: vertical ? shiftAlong : 0,
+					glass_grow_x: vertical ? 0 : growAlong,
+					glass_grow_y: vertical ? growAlong : 0,
 					glass_shadow: 0.3,
-					drop_x: dropX, drop_y: dropY,
+					drop_x: vertical ? dropAcross * outX : dropAlong,
+					drop_y: vertical ? dropAlong : dropAcross,
 					drop_radius: size,
-					drop_stretch_x: stretchX, drop_stretch_y: stretchY,
+					drop_stretch_x: vertical ? 0 : stretchAlong,
+					drop_stretch_y: vertical ? stretchAlong : 0,
 				}, offsetY, offsetX);
 			}
 
@@ -706,7 +785,10 @@ export const LiquidDock = GObject.registerClass(
 		}
 
 		_place({ item, scale }, offset) {
-			item[this._vertical ? 'translation_y' : 'translation_x'] = offset;
+			if (offset !== item._lastOffset) {
+				item._lastOffset = offset;
+				item[this._vertical ? 'translation_y' : 'translation_x'] = offset;
+			}
 
 			if (!item.child) {
 				return;
@@ -730,17 +812,34 @@ export const LiquidDock = GObject.registerClass(
 			const foot = 0.5 - child._footPadding / size;
 			const jump = this._motion(item).jump.value
 				- (item._hopping === undefined ? 0 : hop(item._hopping, HOP_TIME) * HOP_HEIGHT * this.iconSize * this._scale);
+			const pivotX = 0.5 + x * foot;
+			const pivotY = 0.5 + y * foot;
 
-			child.set_pivot_point(0.5 + x * foot, 0.5 + y * foot);
-			child.set_scale(scale, scale);
-			child.translation_x = x * jump;
-			child.translation_y = y * jump;
+			if (pivotX !== child._lastPivotX || pivotY !== child._lastPivotY) {
+				child._lastPivotX = pivotX;
+				child._lastPivotY = pivotY;
+				child.set_pivot_point(pivotX, pivotY);
+			}
+
+			if (scale !== child._lastScale) {
+				child._lastScale = scale;
+				child.set_scale(scale, scale);
+			}
+
+			if (jump !== child._lastJump) {
+				child._lastJump = jump;
+				child.translation_x = x * jump;
+				child.translation_y = y * jump;
+			}
 
 			if (item.label) {
 				const grown = Math.max(0, scale - 1) * size;
 
-				item.label.translation_x = -x * grown;
-				item.label.translation_y = -y * grown;
+				if (grown !== item._lastLabelGrown) {
+					item._lastLabelGrown = grown;
+					item.label.translation_x = -x * grown;
+					item.label.translation_y = -y * grown;
+				}
 			}
 		}
 

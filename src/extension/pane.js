@@ -94,8 +94,19 @@ export const GlassSheet = GObject.registerClass(
 		/** Looks through to stage position x, y. */
 		_look(x, y, width, height, shape) {
 			// Translation, not position: this runs while the stage is being laid out.
-			this._backdrop.translation_x = this._margin - x;
-			this._backdrop.translation_y = this._margin - y;
+			const tx = this._margin - x;
+			const ty = this._margin - y;
+
+			if (tx !== this._lastTx) {
+				this._lastTx = tx;
+				this._backdrop.translation_x = tx;
+			}
+
+			if (ty !== this._lastTy) {
+				this._lastTy = ty;
+				this._backdrop.translation_y = ty;
+			}
+
 			this._lensEffect.setUniforms({
 				lens_width: width + this._margin * 2,
 				lens_height: height + this._margin * 2,
@@ -129,6 +140,7 @@ export const GlassPane = GObject.registerClass(
 			super._init(margin, blur, {style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
 
 			this._target = target;
+			this._targetAlive = true;
 			this._shape = {};
 			this._offsetX = 0;
 			this._offsetY = 0;
@@ -149,7 +161,10 @@ export const GlassPane = GObject.registerClass(
 			target.connectObject(
 				'notify::allocation', () => this._follow(),
 				'style-changed', () => this._syncStyle(),
-				'destroy', () => this.destroy(),
+				'destroy', () => {
+					this._targetAlive = false;
+					this.destroy();
+				},
 				this);
 			this.connect('notify::mapped', () => {
 				this._watchAncestors();
@@ -188,10 +203,13 @@ export const GlassPane = GObject.registerClass(
 				this._jelly.push(x - y / 2, y - x / 2);
 			}
 
+			const changed = allocation.x1 !== this._box.x1 || allocation.y1 !== this._box.y1
+				|| allocation.x2 !== this._box.x2 || allocation.y2 !== this._box.y2;
+
 			this._box = allocation;
 
 			// Siblings may be laid out before the target, and some targets lay out only the children they know.
-			if (this.get_parent()) {
+			if (changed && this.get_parent()) {
 				this.allocate(this._box);
 			}
 		}
@@ -233,7 +251,13 @@ export const GlassPane = GObject.registerClass(
 			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
 			this._radius = node.get_border_radius(St.Corner.TOPLEFT);
 			// CSS lengths get scaled again. On the pane, not the target: there it would dim the glass.
-			this.style = `border-radius: ${this._radius / this._scale}px;`;
+			const nextStyle = `border-radius: ${this._radius / this._scale}px;`;
+
+			if (nextStyle !== this._lastStyle) {
+				this._lastStyle = nextStyle;
+				this.style = nextStyle;
+			}
+
 			this._queueGeometry();
 		}
 
@@ -299,11 +323,25 @@ export const GlassPane = GObject.registerClass(
 
 			this._jelly?.destroy();
 			this._jelly = null;
-			this._ancestors.forEach(actor => actor.disconnectObject(this._backdrop));
+			this._box = null;
+			this._shape = null;
+			this._ancestors.forEach(actor => {
+				try {
+					actor.disconnectObject(this._backdrop);
+				} catch {}
+			});
 			this._ancestors = [];
-			Main.layoutManager.overviewGroup.disconnectObject(this);
-			this._target.disconnectObject(this);
-			this._target.remove_style_class_name('glass-surface');
+			try {
+				Main.layoutManager.overviewGroup.disconnectObject(this);
+			} catch {}
+			if (this._targetAlive) {
+				try {
+					this._target.disconnectObject(this);
+				} catch {}
+				try {
+					this._target.remove_style_class_name('glass-surface');
+				} catch {}
+			}
 		}
 	}
 );

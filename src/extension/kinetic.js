@@ -143,7 +143,10 @@ export class KineticMotion {
 			jelly.destroy();
 		});
 		this._jellies.clear();
-		this._borrowed.forEach(jelly => jelly.stop());
+		this._borrowed.forEach(jelly => {
+			jelly._actor?.disconnectObject(this._borrowed);
+			jelly.stop();
+		});
 		this._borrowed.clear();
 		this._pressed = null;
 	}
@@ -162,8 +165,9 @@ export class KineticMotion {
 		}
 
 		if (known) {
-			if (!this._jellies.has(actor)) {
+			if (!this._jellies.has(actor) && !this._borrowed.has(known)) {
 				this._borrowed.add(known);
+				actor.connectObject('destroy', () => this._borrowed.delete(known), this._borrowed);
 			}
 
 			return known;
@@ -215,7 +219,8 @@ export class KineticMotion {
 		const [x, y] = middle(source);
 
 		for (const actor of neighbours) {
-			const [right, down] = [middle(actor)[0] - x, middle(actor)[1] - y];
+			const [ax, ay] = middle(actor);
+			const [right, down] = [ax - x, ay - y];
 			const distance = Math.hypot(right, down);
 			const force = strength * (1 - distance / (REACH * this.scale)) * this.scale;
 

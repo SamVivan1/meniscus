@@ -47,6 +47,8 @@ export class Melt {
 		const closed = this._closed;
 
 		pointer.disconnectObject(this);
+		this._cachedPane?.disconnectObject(this);
+		this._cachedPane = null;
 		this._rest();
 		delete pointer.glassMargin;
 		delete pointer.open;
@@ -57,6 +59,7 @@ export class Melt {
 
 	_onDestroy() {
 		this._endFg();
+		this._cachedPane = null;
 		this._timeline.stop();
 		this._closed = null;
 		this._pointer = null;
@@ -82,7 +85,22 @@ export class Melt {
 
 	// High Contrast has no glass to shape.
 	get _pane() {
-		return this._menu.box.get_children().find(child => child instanceof GlassPane);
+		if (this._cachedPane) {
+			return this._cachedPane;
+		}
+
+		const pane = this._menu.box.get_children().find(child => child instanceof GlassPane) ?? null;
+
+		if (pane) {
+			this._cachedPane = pane;
+			pane.connectObject('destroy', () => {
+				if (this._cachedPane === pane) {
+					this._cachedPane = null;
+				}
+			}, this);
+		}
+
+		return pane;
 	}
 
 	_melts(animate) {

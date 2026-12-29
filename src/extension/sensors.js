@@ -12,6 +12,8 @@ const ADDRESS_SERVICE = 'https://api.ipify.org';
 const ADDRESS_TIME = 3600;
 // Starting nvidia-smi costs far more than reading a file.
 const SMI_TIME = 5;
+const DECODER = new TextDecoder();
+let soupSession = null;
 
 Gio._promisify(Gio.File.prototype, 'enumerate_children_async');
 Gio._promisify(Gio.File.prototype, 'load_contents_async');
@@ -54,13 +56,14 @@ export class Sensors {
 		this._cancellable = new Gio.Cancellable();
 		this._last = new Map();
 		this._smi = { rows: [], time: -Infinity };
+		this._storageFile = Gio.File.new_for_path(this._options.storage || '/');
 		this._readers = {
-			processor: want => this._readProcessor(want),
+			processor: (want, ids) => this._readProcessor(want, ids),
 			graphics: () => this._readGraphics(),
 			memory: () => this._readMemory(),
 			temperature: want => this._readChips('temperature', want),
 			fan: want => this._readChips('fan', want),
-			network: want => this._readNetwork(want),
+			network: (want, ids) => this._readNetwork(want, ids),
 			storage: want => this._readStorage(want),
 			battery: () => this._readBattery(),
 			voltage: want => this._readChips('voltage', want),
@@ -101,7 +104,7 @@ export class Sensors {
 
 		const read = await Promise.all([...wanted].filter(([category]) => this._readers[category]).map(async ([category, ids]) => {
 			try {
-				const rows = await this._readers[category](id => !ids || ids.has(`${category}/${id}`));
+				const rows = await this._readers[category](id => !ids || ids.has(`${category}/${id}`), ids);
 
 				return rows.filter(({ value }) => value !== undefined && !Number.isNaN(value))
 					.map(row => ({ ...row, category, id: `${category}/${row.id}` }));
@@ -124,6 +127,7 @@ export class Sensors {
 		this._cards = cards;
 		this._supplies = supplies;
 		this._policies = policies.filter(name => name.startsWith('policy'));
+		this._nvidiaSmi = GLib.find_program_in_path('nvidia-smi');
 		// A bridge or a tunnel counts what already went through a card.
 		this._links = new Set((await Promise.all(links.map(async name =>
 			(await this._children(`/sys/class/net/${name}/device`)).length ? name : ''))).filter(Boolean));
@@ -175,9 +179,13 @@ export class Sensors {
 		return cards.filter(({ vendor }) => vendor).sort((a, b) => a.bus.localeCompare(b.bus));
 	}
 
-	async _readProcessor(want) {
+	async _readProcessor(want, ids) {
+		const needCores = !ids || [...ids].some(id => id.startsWith('processor/core-'));
+		const statText = await this._text('/proc/stat');
+		const firstEnd = statText.indexOf('\n');
+		const source = needCores || firstEnd === -1 ? statText : statText.slice(0, firstEnd);
 		const before = this._stat;
-		const after = parseStat(await this._text('/proc/stat'));
+		const after = parseStat(source);
 		const fresh = before && now() - before.time < this._patience;
 		const use = name => usage(fresh ? before.cores.get(name) : undefined, after.get(name));
 
@@ -193,11 +201,13 @@ export class Sensors {
 				{ id: 'frequency-top', name: 'Fastest core', kind: 'frequency', value: speeds.length ? Math.max(...speeds) * 1e3 : NaN });
 		}
 
-		for (const name of after.keys()) {
-			const number = Number(name.slice(3));
+		if (needCores) {
+			for (const name of after.keys()) {
+				const number = Number(name.slice(3));
 
-			if (name !== 'cpu') {
-				rows.push({ id: `core-${number}`, name: `Core ${number + 1}`, kind: 'percent', value: use(name), load: true });
+				if (name !== 'cpu') {
+					rows.push({ id: `core-${number}`, name: `Core ${number + 1}`, kind: 'percent', value: use(name), load: true });
+				}
 			}
 		}
 
@@ -276,7 +286,7 @@ export class Sensors {
 	}
 
 	async _readNvidia() {
-		const program = GLib.find_program_in_path('nvidia-smi');
+		const program = this._nvidiaSmi;
 
 		if (program && now() - this._smi.time >= SMI_TIME) {
 			this._smi.time = now();
@@ -292,7 +302,8 @@ export class Sensors {
 		return this._smi.rows;
 	}
 
-	async _readNetwork(want) {
+	async _readNetwork(want, ids) {
+		const needPerLink = !ids || [...ids].some(id => id.endsWith('-download') || id.endsWith('-upload'));
 		const [links, wireless] = await Promise.all([
 			this._text('/proc/net/dev').then(parseNetDev), want('signal') ? this._text('/proc/net/wireless').then(parseWireless) : [],
 		]);
@@ -305,10 +316,13 @@ export class Sensors {
 			{ id: 'received', name: 'Received since the start', kind: 'bytes', value: sum('received') },
 			{ id: 'sent', name: 'Sent since the start', kind: 'bytes', value: sum('sent') },
 			...wireless.slice(0, 1).map(({ signal }) => ({ id: 'signal', name: 'Wi-Fi signal', kind: 'signal', value: signal })),
-			...links.flatMap(({ name, received, sent }) => [
-				rate(`${name}-download`, `${name} download`, received), rate(`${name}-upload`, `${name} upload`, sent),
-			]),
 		];
+
+		if (needPerLink) {
+			for (const { name, received, sent } of links) {
+				rows.push(rate(`${name}-download`, `${name} download`, received), rate(`${name}-upload`, `${name} upload`, sent));
+			}
+		}
 
 		if (this._options.publicAddress && want('address')) {
 			// The others do not wait for the internet.
@@ -327,9 +341,10 @@ export class Sensors {
 		address.time = now();
 
 		try {
-			const session = new Soup.Session({ user_agent: 'glass-surfaces', timeout: 10 });
+			soupSession ??= new Soup.Session({ user_agent: 'glass-surfaces', timeout: 10 });
+
 			const message = Soup.Message.new('GET', ADDRESS_SERVICE);
-			const text = new TextDecoder().decode((await session.send_and_read_async(message, GLib.PRIORITY_DEFAULT, this._cancellable)).toArray());
+			const text = DECODER.decode((await soupSession.send_and_read_async(message, GLib.PRIORITY_DEFAULT, this._cancellable)).toArray());
 
 			address.text = message.status_code === Soup.Status.OK && Gio.InetAddress.new_from_string(text) ? text : 'Unknown';
 		} catch {
@@ -340,7 +355,7 @@ export class Sensors {
 	}
 
 	async _readStorage(want) {
-		const info = await Gio.File.new_for_path(this._options.storage || '/')
+		const info = await this._storageFile
 			.query_filesystem_info_async('filesystem::*', GLib.PRIORITY_DEFAULT, this._cancellable);
 		const size = info.get_attribute_uint64('filesystem::size');
 		const free = info.get_attribute_uint64('filesystem::free');
@@ -401,6 +416,16 @@ export class Sensors {
 
 		this._last.set(key, { value, time });
 
+		if (this._last.size > 200) {
+			const maxAge = this._patience * 2;
+
+			for (const [k, entry] of this._last) {
+				if (time - entry.time > maxAge) {
+					this._last.delete(k);
+				}
+			}
+		}
+
 		return before && time > before.time && time - before.time < this._patience
 			? Math.max(0, (value - before.value) / (time - before.time)) : null;
 	}
@@ -413,7 +438,7 @@ export class Sensors {
 		try {
 			const [contents] = await Gio.File.new_for_path(path).load_contents_async(this._cancellable);
 
-			return new TextDecoder().decode(contents).trim();
+			return DECODER.decode(contents).trim();
 		} catch {
 			// Not on this computer, or gone.
 			return '';

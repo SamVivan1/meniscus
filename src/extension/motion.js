@@ -19,6 +19,7 @@ const DAMPING = 0.55;
 const FADE = 0.14;
 // What the Shell shows of the old size makes room for the new one.
 const CROSSFADE = 150;
+const CENTER_PIVOT = new Graphene.Point({ x: 0.5, y: 0.5 });
 
 /** How far everything swings: 1 as designed, 0 not at all. */
 export const motion = { strength: 1 };
@@ -181,6 +182,9 @@ export class Jelly {
 		jellies.delete(this._actor);
 		this._timeline?.stop();
 		this._timeline = null;
+		this._actor = null;
+		this._onDraw = null;
+		this._pivot = null;
 	}
 
 	_tick(seconds) {
@@ -201,9 +205,20 @@ export class Jelly {
 			}
 		}
 
-		this._springs.forEach(spring => spring.step(seconds));
+		const springs = this._springs;
+		let allRest = !this._fade;
 
-		if (!this._fade && this._springs.map(spring => spring.rests(0.15) && !spring.target).every(Boolean)) {
+		for (let i = 0; i < springs.length; i++) {
+			const spring = springs[i];
+
+			spring.step(seconds);
+
+			if (!spring.rests(0.15) || spring.target) {
+				allRest = false;
+			}
+		}
+
+		if (allRest) {
 			this.stop();
 		} else {
 			this._draw();
@@ -217,7 +232,7 @@ export class Jelly {
 
 		// An animation of the Shell, or of another extension, goes first.
 		if (this._swells && width && height && !this._actor.get_transition('scale-x')) {
-			this._actor.pivot_point = new Graphene.Point({ x: 0.5, y: 0.5 });
+			this._actor.pivot_point = CENTER_PIVOT;
 			this._actor.set_scale(1 + 2 * x / width, 1 + 2 * y / height);
 		}
 
@@ -306,7 +321,10 @@ export class WindowMotion {
 		const jelly = new Jelly(actor, 14 * this._scale);
 
 		this._jellies.set(actor, jelly);
-		actor.connectObject('destroy', () => this._jellies.delete(actor), this);
+		actor.connectObject('destroy', () => {
+			actor.meta_window?.disconnectObject(this);
+			this._jellies.delete(actor);
+		}, this);
 
 		if (popup) {
 			actor.connectObject('first-frame', () => jelly.spring(-7 * this._scale, -10 * this._scale), this);
@@ -382,10 +400,10 @@ export class WindowMotion {
 			return;
 		}
 
-		const { x, y } = window.get_frame_rect();
-		const [right, down] = [Math.abs(x - this._spot.x), Math.abs(y - this._spot.y)];
+		const rect = window.get_frame_rect();
+		const [right, down] = [Math.abs(rect.x - this._spot.x), Math.abs(rect.y - this._spot.y)];
 
-		this._spot = window.get_frame_rect();
+		this._spot = rect;
 
 		const actor = window.get_compositor_private();
 

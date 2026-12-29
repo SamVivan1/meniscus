@@ -181,8 +181,31 @@ function getSnippet() {
 const AmbientEffect = GObject.registerClass(
 	class GlassSurfacesAmbientEffect extends Clutter.OffscreenEffect {
 		setUniforms(uniforms) {
-			this._uniforms = uniforms;
-			this.queue_repaint();
+			if (!this._uniformMap) {
+				this._uniformMap = new Map();
+				this._uniformList = [];
+			}
+
+			let changed = false;
+
+			for (const name in uniforms) {
+				const value = uniforms[name];
+				let entry = this._uniformMap.get(name);
+
+				if (!entry) {
+					entry = { name, value, location: undefined };
+					this._uniformMap.set(name, entry);
+					this._uniformList.push(entry);
+					changed = true;
+				} else if (Math.abs(entry.value - value) > 1e-4) {
+					entry.value = value;
+					changed = true;
+				}
+			}
+
+			if (changed) {
+				this.queue_repaint();
+			}
 		}
 
 		vfunc_paint_target(node, paintContext) {
@@ -191,23 +214,31 @@ const AmbientEffect = GObject.registerClass(
 			if (pipeline && pipeline !== this._pipeline) {
 				pipeline.add_snippet(getSnippet());
 				this._pipeline = pipeline;
-				this._locations = new Map();
+
+				if (this._uniformList) {
+					for (let i = 0; i < this._uniformList.length; i++) {
+						this._uniformList[i].location = undefined;
+					}
+				}
 			}
 
-			if (pipeline && this._uniforms) {
-				for (const [name, value] of Object.entries(this._uniforms)) {
-					let location = this._locations.get(name);
+			if (pipeline && this._uniformList) {
+				const list = this._uniformList;
+
+				for (let i = 0; i < list.length; i++) {
+					const entry = list[i];
+					let location = entry.location;
 
 					if (location === undefined) {
-						location = pipeline.get_uniform_location(name);
-						this._locations.set(name, location);
+						location = pipeline.get_uniform_location(entry.name);
+						entry.location = location;
 					}
 
 					if (location < 0) {
 						continue;
 					}
 
-					pipeline.set_uniform_1f(location, value);
+					pipeline.set_uniform_1f(location, entry.value);
 				}
 			}
 

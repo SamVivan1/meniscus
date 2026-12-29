@@ -56,8 +56,21 @@ const BANNER_POSITIONS = {
 
 /** Cuts off what lies below the notification above, which would otherwise shine through it. */
 function clipStacked(group, item) {
-	const items = group.get_children().filter(({ child }) => child instanceof Message);
-	const above = items[items.indexOf(item) - 1];
+	const children = group.get_children();
+	let above = null;
+
+	for (let i = 0; i < children.length; i++) {
+		const candidate = children[i];
+
+		if (candidate === item) {
+			break;
+		}
+
+		if (candidate.child instanceof Message) {
+			above = candidate;
+		}
+	}
+
 	const covered = above ? above.allocation.y1 + above.child.allocation.y2 - item.allocation.y1 : 0;
 
 	if (covered > 0) {
@@ -369,48 +382,63 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	_clear() {
-		this._ambient?.destroy();
+		const safe = fn => {
+			try {
+				fn();
+			} catch (error) {
+				console.warn(`${this.uuid}: cleanup failed: ${error.message}`);
+			}
+		};
+
+		safe(() => this._ambient?.destroy());
 		this._ambient = null;
-		this._modules?.destroy();
+		safe(() => this._modules?.destroy());
 		this._modules = null;
 		// They hook the same methods, so they go in reverse order.
-		this._motions?.reverse().forEach(motion => motion.destroy());
+		const motions = this._motions?.reverse() ?? [];
 		this._motions = null;
-		this._melts?.forEach(melt => melt.destroy());
+		motions.forEach(motion => safe(() => motion.destroy()));
+		const melts = this._melts ?? [];
 		this._melts = [];
-		this._injections.clear();
-		this._messageGroups().forEach(group => group.get_children().forEach(item => {
-			item.disconnectObject(this);
-			item.remove_clip();
-		}));
-		const bannerBin = Main.messageTray._bannerBin;
+		melts.forEach(melt => safe(() => melt.destroy()));
+		safe(() => this._injections?.clear());
+		safe(() => this._messageGroups().forEach(group => group.get_children().forEach(item => {
+			safe(() => item.disconnectObject(this));
+			safe(() => item.remove_clip());
+		})));
+		safe(() => {
+			const bannerBin = Main.messageTray._bannerBin;
 
-		bannerBin.disconnectObject(this);
-		bannerBin.x_align = Clutter.ActorAlign.CENTER;
-		bannerBin.y_align = Clutter.ActorAlign.START;
-		bannerBin.translation_y = 0;
-		bannerBin.fixed_position_set = false;
-		Main.overview.disconnectObject(this);
-		[...this._panes.values()].forEach(pane => pane.destroy());
-		this._panelBlur?.destroy();
+			bannerBin.disconnectObject(this);
+			bannerBin.x_align = Clutter.ActorAlign.CENTER;
+			bannerBin.y_align = Clutter.ActorAlign.START;
+			bannerBin.translation_y = 0;
+			bannerBin.fixed_position_set = false;
+		});
+		safe(() => Main.overview.disconnectObject(this));
+		const panes = [...(this._panes?.values() ?? [])];
+		this._panes?.clear();
+		panes.forEach(pane => safe(() => pane.destroy()));
+		safe(() => this._panelBlur?.destroy());
 		this._panelBlur = null;
-		this._pills?.destroy();
+		safe(() => this._pills?.destroy());
 		this._pills = null;
-		this._activities?.show();
+		safe(() => this._activities?.show());
 		this._activities = null;
-		this._switchWallpaper?.destroy();
+		safe(() => this._switchWallpaper?.destroy());
 		this._switchWallpaper = null;
-		this._wallpaper?.destroy();
+		safe(() => this._wallpaper?.destroy());
 		this._wallpaper = null;
-		Main.uiGroup.remove_style_class_name('blurred-workspaces');
-		Main.uiGroup.remove_style_class_name('glass-menus');
-		this._windows?.destroy();
+		safe(() => Main.uiGroup.remove_style_class_name('blurred-workspaces'));
+		safe(() => Main.uiGroup.remove_style_class_name('glass-menus'));
+		safe(() => this._windows?.destroy());
 		this._windows = null;
-		this._style?.destroy();
+		safe(() => this._style?.destroy());
 		this._style = null;
-		this._docks?.forEach(dock => dock.remove());
+		const docks = this._docks ?? [];
 		this._docks = [];
-		perf.reset();
+		docks.forEach(dock => safe(() => dock.remove()));
+		safe(() => perf.reset());
 	}
 
 	/** Blurred wallpaper instead of plain grey, wherever the Shell shows what is behind the workspaces. */

@@ -119,7 +119,13 @@ export const DownloadsItem = GObject.registerClass(
 
 			try {
 				this._monitor = this._dir.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
-				this._monitor.connect('changed', () => this._prefetchSoon());
+				this._monitor.connect('changed', (_monitor, _file, _other, event) => {
+					if (event === Gio.FileMonitorEvent.CHANGED || event === Gio.FileMonitorEvent.ATTRIBUTE_CHANGED) {
+						return;
+					}
+
+					this._prefetchSoon();
+				});
 			} catch {
 				// Without directory monitoring, activate() checks mtime before reading.
 			}
@@ -147,7 +153,7 @@ export const DownloadsItem = GObject.registerClass(
 				GLib.source_remove(this._prefetchTimer);
 			}
 
-			this._prefetchTimer = GLib.timeout_add_once(GLib.PRIORITY_LOW, 300, () => {
+			this._prefetchTimer = GLib.timeout_add_once(GLib.PRIORITY_LOW, 1000, () => {
 				this._prefetchTimer = 0;
 				this._prefetch();
 			});
@@ -225,15 +231,38 @@ export const DownloadsItem = GObject.registerClass(
 			const folder = await this._dir.enumerate_children_async(
 				'standard::name,standard::display-name,standard::icon,standard::is-hidden,time::modified',
 				Gio.FileQueryInfoFlags.NONE, GLib.PRIORITY_DEFAULT, this._cancellable);
-			const files = [];
-
-			for (let batch; (batch = await folder.next_files_async(200, GLib.PRIORITY_DEFAULT, this._cancellable)).length;) {
-				files.push(...batch.filter(info => !info.get_is_hidden()));
-			}
-
+			const top = [];
 			const time = info => info.get_attribute_uint64('time::modified');
 
-			return files.sort((a, b) => time(b) - time(a)).slice(0, RECENT_FILES);
+			for (let batch; (batch = await folder.next_files_async(200, GLib.PRIORITY_DEFAULT, this._cancellable)).length;) {
+				for (let i = 0; i < batch.length; i++) {
+					const info = batch[i];
+
+					if (info.get_is_hidden()) {
+						continue;
+					}
+
+					const mtime = time(info);
+
+					if (top.length === RECENT_FILES && mtime <= time(top[RECENT_FILES - 1])) {
+						continue;
+					}
+
+					let pos = top.length;
+
+					while (pos > 0 && time(top[pos - 1]) < mtime) {
+						pos--;
+					}
+
+					top.splice(pos, 0, info);
+
+					if (top.length > RECENT_FILES) {
+						top.pop();
+					}
+				}
+			}
+
+			return top;
 		}
 	}
 );
@@ -294,16 +323,35 @@ export const TrashItem = GObject.registerClass(
 			super._init('Trash', 'trash:///', Gio.ThemedIcon.new('user-trash'), grow);
 
 			this._trash = Gio.File.new_for_uri(this.uri);
+			this._syncTimer = 0;
 
 			try {
 				this._monitor = this._trash.monitor_directory(Gio.FileMonitorFlags.NONE, this._cancellable);
-				this._monitor.connect('changed', () => this._sync());
+				this._monitor.connect('changed', () => this._syncSoon());
 			} catch {
 				// Without gvfs there is nothing to watch, and the icon stays empty.
 			}
 
-			this.connect('destroy', () => this._monitor?.cancel());
+			this.connect('destroy', () => {
+				this._monitor?.cancel();
+
+				if (this._syncTimer) {
+					GLib.source_remove(this._syncTimer);
+					this._syncTimer = 0;
+				}
+			});
 			this._sync();
+		}
+
+		_syncSoon() {
+			if (this._syncTimer) {
+				GLib.source_remove(this._syncTimer);
+			}
+
+			this._syncTimer = GLib.timeout_add_once(GLib.PRIORITY_LOW, 250, () => {
+				this._syncTimer = 0;
+				this._sync();
+			});
 		}
 
 		async _sync() {

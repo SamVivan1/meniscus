@@ -19,6 +19,37 @@ const TIMEOUT = 3000;
 // Some apps animate their icon by sending one after the other.
 const REFRESH = 100;
 const ICON_SIZE = 64;
+const THEME_RESCAN_MS = 5000;
+const DECODER = new TextDecoder();
+const iconThemes = new Map();
+
+function getIconTheme(folder) {
+	let entry = iconThemes.get(folder);
+
+	if (!entry) {
+		const theme = new St.IconTheme();
+
+		if (folder) {
+			theme.append_search_path(folder);
+		}
+
+		entry = { theme, lastScan: GLib.get_monotonic_time() / 1000 };
+		iconThemes.set(folder, entry);
+	}
+
+	return entry;
+}
+
+function fnv1a32(bytes) {
+	let hash = 0x811c9dc5;
+
+	for (let i = 0; i < bytes.length; i++) {
+		hash ^= bytes[i];
+		hash = Math.imul(hash, 0x01000193);
+	}
+
+	return hash >>> 0;
+}
 
 const WATCHER_XML = `<node><interface name="${WATCHER}">
 	<method name="RegisterStatusNotifierItem"><arg type="s" direction="in"/></method>
@@ -67,7 +98,7 @@ export function reader(dictionary) {
 	};
 }
 
-function picture(value) {
+function picture(value, previousKey) {
 	const found = Array.from({ length: Math.min(value?.n_children() ?? 0, 16) }, (_, index) => {
 		const [width, height, data] = [0, 1, 2].map(part => value.get_child_value(index).get_child_value(part));
 
@@ -80,36 +111,57 @@ function picture(value) {
 	}
 
 	const { width, height, data } = best;
+	const raw = data.get_data_as_bytes();
+	const key = `p:${width}x${height}:${raw.get_size()}:${fnv1a32(raw.toArray())}`;
+
+	if (key === previousKey) {
+		return { key, unchanged: true, icon: null };
+	}
+
 	const content = St.ImageContent.new_with_preferred_size(width, height);
 
-	content.set_bytes(global.stage.context.get_backend().get_cogl_context(), data.get_data_as_bytes(),
+	content.set_bytes(global.stage.context.get_backend().get_cogl_context(), raw,
 		Cogl.PixelFormat.ARGB_8888, width, height, width * 4);
 
-	return content;
+	return { key, unchanged: false, icon: content };
 }
 
-function named(name, theme, folder) {
+function named(name, themeEntry, folder, previousKey) {
 	if (!name) {
 		return null;
 	}
 
-	if (GLib.path_is_absolute(name)) {
-		return GLib.file_test(name, GLib.FileTest.IS_REGULAR) ? Gio.FileIcon.new(Gio.File.new_for_path(name)) : null;
+	const key = `n:${folder}:${name}`;
+
+	if (key === previousKey) {
+		return { key, unchanged: true, icon: null };
 	}
 
+	if (GLib.path_is_absolute(name)) {
+		return GLib.file_test(name, GLib.FileTest.IS_REGULAR)
+			? { key, unchanged: false, icon: Gio.FileIcon.new(Gio.File.new_for_path(name)) }
+			: null;
+	}
+
+	const { theme } = themeEntry;
+	const now = GLib.get_monotonic_time() / 1000;
+
 	// Apps add files as they go.
-	theme.rescan_if_needed();
+	if (now - themeEntry.lastScan >= THEME_RESCAN_MS) {
+		themeEntry.lastScan = now;
+		theme.rescan_if_needed();
+	}
 
 	if (folder) {
 		const file = theme.lookup_icon(name, ICON_SIZE, St.IconLookupFlags.FORCE_SIZE)?.get_filename();
 
 		// Everything else comes from the theme, which also recolors symbolic icons.
 		if (file?.startsWith(folder)) {
-			return Gio.FileIcon.new(Gio.File.new_for_path(file));
+			return { key, unchanged: false, icon: Gio.FileIcon.new(Gio.File.new_for_path(file)) };
 		}
 	}
 
-	return theme.has_icon(name) ? Gio.ThemedIcon.new(name) : null;
+	return theme.has_icon(name) ? { key, unchanged: false, icon: Gio.ThemedIcon.new(name) } : null;
 }
 
 /** One icon, as its app describes it. */
@@ -180,20 +232,27 @@ class Item {
 		const folder = GLib.path_is_absolute(text('IconThemePath')) ? text('IconThemePath') : '';
 
 		// Reading a theme is slow, and some icons change all the time.
-		if (!this._theme || folder !== this._folder) {
+		if (!this._themeEntry || folder !== this._folder) {
 			this._folder = folder;
-			this._theme = new St.IconTheme();
-
-			if (folder) {
-				this._theme.append_search_path(folder);
-			}
+			this._themeEntry = getIconTheme(folder);
 		}
 
-		const theme = this._theme;
 		const kinds = this.urgent ? ['AttentionIcon', 'Icon'] : ['Icon'];
+		const resolved = kinds.reduce((found, kind) => found
+			?? named(text(`${kind}Name`), this._themeEntry, this._folder, this._iconKey)
+			?? picture(read(`${kind}Pixmap`, 'a(iiay)'), this._iconKey), null);
 
-		this.icon = kinds.reduce((found, kind) => found ?? named(text(`${kind}Name`), theme, this._folder)
-			?? picture(read(`${kind}Pixmap`, 'a(iiay)')), null) ?? Gio.ThemedIcon.new('application-x-executable-symbolic');
+		if (resolved) {
+			if (!resolved.unchanged || !this.icon) {
+				this.icon = resolved.icon;
+			}
+
+			this._iconKey = resolved.key;
+		} else if (this._iconKey !== 'fallback' || !this.icon) {
+			this.icon = Gio.ThemedIcon.new('application-x-executable-symbolic');
+			this._iconKey = 'fallback';
+		}
+
 		this.ready = true;
 		this._onChange();
 	}
@@ -204,7 +263,7 @@ class Item {
 				'GetConnectionUnixProcessID', new GLib.Variant('(s)', [this.bus]));
 			const [name] = await Gio.File.new_for_path(`/proc/${reply.get_child_value(0).get_uint32()}/comm`).load_contents_async(null);
 
-			return new TextDecoder().decode(name).trim();
+			return DECODER.decode(name).trim();
 		} catch {
 			return '';
 		}
@@ -304,7 +363,7 @@ class TrayService {
 			ProtocolVersion: 0,
 		});
 		this._exported.export(connection, '/StatusNotifierWatcher');
-		connection.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged', '/org/freedesktop/DBus', null,
+		this._ownerSub = connection.signal_subscribe('org.freedesktop.DBus', 'org.freedesktop.DBus', 'NameOwnerChanged', '/org/freedesktop/DBus', null,
 			Gio.DBusSignalFlags.NONE, (_connection, _sender, _path, _iface, _signal, parameters) => {
 				const [name, , owner] = parameters.deepUnpack();
 
@@ -323,8 +382,14 @@ class TrayService {
 		this._cancellable.cancel();
 		this.items.forEach(item => item.destroy());
 		this.items = [];
+		iconThemes.clear();
 
 		if (this._connection) {
+			if (this._ownerSub) {
+				this._connection.signal_unsubscribe(this._ownerSub);
+				this._ownerSub = 0;
+			}
+
 			if (this._name) {
 				Gio.bus_unown_name(this._name);
 			}
