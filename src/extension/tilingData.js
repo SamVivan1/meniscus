@@ -1,5 +1,6 @@
 // Pure geometry, layout, snap detection, adaptive tiling, and synced neighbor resize math
-// for Meniscus built-in Tiling Assistant. Zero GNOME/GI dependencies for fast Node unit tests.
+// for Meniscus built-in Tiling Assistant (supporting both landscape and vertical/portrait monitors).
+// Zero GNOME/GI dependencies for fast Node unit tests.
 
 export const ZONE_DEFS = Object.freeze({
 	'left-50': { x: 0, y: 0, w: 0.5, h: 1 },
@@ -10,6 +11,10 @@ export const ZONE_DEFS = Object.freeze({
 	'right-65': { x: 0.35, y: 0, w: 0.65, h: 1 },
 	'top-50': { x: 0, y: 0, w: 1, h: 0.5 },
 	'bottom-50': { x: 0, y: 0.5, w: 1, h: 0.5 },
+	'top-65': { x: 0, y: 0, w: 1, h: 0.65 },
+	'bottom-35': { x: 0, y: 0.65, w: 1, h: 0.35 },
+	'top-35': { x: 0, y: 0, w: 1, h: 0.35 },
+	'bottom-65': { x: 0, y: 0.35, w: 1, h: 0.65 },
 	'top-left': { x: 0, y: 0, w: 0.5, h: 0.5 },
 	'top-right': { x: 0.5, y: 0, w: 0.5, h: 0.5 },
 	'bottom-left': { x: 0, y: 0.5, w: 0.5, h: 0.5 },
@@ -17,19 +22,30 @@ export const ZONE_DEFS = Object.freeze({
 	'third-1': { x: 0, y: 0, w: 1 / 3, h: 1 },
 	'third-2': { x: 1 / 3, y: 0, w: 1 / 3, h: 1 },
 	'third-3': { x: 2 / 3, y: 0, w: 1 / 3, h: 1 },
+	'row-1': { x: 0, y: 0, w: 1, h: 1 / 3 },
+	'row-2': { x: 0, y: 1 / 3, w: 1, h: 1 / 3 },
+	'row-3': { x: 0, y: 2 / 3, w: 1, h: 1 / 3 },
 	'two-thirds-left': { x: 0, y: 0, w: 2 / 3, h: 1 },
 	'two-thirds-right': { x: 1 / 3, y: 0, w: 2 / 3, h: 1 },
 	maximize: { x: 0, y: 0, w: 1, h: 1, maximize: true },
 });
 
-/** Curated top-edge Liquid Glass Snap Layout presets (strictly richer than Ubuntu Tiling Assistant). */
+/** Curated top-edge Liquid Glass Snap Layout presets for landscape monitors (includes Top/Bottom 50-50). */
 export const LAYOUT_PRESETS = Object.freeze([
 	{
 		id: 'halves',
-		name: '50 / 50',
+		name: '50 / 50 Left-Right',
 		zones: [
 			{ id: 'left-50', x: 0, y: 0, w: 0.5, h: 1 },
 			{ id: 'right-50', x: 0.5, y: 0, w: 0.5, h: 1 },
+		],
+	},
+	{
+		id: 'halves-vertical',
+		name: '50 / 50 Top-Bottom',
+		zones: [
+			{ id: 'top-50', x: 0, y: 0, w: 1, h: 0.5 },
+			{ id: 'bottom-50', x: 0, y: 0.5, w: 1, h: 0.5 },
 		],
 	},
 	{
@@ -76,6 +92,77 @@ export const LAYOUT_PRESETS = Object.freeze([
 		],
 	},
 ]);
+
+/** Curated top-edge Liquid Glass Snap Layout presets for portrait / vertical monitors. */
+export const LAYOUT_PRESETS_PORTRAIT = Object.freeze([
+	{
+		id: 'halves-vertical',
+		name: '50 / 50 Top-Bottom',
+		zones: [
+			{ id: 'top-50', x: 0, y: 0, w: 1, h: 0.5 },
+			{ id: 'bottom-50', x: 0, y: 0.5, w: 1, h: 0.5 },
+		],
+	},
+	{
+		id: 'main-bottom-vertical',
+		name: '65 / 35 Top-Bottom',
+		zones: [
+			{ id: 'top-65', x: 0, y: 0, w: 1, h: 0.65 },
+			{ id: 'bottom-35', x: 0, y: 0.65, w: 1, h: 0.35 },
+		],
+	},
+	{
+		id: 'rows',
+		name: '3 Rows',
+		zones: [
+			{ id: 'row-1', x: 0, y: 0, w: 1, h: 1 / 3 },
+			{ id: 'row-2', x: 0, y: 1 / 3, w: 1, h: 1 / 3 },
+			{ id: 'row-3', x: 0, y: 2 / 3, w: 1, h: 1 / 3 },
+		],
+	},
+	{
+		id: 'top-split-bottom',
+		name: 'Top + 2 Bottom',
+		zones: [
+			{ id: 'top-50', x: 0, y: 0, w: 1, h: 0.5 },
+			{ id: 'bottom-left', x: 0, y: 0.5, w: 0.5, h: 0.5 },
+			{ id: 'bottom-right', x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+		],
+	},
+	{
+		id: 'quarters',
+		name: '2 × 2 Grid',
+		zones: [
+			{ id: 'top-left', x: 0, y: 0, w: 0.5, h: 0.5 },
+			{ id: 'top-right', x: 0.5, y: 0, w: 0.5, h: 0.5 },
+			{ id: 'bottom-left', x: 0, y: 0.5, w: 0.5, h: 0.5 },
+			{ id: 'bottom-right', x: 0.5, y: 0.5, w: 0.5, h: 0.5 },
+		],
+	},
+	{
+		id: 'halves',
+		name: '50 / 50 Left-Right',
+		zones: [
+			{ id: 'left-50', x: 0, y: 0, w: 0.5, h: 1 },
+			{ id: 'right-50', x: 0.5, y: 0, w: 0.5, h: 1 },
+		],
+	},
+	{
+		id: 'maximize',
+		name: 'Maximize',
+		zones: [
+			{ id: 'maximize', x: 0, y: 0, w: 1, h: 1, maximize: true },
+		],
+	},
+]);
+
+export function isPortraitWorkArea(workArea) {
+	return Boolean(workArea && workArea.height > workArea.width);
+}
+
+export function getLayoutPresets(workArea) {
+	return isPortraitWorkArea(workArea) ? LAYOUT_PRESETS_PORTRAIT : LAYOUT_PRESETS;
+}
 
 export function rectRight(r) {
 	return r.x + r.width;
@@ -185,19 +272,32 @@ export function computeCenterRect(workArea) {
 
 /**
  * Detects which snap zone (or top layout picker trigger) the pointer is hitting during a window drag.
- * Returns `{ zoneId, pickerTrigger }` or `null`.
+ * Follows Ubuntu Tiling Assistant's behavior:
+ * - Supports titlebar-assisted corner detection (windowRect optional)
+ * - On portrait/vertical monitors, top edge defaults to `top-50` (with hold-to-maximize toggle)
+ *   and bottom edge snaps to `bottom-50` for effortless vertical top/bottom splitting.
+ * - On landscape monitors, top edge defaults to `maximize` (with hold-to-top-half toggle)
+ *   and bottom edge snaps to `bottom-50`.
  */
-export function detectEdgeSnap(pointerX, pointerY, workArea, edgeMargin = 18, cornerRatio = 0.16, pickerEnabled = true) {
+export function detectEdgeSnap(
+	pointerX,
+	pointerY,
+	workArea,
+	edgeMargin = 18,
+	cornerRatio = 0.16,
+	pickerEnabled = true,
+	windowRect = null
+) {
 	const leftDist = pointerX - workArea.x;
 	const rightDist = workArea.x + workArea.width - pointerX;
 	const topDist = pointerY - workArea.y;
 	const bottomDist = workArea.y + workArea.height - pointerY;
 
-	// Outside this monitor's work area bounds (with a small grace margin for panel/edge).
 	if (leftDist < -4 || rightDist < -4 || topDist < -48 || bottomDist < -48) {
 		return null;
 	}
 
+	const portrait = isPortraitWorkArea(workArea);
 	const cornerH = Math.max(80, Math.round(workArea.height * cornerRatio));
 	const cornerW = Math.max(120, Math.round(workArea.width * cornerRatio));
 
@@ -206,72 +306,81 @@ export function detectEdgeSnap(pointerX, pointerY, workArea, edgeMargin = 18, co
 	const nearTop = topDist <= edgeMargin;
 	const nearBottom = bottomDist <= edgeMargin;
 
+	// Ubuntu TA titlebar corner assist: grabbing titlebar and pushing to top/bottom along side edge.
+	const titleBarGrabbed = windowRect && (pointerY - windowRect.y) < 52;
+	const winAtTop = Boolean(titleBarGrabbed && windowRect.y <= workArea.y + 4);
+	const winAtBottom = Boolean(windowRect && windowRect.y >= workArea.y + workArea.height - 75);
+
 	if (!nearLeft && !nearRight && !nearTop && !nearBottom) {
 		return null;
 	}
 
 	if (nearLeft) {
-		if (topDist <= cornerH) {
-			return { zoneId: 'top-left', pickerTrigger: false };
+		if (topDist <= cornerH || winAtTop) {
+			return { zoneId: 'top-left', pickerTrigger: false, holdZoneId: null };
 		}
 
-		if (bottomDist <= cornerH) {
-			return { zoneId: 'bottom-left', pickerTrigger: false };
+		if (bottomDist <= cornerH || winAtBottom) {
+			return { zoneId: 'bottom-left', pickerTrigger: false, holdZoneId: null };
 		}
 
-		return { zoneId: 'left-50', pickerTrigger: false };
+		return { zoneId: 'left-50', pickerTrigger: false, holdZoneId: null };
 	}
 
 	if (nearRight) {
-		if (topDist <= cornerH) {
-			return { zoneId: 'top-right', pickerTrigger: false };
+		if (topDist <= cornerH || winAtTop) {
+			return { zoneId: 'top-right', pickerTrigger: false, holdZoneId: null };
 		}
 
-		if (bottomDist <= cornerH) {
-			return { zoneId: 'bottom-right', pickerTrigger: false };
+		if (bottomDist <= cornerH || winAtBottom) {
+			return { zoneId: 'bottom-right', pickerTrigger: false, holdZoneId: null };
 		}
 
-		return { zoneId: 'right-50', pickerTrigger: false };
+		return { zoneId: 'right-50', pickerTrigger: false, holdZoneId: null };
 	}
 
 	if (nearTop) {
 		if (leftDist <= cornerW) {
-			return { zoneId: 'top-left', pickerTrigger: false };
+			return { zoneId: 'top-left', pickerTrigger: false, holdZoneId: null };
 		}
 
 		if (rightDist <= cornerW) {
-			return { zoneId: 'top-right', pickerTrigger: false };
+			return { zoneId: 'top-right', pickerTrigger: false, holdZoneId: null };
 		}
 
-		// Top-center: trigger Layout Picker when enabled (and still offer maximize on drop if not hovering a layout).
-		const centerBand = Math.abs((pointerX - workArea.x) - workArea.width / 2) <= Math.min(300, workArea.width * 0.25);
+		const centerBand = Math.abs((pointerX - workArea.x) - workArea.width / 2) <= Math.min(300, workArea.width * 0.28);
 
 		return {
-			zoneId: 'maximize',
+			zoneId: portrait ? 'top-50' : 'maximize',
+			holdZoneId: portrait ? 'maximize' : 'top-50',
 			pickerTrigger: Boolean(pickerEnabled && centerBand),
 		};
 	}
 
 	// nearBottom
 	if (leftDist <= cornerW) {
-		return { zoneId: 'bottom-left', pickerTrigger: false };
+		return { zoneId: 'bottom-left', pickerTrigger: false, holdZoneId: null };
 	}
 
 	if (rightDist <= cornerW) {
-		return { zoneId: 'bottom-right', pickerTrigger: false };
+		return { zoneId: 'bottom-right', pickerTrigger: false, holdZoneId: null };
 	}
 
-	return { zoneId: 'bottom-50', pickerTrigger: false };
+	return { zoneId: 'bottom-50', pickerTrigger: false, holdZoneId: null };
 }
 
 /**
- * Smart Super+Arrow cycling & quarter-chaining state machine.
- * - Super+Left cycles: left-50 -> left-65 -> left-35 -> left-50 (or from top/bottom-right -> top/bottom-left)
- * - Super+Right cycles: right-50 -> right-65 -> right-35 -> right-50
- * - Super+Up: left-* -> top-left, right-* -> top-right, bottom-left -> left-50, bottom-right -> right-50, else maximize
- * - Super+Down: maximize -> restore, left-* -> bottom-left, right-* -> bottom-right, top-left -> left-50, top-right -> right-50, else restore
+ * Smart Super+Arrow cycling & quarter-chaining state machine (landscape & portrait aware!).
+ * - Landscape:
+ *   - Super+Left: left-50 -> left-65 -> left-35 -> left-50
+ *   - Super+Right: right-50 -> right-65 -> right-35 -> right-50
+ *   - Super+Up: left-* -> top-left, right-* -> top-right, bottom-left -> left-50, bottom-right -> right-50, bottom-50 -> top-50, else maximize
+ *   - Super+Down: maximize -> restore, left-* -> bottom-left, right-* -> bottom-right, top-left -> left-50, top-right -> right-50, top-50 -> bottom-50, else restore
+ * - Portrait (vertical monitor):
+ *   - Super+Up: untiled -> top-50 -> top-65 -> maximize; bottom-50 -> top-50
+ *   - Super+Down: maximize -> top-50; untiled -> bottom-50 -> bottom-65 -> restore; top-50 -> bottom-50
  */
-export function nextCycleZone(currentZoneId, direction) {
+export function nextCycleZone(currentZoneId, direction, isPortrait = false) {
 	const cur = currentZoneId ?? null;
 
 	if (direction === 'left') {
@@ -331,8 +440,20 @@ export function nextCycleZone(currentZoneId, direction) {
 			return 'right-50';
 		}
 
-		if (cur === 'bottom-50') {
+		if (cur === 'bottom-50' || cur === 'bottom-65' || cur === 'bottom-35') {
 			return 'top-50';
+		}
+
+		if (isPortrait) {
+			if (cur === 'top-50') {
+				return 'top-65';
+			}
+
+			if (cur === 'top-65') {
+				return 'maximize';
+			}
+
+			return cur === 'maximize' ? 'maximize' : 'top-50';
 		}
 
 		return 'maximize';
@@ -340,7 +461,7 @@ export function nextCycleZone(currentZoneId, direction) {
 
 	if (direction === 'down') {
 		if (cur === 'maximize') {
-			return 'restore';
+			return isPortrait ? 'top-50' : 'restore';
 		}
 
 		if (cur === 'left-50' || cur === 'left-65' || cur === 'left-35') {
@@ -359,7 +480,19 @@ export function nextCycleZone(currentZoneId, direction) {
 			return 'right-50';
 		}
 
-		if (cur === 'top-50') {
+		if (cur === 'top-50' || cur === 'top-65' || cur === 'top-35') {
+			return 'bottom-50';
+		}
+
+		if (isPortrait) {
+			if (cur === 'bottom-50') {
+				return 'bottom-65';
+			}
+
+			if (cur === 'bottom-65') {
+				return 'restore';
+			}
+
 			return 'bottom-50';
 		}
 
@@ -389,11 +522,9 @@ export function computeFreeRect(workArea, tiledRects, innerGap = 6, outerGap = 6
 		return null;
 	}
 
-	// Build candidate free rectangles by subtracting each tiled rect from current free regions.
 	let free = [usable];
 
 	for (const occ of active) {
-		// Expand occupied rect by innerGap so candidate free zones respect gap cleanly.
 		const cut = {
 			x: occ.x - iGap,
 			y: occ.y - iGap,
@@ -410,12 +541,10 @@ export function computeFreeRect(workArea, tiledRects, innerGap = 6, outerGap = 6
 				continue;
 			}
 
-			// Left slice
 			if (hit.x > f.x) {
 				next.push({ x: f.x, y: f.y, width: hit.x - f.x, height: f.height });
 			}
 
-			// Right slice
 			const fRight = rectRight(f);
 			const hRight = rectRight(hit);
 
@@ -423,12 +552,10 @@ export function computeFreeRect(workArea, tiledRects, innerGap = 6, outerGap = 6
 				next.push({ x: hRight, y: f.y, width: fRight - hRight, height: f.height });
 			}
 
-			// Top slice
 			if (hit.y > f.y) {
 				next.push({ x: f.x, y: f.y, width: f.width, height: hit.y - f.y });
 			}
 
-			// Bottom slice
 			const fBottom = rectBottom(f);
 			const hBottom = rectBottom(hit);
 
@@ -437,7 +564,6 @@ export function computeFreeRect(workArea, tiledRects, innerGap = 6, outerGap = 6
 			}
 		}
 
-		// Filter out tiny slivers and keep bounded count (max 24 largest regions).
 		free = next
 			.filter(r => r.width >= 200 && r.height >= 160)
 			.sort((a, b) => rectArea(b) - rectArea(a))
@@ -455,7 +581,7 @@ export function computeFreeRect(workArea, tiledRects, innerGap = 6, outerGap = 6
 }
 
 /**
- * Adaptive tiling while holding Shift during drag:
+ * Adaptive tiling while holding Ctrl or Shift during drag:
  * If pointer is over a free region, snaps to that free region;
  * otherwise if hovering an existing tiled window, splits that window cleanly in half.
  */
@@ -547,7 +673,6 @@ export function computeSyncedNeighborResize(before, after, neighbors, innerGap =
 		const vOverlap = Math.min(rectBottom(before), rectBottom(r)) - Math.max(before.y, r.y) > 20;
 		const hOverlap = Math.min(rectRight(before), rectRight(r)) - Math.max(before.x, r.x) > 20;
 
-		// Right edge of resized window touches Left edge of neighbor
 		if (dxRight !== 0 && vOverlap && Math.abs((rectRight(before) + iGap) - r.x) <= tol) {
 			const nextX = rectRight(after) + iGap;
 			const nextW = rectRight(r) - nextX;
@@ -559,7 +684,6 @@ export function computeSyncedNeighborResize(before, after, neighbors, innerGap =
 			}
 		}
 
-		// Left edge of resized window touches Right edge of neighbor
 		if (dxLeft !== 0 && vOverlap && Math.abs((rectRight(r) + iGap) - before.x) <= tol) {
 			const nextW = (after.x - iGap) - r.x;
 
@@ -569,7 +693,6 @@ export function computeSyncedNeighborResize(before, after, neighbors, innerGap =
 			}
 		}
 
-		// Bottom edge of resized window touches Top edge of neighbor
 		if (dyBottom !== 0 && hOverlap && Math.abs((rectBottom(before) + iGap) - r.y) <= tol) {
 			const nextY = rectBottom(after) + iGap;
 			const nextH = rectBottom(r) - nextY;
@@ -581,7 +704,6 @@ export function computeSyncedNeighborResize(before, after, neighbors, innerGap =
 			}
 		}
 
-		// Top edge of resized window touches Bottom edge of neighbor
 		if (dyTop !== 0 && hOverlap && Math.abs((rectBottom(r) + iGap) - before.y) <= tol) {
 			const nextH = (after.y - iGap) - r.y;
 

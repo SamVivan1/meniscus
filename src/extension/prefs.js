@@ -1071,7 +1071,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 
 		const shortcutsRow = new Adw.ActionRow({
 			title: 'Shortcuts &amp; Gestures',
-			subtitle: 'Super+←/→ cycle 50/65/35% · Super+↑/↓ quarter/max/restore · Super+Alt+C center · Shift+Drag adaptive snap',
+			subtitle: 'Super+←/→ cycle 50/65/35% · Super+↑/↓ top/bottom/quarter/max · Super+Alt+C center · Ctrl/Shift+Drag adaptive',
 		});
 
 		tiling.add(shortcutsRow);

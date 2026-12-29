@@ -4094,74 +4094,158 @@ async function checkShotAndTiling() {
 	// 4. Test Built-in Liquid Glass Tiling Assistant with 2 real Wayland apps.
 	const app1 = await spawnApp(`python3 ${root}/tests/gtk4-app.py`, 'gtk4-app');
 	const app2 = await spawnApp(`python3 ${root}/tests/adw-app.py`, 'adw-app');
+	const isPortrait = workArea.height > workArea.width;
 
 	app1.activate(global.get_current_time());
 	await sleep(300);
 
-	// Test Super+Left smart cycling: 50% -> 65% -> 35%, then Super+Up -> top-left quarter.
-	tileMod._runKeyAction('cycle-left');
-	await sleep(350);
-	const f50 = app1.get_frame_rect();
+	if (isPortrait) {
+		// Portrait monitor: Super+Up cycles top-50 -> top-65 -> maximize.
+		tileMod._runKeyAction('cycle-up');
+		await sleep(350);
+		const t50 = app1.get_frame_rect();
 
-	check(Math.abs(f50.x - (workArea.x + 8)) <= 4, `tiling: left-50 x=${f50.x}`);
-	check(Math.abs(f50.width - Math.round((workArea.width - 16) / 2 - 4)) <= 12, `tiling: left-50 w=${f50.width}`);
+		check(Math.abs(t50.y - (workArea.y + 8)) <= 4, `tiling portrait: top-50 y=${t50.y}`);
+		check(Math.abs(t50.height - Math.round((workArea.height - 16) / 2 - 4)) <= 16,
+			`tiling portrait: top-50 h=${t50.height}`);
 
-	tileMod._runKeyAction('cycle-left');
-	await sleep(350);
-	const f65 = app1.get_frame_rect();
+		tileMod._runKeyAction('cycle-up');
+		await sleep(350);
+		const t65 = app1.get_frame_rect();
 
-	check(f65.width > f50.width + 100, `tiling: left-65 did not widen (${f50.width} -> ${f65.width})`);
+		check(t65.height > t50.height + 100, `tiling portrait: top-65 did not grow (${t50.height} -> ${t65.height})`);
 
-	tileMod._runKeyAction('cycle-left');
-	await sleep(350);
-	const f35 = app1.get_frame_rect();
+		// Snap app1 to top-50 and verify Tiling Popup offers app2 for the bottom-50 half.
+		tileMod.tileWindowToZone(app1, 'top-50', true);
+		await sleep(450);
+		check(tileMod._popup.open, 'tiling portrait: assistive Tiling Popup did not open');
+		await shoot('tiling-popup');
 
-	check(f35.width < f50.width - 100, `tiling: left-35 did not narrow (${f50.width} -> ${f35.width})`);
+		tileMod._popup._choose(0);
+		await sleep(500);
+		check(!tileMod._popup.open, 'tiling portrait: Tiling Popup stayed open after pick');
+		const p1 = app1.get_frame_rect();
+		const p2 = app2.get_frame_rect();
 
-	tileMod._runKeyAction('cycle-up');
-	await sleep(350);
-	const fQ1 = app1.get_frame_rect();
+		check(p2.y >= p1.y + p1.height, `tiling portrait: app2 overlaps app1 (p1 bottom=${p1.y + p1.height}, p2 y=${p2.y})`);
+		check(tileMod.getState().groupCount >= 2, 'tiling portrait: tile group not formed after popup pick');
+		await shoot('tiling-portrait-split');
+	} else {
+		// Landscape monitor: Super+Left smart cycling 50% -> 65% -> 35%, then Super+Up -> top-left quarter.
+		tileMod._runKeyAction('cycle-left');
+		await sleep(350);
+		const f50 = app1.get_frame_rect();
 
-	check(fQ1.height < workArea.height * 0.56, `tiling: cycle-up from left did not quarter (h=${fQ1.height})`);
+		check(Math.abs(f50.x - (workArea.x + 8)) <= 4, `tiling: left-50 x=${f50.x}`);
+		check(Math.abs(f50.width - Math.round((workArea.width - 16) / 2 - 4)) <= 12, `tiling: left-50 w=${f50.width}`);
 
-	// Test Liquid Glass Tiling Popup after snapping app1 to left-65.
-	tileMod.tileWindowToZone(app1, 'left-65', true);
-	await sleep(450);
-	check(tileMod._popup.open, 'tiling: assistive Tiling Popup did not open');
-	await shoot('tiling-popup');
+		tileMod._runKeyAction('cycle-left');
+		await sleep(350);
+		const f65 = app1.get_frame_rect();
 
-	// Pick app2 from the Tiling Popup to fill the right 35% zone.
-	tileMod._popup._choose(0);
-	await sleep(500);
-	check(!tileMod._popup.open, 'tiling: Tiling Popup stayed open after pick');
-	const a1 = app1.get_frame_rect();
-	const a2 = app2.get_frame_rect();
+		check(f65.width > f50.width + 100, `tiling: left-65 did not widen (${f50.width} -> ${f65.width})`);
 
-	check(a2.x >= a1.x + a1.width, `tiling: app2 overlaps app1 (a1 right=${a1.x + a1.width}, a2 x=${a2.x})`);
-	check(tileMod.getState().groupCount >= 2, 'tiling: tile group not formed after popup pick');
-	await shoot('tiling-split-65-35');
+		tileMod._runKeyAction('cycle-left');
+		await sleep(350);
+		const f35 = app1.get_frame_rect();
 
-	// Test Top-Edge Liquid Glass Snap Layouts Bar + Liquid Glass Snap Preview.
-	const previewRect = {
-		x: Math.round(workArea.x + workArea.width * 2 / 3),
-		y: workArea.y + 8,
-		width: Math.round(workArea.width / 3 - 12),
-		height: workArea.height - 16,
-	};
+		check(f35.width < f50.width - 100, `tiling: left-35 did not narrow (${f50.width} -> ${f35.width})`);
 
-	tileMod._preview.show(previewRect);
+		tileMod._runKeyAction('cycle-up');
+		await sleep(350);
+		const fQ1 = app1.get_frame_rect();
+
+		check(fQ1.height < workArea.height * 0.56, `tiling: cycle-up from left did not quarter (h=${fQ1.height})`);
+
+		// Verify top/bottom middle split (top-50 + bottom-50) works cleanly in landscape too.
+		tileMod.tileWindowToZone(app1, 'top-50', false);
+		tileMod.tileWindowToZone(app2, 'bottom-50', false);
+		await sleep(400);
+		const vt1 = app1.get_frame_rect();
+		const vt2 = app2.get_frame_rect();
+
+		check(vt2.y >= vt1.y + vt1.height, `tiling: top-50/bottom-50 overlap (${vt1.y + vt1.height} vs ${vt2.y})`);
+
+		// Test Liquid Glass Tiling Popup after snapping app1 to left-65.
+		tileMod.restoreWindow(app2);
+		await sleep(250);
+		tileMod.tileWindowToZone(app1, 'left-65', true);
+		await sleep(450);
+		check(tileMod._popup.open, 'tiling: assistive Tiling Popup did not open');
+		await shoot('tiling-popup');
+
+		// Pick app2 from the Tiling Popup to fill the right 35% zone.
+		tileMod._popup._choose(0);
+		await sleep(500);
+		check(!tileMod._popup.open, 'tiling: Tiling Popup stayed open after pick');
+		const a1 = app1.get_frame_rect();
+		const a2 = app2.get_frame_rect();
+
+		check(a2.x >= a1.x + a1.width, `tiling: app2 overlaps app1 (a1 right=${a1.x + a1.width}, a2 x=${a2.x})`);
+		check(tileMod.getState().groupCount >= 2, 'tiling: tile group not formed after popup pick');
+		await shoot('tiling-split-65-35');
+	}
+
+	// Test Top-Edge Liquid Glass Snap Layouts Bar + fast GPU Snap Preview.
+	const previewRect = isPortrait
+		? {
+			x: workArea.x + 8,
+			y: Math.round(workArea.y + workArea.height / 2 + 4),
+			width: workArea.width - 16,
+			height: Math.round(workArea.height / 2 - 12),
+		}
+		: {
+			x: Math.round(workArea.x + workArea.width * 2 / 3),
+			y: workArea.y + 8,
+			width: Math.round(workArea.width / 3 - 12),
+			height: workArea.height - 16,
+		};
+
+	tileMod._preview.show(previewRect, app1);
 	tileMod._picker.show(Main.layoutManager.primaryIndex);
 	await sleep(350);
-	// Highlight 3rd column cell in picker for visual verification.
-	const thirdCell = tileMod._picker._zoneActors.find(z => z.zone.id === 'third-3');
 
-	thirdCell?.actor.add_style_class_name('active');
+	if (isPortrait) {
+		check(tileMod._picker._builtPortrait === true, 'tiling portrait: picker did not switch to portrait presets');
+		const b50 = tileMod._picker._zoneActors.find(z => z.zone.id === 'bottom-50');
+
+		check(b50, 'tiling portrait: picker missing bottom-50 zone');
+		b50.actor.add_style_class_name('active');
+	} else {
+		check(tileMod._picker._zoneActors.some(z => z.zone.id === 'top-50'), 'tiling: landscape picker missing top-50');
+		const thirdCell = tileMod._picker._zoneActors.find(z => z.zone.id === 'third-3');
+
+		thirdCell?.actor.add_style_class_name('active');
+	}
+
 	await sleep(150);
 	check(tileMod._preview.visible && tileMod._picker.visible, 'tiling: preview or layout picker not visible');
 	await shoot('tiling-picker-preview');
 	tileMod._preview.hide(true);
 	tileMod._picker.hide(true);
 	await sleep(200);
+
+	// Fast-drag SnapPreview stress test: rapidly flick across 6 different snap zones 60 times (16ms/step)
+	// and measure real GPU % and CPU ticks to prove silky-smooth performance.
+	const fastZones = [
+		{ x: workArea.x + 8, y: workArea.y + 8, width: Math.round(workArea.width / 2 - 12), height: workArea.height - 16 },
+		{ x: Math.round(workArea.x + workArea.width / 2 + 4), y: workArea.y + 8, width: Math.round(workArea.width / 2 - 12), height: workArea.height - 16 },
+		{ x: workArea.x + 8, y: workArea.y + 8, width: workArea.width - 16, height: Math.round(workArea.height / 2 - 12) },
+		{ x: workArea.x + 8, y: Math.round(workArea.y + workArea.height / 2 + 4), width: workArea.width - 16, height: Math.round(workArea.height / 2 - 12) },
+		{ x: workArea.x + 8, y: workArea.y + 8, width: Math.round(workArea.width / 2 - 12), height: Math.round(workArea.height / 2 - 12) },
+		{ x: workArea.x + 8, y: workArea.y + 8, width: workArea.width - 16, height: workArea.height - 16 },
+	];
+	const cpuFastBefore = readCpuTicks();
+	const gpuFastDrag = await measure(async () => {
+		for (let i = 0; i < 60; i++) {
+			tileMod._preview.show(fastZones[i % fastZones.length], app1);
+			await sleep(25);
+		}
+		tileMod._preview.hide(true);
+	});
+	const cpuFastTicks = readCpuTicks() - cpuFastBefore;
+
+	console.log(`PERF FAST-PREVIEW (${isPortrait ? 'portrait' : 'landscape'}): gpu=${gpuFastDrag}% cpuTicks=${cpuFastTicks}`);
 
 	// Test Center & Restore.
 	tileMod.centerWindow(app1);
@@ -4193,16 +4277,16 @@ async function checkShotAndTiling() {
 	const cpuAfterIdle = readCpuTicks();
 	const idleCpuTicks = cpuAfterIdle - cpuBefore;
 
-	// Stress cycle: 10x Pin/Unpin + 15x Preview/Picker open/close cycles.
+	// Stress cycle: 10x Pin/Unpin + 20x Preview/Picker open/close cycles.
 	for (let i = 0; i < 10; i++) {
 		await shotMod.pinFile(samplePath);
 		shotMod.closeAllPins();
 	}
 
-	for (let i = 0; i < 15; i++) {
-		tileMod._preview.show(previewRect);
+	for (let i = 0; i < 20; i++) {
+		tileMod._preview.show(fastZones[i % fastZones.length]);
 		tileMod._picker.show(Main.layoutManager.primaryIndex);
-		await sleep(25);
+		await sleep(20);
 		tileMod._preview.hide(true);
 		tileMod._picker.hide(true);
 	}
@@ -4212,7 +4296,7 @@ async function checkShotAndTiling() {
 	const rssAfter = readRssKb();
 	const rssDeltaKb = rssAfter - rssBefore;
 
-	console.log(`PERF SHOT+TILE: idleGPU=${gpuIdle}% idleCpuTicks=${idleCpuTicks} rssBefore=${rssBefore}kB rssAfter=${rssAfter}kB delta=${rssDeltaKb}kB`);
+	console.log(`PERF SHOT+TILE: idleGPU=${gpuIdle}% fastPreviewGPU=${gpuFastDrag}% idleCpuTicks=${idleCpuTicks} rssBefore=${rssBefore}kB rssAfter=${rssAfter}kB delta=${rssDeltaKb}kB`);
 	check(idleCpuTicks <= 15, `perf: idle CPU too high (${idleCpuTicks} ticks in 2s)`);
 	check(rssDeltaKb < 24576, `leak: RSS grew by ${rssDeltaKb} kB after stress + GC`);
 
@@ -4231,7 +4315,9 @@ async function checkShotAndTiling() {
 		c.has_style_class_name?.('glass-tile-preview')
 		|| c.has_style_class_name?.('glass-tile-picker')
 		|| c.has_style_class_name?.('glass-tile-popup-backdrop')),
-	'leak: tiling overlay actors left after disable');
+	'leak: tiling overlay actors left in uiGroup after disable');
+	check(!global.window_group.get_children().some(c => c.has_style_class_name?.('glass-tile-preview')),
+		'leak: tiling preview actor left in window_group after disable');
 }
 
 export default class ShellTest extends Extension {

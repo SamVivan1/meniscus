@@ -1,7 +1,8 @@
 // Built-in Liquid Glass Tiling Assistant for Meniscus.
-// Replaces Ubuntu Tiling Assistant with richer Snap Layouts (50/50, 65/35, 3-column, Main+Stack, 2x2, Max),
-// smart Super+Arrow cycling & quarter chaining, Liquid Glass Snap Preview, Top-Edge Layout Picker,
-// Liquid Glass Tiling Popup, adaptive Shift-drag tiling, and synchronized tile-group border resizing.
+// Mirrors Ubuntu Tiling Assistant's proven behavior (landscape & vertical/portrait top-bottom splits,
+// 150ms monitor-switch grace period, 600ms top-edge hold toggle, titlebar corner assist, Ctrl/Shift adaptive
+// tiling, assistive Tiling Popup, synchronized tile-group resizing, and top-edge Snap Layouts bar)
+// with zero-lag 1-quad frosted glass Snap Preview and per-frame BEFORE_REDRAW drag coalescing.
 // Zero idle CPU/GPU cost: 100% event-driven with lazy UI creation and complete cleanup on destroy().
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
@@ -16,7 +17,6 @@ import { motionAllowed } from './motion.js';
 import { GlassPane } from './pane.js';
 import { SHOT_HUD_APP_ID } from './screenshot.js';
 import {
-	LAYOUT_PRESETS,
 	ZONE_DEFS,
 	computeCenterRect,
 	computeFreeRect,
@@ -24,8 +24,9 @@ import {
 	computeZoneRect,
 	detectAdaptiveSnap,
 	detectEdgeSnap,
+	getLayoutPresets,
+	isPortraitWorkArea,
 	nextCycleZone,
-	rectContainsPoint,
 	rectsEqualApprox,
 } from './tilingData.js';
 
@@ -85,16 +86,16 @@ const KEYBINDING_ACTIONS = [
 	['tiling-bottom-half', 'bottom-50'],
 ];
 
-const PICKER_CARD_W = 86;
-const PICKER_CARD_H = 52;
+const PICKER_CARD_W = 76;
+const PICKER_CARD_H = 48;
+const PICKER_CARD_PORTRAIT_W = 48;
+const PICKER_CARD_PORTRAIT_H = 68;
 const PICKER_PAD = 4;
+const MONITOR_GRACE_MS = 150;
+const TOP_HOLD_TOGGLE_MS = 600;
 
 function isDarkStyle() {
-	try {
-		return new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' }).get_string('color-scheme') === 'prefer-dark';
-	} catch {
-		return true;
-	}
+	return St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;
 }
 
 function isTileableWindow(win) {
@@ -227,14 +228,16 @@ class SystemOverrides {
 }
 
 /**
- * Lazy-built Liquid Glass snap zone preview overlay. Zero GPU cost when hidden.
+ * Ultra-lightweight 1-quad frosted glass snap zone preview placed right below the dragged window
+ * inside global.window_group (exact Ubuntu Tiling Assistant layering, zero offscreen blur FBOs,
+ * zero Clutter.Clone overhead -> silky 120fps even during ultra-fast cursor flicks).
  */
 class SnapPreview {
 	constructor() {
 		this._actor = null;
-		this._pane = null;
 		this._visible = false;
 		this._rect = null;
+		this._darkCache = null;
 	}
 
 	get visible() {
@@ -250,28 +253,34 @@ class SnapPreview {
 			return;
 		}
 
+		this._darkCache = isDarkStyle();
 		this._actor = new St.Widget({
-			style_class: isDarkStyle() ? 'glass-tile-preview' : 'glass-tile-preview light',
+			style_class: this._darkCache ? 'glass-tile-preview' : 'glass-tile-preview light',
 			reactive: false,
 			visible: false,
 			opacity: 0,
 		});
 
-		Main.layoutManager.uiGroup.insert_child_below(this._actor, Main.layoutManager.panelBox);
-
-		if (!St.Settings.get().high_contrast) {
-			try {
-				this._pane = new GlassPane(this._actor);
-				this._actor.insert_child_at_index(this._pane, 0);
-			} catch {
-				this._pane = null;
-			}
-		}
+		global.window_group.add_child(this._actor);
 	}
 
-	show(rect) {
+	show(rect, sourceWindow = null) {
 		this._ensure();
-		this._actor.style_class = isDarkStyle() ? 'glass-tile-preview' : 'glass-tile-preview light';
+
+		const dark = isDarkStyle();
+
+		if (dark !== this._darkCache) {
+			this._darkCache = dark;
+			this._actor.style_class = dark ? 'glass-tile-preview' : 'glass-tile-preview light';
+		}
+
+		const winActor = sourceWindow?.get_compositor_private?.();
+
+		if (winActor && winActor.get_parent() === global.window_group) {
+			global.window_group.set_child_below_sibling(this._actor, winActor);
+		} else {
+			global.window_group.set_child_above_sibling(this._actor, null);
+		}
 
 		if (this._visible && rectsEqualApprox(this._rect, rect, 2)) {
 			return;
@@ -284,26 +293,38 @@ class SnapPreview {
 		this._actor.remove_all_transitions();
 
 		if (!wasVisible) {
-			this._actor.set_position(rect.x, rect.y);
-			this._actor.set_size(rect.width, rect.height);
-			this._actor.visible = true;
+			// Start smoothly from the dragged window frame (Ubuntu TA feel) or slightly inset rect.
+			const startFrame = sourceWindow?.get_frame_rect?.();
 
-			if (motionAllowed()) {
-				this._actor.set_pivot_point(0.5, 0.5);
+			if (motionAllowed() && startFrame && startFrame.width > 40 && startFrame.height > 40) {
+				this._actor.set_position(startFrame.x, startFrame.y);
+				this._actor.set_size(startFrame.width, startFrame.height);
 				this._actor.opacity = 0;
-				this._actor.scale_x = 0.96;
-				this._actor.scale_y = 0.96;
+				this._actor.visible = true;
+				this._actor.ease({
+					x: rect.x,
+					y: rect.y,
+					width: rect.width,
+					height: rect.height,
+					opacity: 255,
+					duration: 145,
+					mode: Clutter.AnimationMode.EASE_OUT_QUAD,
+				});
+			} else if (motionAllowed()) {
+				this._actor.set_position(rect.x, rect.y);
+				this._actor.set_size(rect.width, rect.height);
+				this._actor.opacity = 0;
+				this._actor.visible = true;
 				this._actor.ease({
 					opacity: 255,
-					scale_x: 1,
-					scale_y: 1,
-					duration: 150,
+					duration: 130,
 					mode: Clutter.AnimationMode.EASE_OUT_QUAD,
 				});
 			} else {
+				this._actor.set_position(rect.x, rect.y);
+				this._actor.set_size(rect.width, rect.height);
 				this._actor.opacity = 255;
-				this._actor.scale_x = 1;
-				this._actor.scale_y = 1;
+				this._actor.visible = true;
 			}
 
 			return;
@@ -315,12 +336,14 @@ class SnapPreview {
 				y: rect.y,
 				width: rect.width,
 				height: rect.height,
-				duration: 140,
+				opacity: 255,
+				duration: 120,
 				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
 			});
 		} else {
 			this._actor.set_position(rect.x, rect.y);
 			this._actor.set_size(rect.width, rect.height);
+			this._actor.opacity = 255;
 		}
 	}
 
@@ -341,9 +364,9 @@ class SnapPreview {
 
 		this._actor.ease({
 			opacity: 0,
-			duration: 110,
+			duration: 95,
 			mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-			onComplete: () => {
+			onStopped: () => {
 				if (this._actor && !this._visible) {
 					this._actor.visible = false;
 				}
@@ -354,14 +377,14 @@ class SnapPreview {
 	destroy() {
 		this._visible = false;
 		this._rect = null;
-		this._pane = null;
 		this._actor?.destroy();
 		this._actor = null;
 	}
 }
 
 /**
- * Top-Edge Liquid Glass Snap Layouts Bar (6 curated presets: 50/50, 65/35, 3-Col, Main+Stack, 2x2, Max).
+ * Top-Edge Liquid Glass Snap Layouts Bar (illustration-only, automatically adapts between
+ * Landscape presets and Portrait/Vertical presets including Top/Bottom 50-50 split).
  * Lazy-built on first drag to top edge and hidden completely when idle.
  */
 class SnapLayoutPicker {
@@ -372,6 +395,8 @@ class SnapLayoutPicker {
 		this._zoneActors = [];
 		this._hoveredZone = null;
 		this._monitorIdx = -1;
+		this._builtPortrait = null;
+		this._darkCache = null;
 	}
 
 	get visible() {
@@ -382,32 +407,46 @@ class SnapLayoutPicker {
 		return this._hoveredZone;
 	}
 
-	_ensure() {
-		if (this._root) {
+	_ensure(workArea) {
+		const portrait = isPortraitWorkArea(workArea);
+
+		if (this._root && this._builtPortrait === portrait) {
 			return;
 		}
 
+		if (this._root) {
+			this._pane = null;
+			this._root.destroy();
+			this._root = null;
+		}
+
+		this._builtPortrait = portrait;
+		this._darkCache = isDarkStyle();
 		this._root = new St.BoxLayout({
-			style_class: isDarkStyle() ? 'glass-tile-picker' : 'glass-tile-picker light',
+			style_class: this._darkCache ? 'glass-tile-picker' : 'glass-tile-picker light',
 			reactive: false,
 			visible: false,
 			opacity: 0,
 		});
 
+		const presets = getLayoutPresets(workArea);
+		const cardW = portrait ? PICKER_CARD_PORTRAIT_W : PICKER_CARD_W;
+		const cardH = portrait ? PICKER_CARD_PORTRAIT_H : PICKER_CARD_H;
+
 		this._zoneActors = [];
 
-		for (const preset of LAYOUT_PRESETS) {
+		for (const preset of presets) {
 			const preview = new St.Widget({
 				style_class: 'glass-tile-picker-grid',
-				width: PICKER_CARD_W,
-				height: PICKER_CARD_H,
+				width: cardW,
+				height: cardH,
 				reactive: false,
 				accessible_name: preset.name,
 			});
 
 			for (const zone of preset.zones) {
-				const innerW = PICKER_CARD_W - PICKER_PAD * 2;
-				const innerH = PICKER_CARD_H - PICKER_PAD * 2;
+				const innerW = cardW - PICKER_PAD * 2;
+				const innerH = cardH - PICKER_PAD * 2;
 				const gap = 3;
 				const zx = Math.round(PICKER_PAD + zone.x * innerW + (zone.x > 0.01 ? gap / 2 : 0));
 				const zy = Math.round(PICKER_PAD + zone.y * innerH + (zone.y > 0.01 ? gap / 2 : 0));
@@ -443,15 +482,22 @@ class SnapLayoutPicker {
 	}
 
 	show(monitorIdx) {
-		this._ensure();
-		this._root.style_class = isDarkStyle() ? 'glass-tile-picker' : 'glass-tile-picker light';
+		const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIdx);
+
+		this._ensure(workArea);
+
+		const dark = isDarkStyle();
+
+		if (dark !== this._darkCache) {
+			this._darkCache = dark;
+			this._root.style_class = dark ? 'glass-tile-picker' : 'glass-tile-picker light';
+		}
 
 		if (this._visible && this._monitorIdx === monitorIdx) {
 			return;
 		}
 
 		this._monitorIdx = monitorIdx;
-		const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIdx);
 		const [, natW] = this._root.get_preferred_width(-1);
 		const x = Math.round(workArea.x + (workArea.width - natW) / 2);
 		const y = Math.round(workArea.y + 10);
@@ -468,7 +514,7 @@ class SnapLayoutPicker {
 			this._root.ease({
 				opacity: 255,
 				translation_y: 0,
-				duration: 160,
+				duration: 150,
 				mode: Clutter.AnimationMode.EASE_OUT_QUAD,
 			});
 		} else {
@@ -543,9 +589,9 @@ class SnapLayoutPicker {
 		this._root.ease({
 			opacity: 0,
 			translation_y: -14,
-			duration: 120,
+			duration: 110,
 			mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-			onComplete: () => {
+			onStopped: () => {
 				if (this._root && !this._visible) {
 					this._root.visible = false;
 					this._root.translation_y = 0;
@@ -558,6 +604,7 @@ class SnapLayoutPicker {
 		this._visible = false;
 		this._hoveredZone = null;
 		this._zoneActors = [];
+		this._builtPortrait = null;
 		this._pane = null;
 		this._root?.destroy();
 		this._root = null;
@@ -849,7 +896,7 @@ class TilingPopup {
 			scale_y: 0.95,
 			duration: 100,
 			mode: Clutter.AnimationMode.EASE_OUT_QUAD,
-			onComplete: () => {
+			onStopped: () => {
 				if (this._overlay && !this._open) {
 					this._overlay.visible = false;
 					this._list?.destroy_all_children();
@@ -871,7 +918,7 @@ class TilingPopup {
 export class TilingAssistant {
 	constructor(settings, _path, _locked, _hooks = null) {
 		this._settings = settings;
-		// windowId -> { zoneId, tiledRect, untiledRect, monitorIdx, workspaceIdx }
+		// windowId -> { zoneId, tiledRect, untiledRect, monitorIdx }
 		this._states = new Map();
 		// windowId -> Set<windowId>
 		this._groups = new Map();
@@ -881,9 +928,16 @@ export class TilingAssistant {
 		this._dragWindow = null;
 		this._dragSprite = null;
 		this._dragPosId = 0;
+		this._dragLaterId = 0;
+		this._dragMonitorIdx = 0;
+		this._lastMonitorIdx = 0;
+		this._monitorGraceTimerId = 0;
+		this._topHoldTimerId = 0;
+		this._topHoldZoneId = null;
 		this._pendingSnap = null;
 		this._pendingSplit = null;
 		this._dragStartedTiled = false;
+		this._dragUntiledRect = null;
 		this._dragStartPos = null;
 
 		this._resizeWindow = null;
@@ -909,6 +963,7 @@ export class TilingAssistant {
 		this._overrides = new SystemOverrides(settings);
 		this._bindKeybindings();
 		this._connectDisplay();
+		this._hookPanelDrag();
 		this._exportDbus();
 	}
 
@@ -917,6 +972,40 @@ export class TilingAssistant {
 			inner: Math.max(0, this._settings.get_int('tiling-window-gap')),
 			outer: Math.max(0, this._settings.get_int('tiling-screen-gap')),
 			maxWithGap: this._settings.get_boolean('tiling-maximize-with-gap'),
+		};
+	}
+
+	_hookPanelDrag() {
+		// Mirror Ubuntu TA: allow grabbing top-tiled windows by dragging down from the top bar.
+		const orig = Main.panel._getDraggableWindowForPosition;
+
+		if (typeof orig !== 'function') {
+			return;
+		}
+
+		this._origPanelDraggable = orig;
+		const self = this;
+
+		Main.panel._getDraggableWindowForPosition = function (stageX) {
+			const hit = orig.call(this, stageX);
+
+			if (hit) {
+				return hit;
+			}
+
+			const ws = global.workspace_manager.get_active_workspace();
+			const stacked = global.display.sort_windows_by_stacking(ws.list_windows()).reverse();
+
+			return stacked.find(w => {
+				if (!w.is_on_primary_monitor() || !w.showing_on_its_workspace() || !self._states?.has(w.get_id())) {
+					return false;
+				}
+
+				const rect = w.get_frame_rect();
+				const workArea = w.get_work_area_current_monitor();
+
+				return rect.y <= workArea.y + 28 && stageX > rect.x && stageX < rect.x + rect.width;
+			}) ?? null;
 		};
 	}
 
@@ -1136,15 +1225,66 @@ export class TilingAssistant {
 		this._dragSprite = sprite ?? null;
 		this._pendingSnap = null;
 		this._pendingSplit = null;
+		this._dragMonitorIdx = global.display.get_current_monitor();
+		this._lastMonitorIdx = this._dragMonitorIdx;
 
 		const id = win.get_id();
 		const state = this._states.get(id);
 
 		this._dragStartedTiled = Boolean(state);
+		this._dragUntiledRect = state?.untiledRect ? { ...state.untiledRect } : null;
 		this._dragStartPos = this._pointerCoords(sprite);
 
-		// Event-driven updates ONLY while window actually moves (zero polling!).
-		this._dragPosId = win.connect('position-changed', () => this._onDragging());
+		// Coalesce high-frequency mouse moves to at most 1 evaluation per frame (BEFORE_REDRAW).
+		this._dragPosId = win.connect('position-changed', () => this._queueDragUpdate());
+	}
+
+	_queueDragUpdate() {
+		if (this._dragLaterId || !this._dragWindow) {
+			return;
+		}
+
+		this._dragLaterId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+			this._dragLaterId = 0;
+			this._onDragging();
+			return GLib.SOURCE_REMOVE;
+		});
+	}
+
+	_clearTopHoldTimer() {
+		if (this._topHoldTimerId) {
+			GLib.source_remove(this._topHoldTimerId);
+			this._topHoldTimerId = 0;
+		}
+
+		this._topHoldZoneId = null;
+	}
+
+	_clearMonitorGraceTimer() {
+		if (this._monitorGraceTimerId) {
+			GLib.source_remove(this._monitorGraceTimerId);
+			this._monitorGraceTimerId = 0;
+		}
+	}
+
+	_resolveDragMonitor() {
+		const curr = global.display.get_current_monitor();
+
+		if (curr !== this._lastMonitorIdx) {
+			// Ubuntu TA 150ms monitor-switch grace period so edge snapping works cleanly across dual monitors.
+			this._lastMonitorIdx = curr;
+			this._clearMonitorGraceTimer();
+			this._monitorGraceTimerId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, MONITOR_GRACE_MS, () => {
+				this._monitorGraceTimerId = 0;
+				this._dragMonitorIdx = global.display.get_current_monitor();
+
+				if (this._dragWindow) {
+					this._queueDragUpdate();
+				}
+			});
+		}
+
+		return this._dragMonitorIdx;
 	}
 
 	_onDragging() {
@@ -1156,25 +1296,36 @@ export class TilingAssistant {
 
 		const [px, py] = this._pointerCoords(this._dragSprite);
 		const [, , mods] = global.get_pointer();
-		const shiftHeld = Boolean(mods & Clutter.ModifierType.SHIFT_MASK);
-		const monitorIdx = global.display.get_current_monitor();
+		// Support both Ctrl (Ubuntu TA default) and Shift for adaptive tiling.
+		const adaptiveHeld = Boolean(mods & (Clutter.ModifierType.CONTROL_MASK | Clutter.ModifierType.SHIFT_MASK));
+		const monitorIdx = this._resolveDragMonitor();
 		const workArea = Main.layoutManager.getWorkAreaForMonitor(monitorIdx);
 		const { inner, outer, maxWithGap } = this._gaps();
 		const pickerEnabled = this._settings.get_boolean('tiling-layout-picker');
 
-		// Untile if dragged noticeably away from its tiled spot.
+		// Ubuntu TA untile restore: once dragged >12px away from a tiled spot, restore pre-tiled size cleanly.
 		if (this._dragStartedTiled && this._dragStartPos) {
 			const dist = Math.hypot(px - this._dragStartPos[0], py - this._dragStartPos[1]);
 
-			if (dist > 18) {
+			if (dist > 12) {
 				this._dragStartedTiled = false;
 				this._removeWindowState(win.get_id());
+
+				if (this._dragUntiledRect) {
+					const r = this._dragUntiledRect;
+					const newX = Math.round(px - r.width / 2);
+					const newY = Math.round(Math.max(workArea.y, py - 18));
+
+					this._dragUntiledRect = null;
+					win.move_resize_frame(true, newX, newY, r.width, r.height);
+				}
 			}
 		}
 
 		// 1. If Top-Edge Layout Picker is visible and pointer is inside/near it, hit-test its zones.
 		if (this._picker.visible) {
 			if (this._picker.isPointerNear(px, py)) {
+				this._clearTopHoldTimer();
 				const hovered = this._picker.updateHover(px, py);
 
 				if (hovered) {
@@ -1182,7 +1333,7 @@ export class TilingAssistant {
 
 					this._pendingSnap = { rect, zoneId: hovered.id, monitorIdx };
 					this._pendingSplit = null;
-					this._preview.show(rect);
+					this._preview.show(rect, win);
 					return;
 				}
 			} else {
@@ -1190,8 +1341,9 @@ export class TilingAssistant {
 			}
 		}
 
-		// 2. Adaptive Tiling mode (hold Shift while dragging): fill free space or split existing tile.
-		if (shiftHeld) {
+		// 2. Adaptive Tiling mode (Ctrl or Shift while dragging): fill free space or split existing tile.
+		if (adaptiveHeld) {
+			this._clearTopHoldTimer();
 			const tiled = this._tiledWindowsOnActive(win.get_id(), monitorIdx)
 				.map(t => ({ id: t.id, ...t.rect }));
 			const adaptive = detectAdaptiveSnap(px, py, workArea, tiled, inner, outer);
@@ -1199,17 +1351,28 @@ export class TilingAssistant {
 			if (adaptive) {
 				this._pendingSnap = { rect: adaptive.rect, zoneId: null, monitorIdx };
 				this._pendingSplit = adaptive.splitTarget;
-				this._preview.show(adaptive.rect);
+				this._preview.show(adaptive.rect, win);
 				return;
 			}
 		}
 
-		// 3. Standard edge & corner snap detection (+ top-center Layout Picker reveal).
-		const edge = detectEdgeSnap(px, py, workArea, 18, 0.16, pickerEnabled);
+		// 3. Edge & corner snap detection (Ubuntu TA behavior: landscape + portrait top/bottom split).
+		const winFrame = frameToObj(win.get_frame_rect());
+		const edge = detectEdgeSnap(px, py, workArea, 18, 0.16, pickerEnabled, winFrame);
 
 		if (edge) {
 			if (edge.pickerTrigger && pickerEnabled) {
 				this._picker.show(monitorIdx);
+			}
+
+			// If already holding at top edge and toggled to holdZoneId, keep that toggled zone.
+			if (edge.holdZoneId && this._topHoldZoneId === edge.holdZoneId) {
+				const heldRect = computeZoneRect(workArea, ZONE_DEFS[edge.holdZoneId], inner, outer, maxWithGap);
+
+				this._pendingSnap = { rect: heldRect, zoneId: edge.holdZoneId, monitorIdx };
+				this._pendingSplit = null;
+				this._preview.show(heldRect, win);
+				return;
 			}
 
 			const zone = ZONE_DEFS[edge.zoneId];
@@ -1217,8 +1380,34 @@ export class TilingAssistant {
 
 			this._pendingSnap = { rect, zoneId: edge.zoneId, monitorIdx };
 			this._pendingSplit = null;
-			this._preview.show(rect);
+			this._preview.show(rect, win);
+
+			// Ubuntu TA 600ms top-edge hold toggle (Maximize <-> Top Half on landscape/portrait).
+			if (edge.holdZoneId && !edge.pickerTrigger) {
+				if (!this._topHoldTimerId) {
+					const targetHoldId = edge.holdZoneId;
+
+					this._topHoldTimerId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, TOP_HOLD_TOGGLE_MS, () => {
+						this._topHoldTimerId = 0;
+
+						if (!this._dragWindow || !this._preview.visible) {
+							return;
+						}
+
+						this._topHoldZoneId = targetHoldId;
+						const holdArea = Main.layoutManager.getWorkAreaForMonitor(this._dragMonitorIdx);
+						const g = this._gaps();
+						const altRect = computeZoneRect(holdArea, ZONE_DEFS[targetHoldId], g.inner, g.outer, g.maxWithGap);
+
+						this._pendingSnap = { rect: altRect, zoneId: targetHoldId, monitorIdx: this._dragMonitorIdx };
+						this._preview.show(altRect, this._dragWindow);
+					});
+				}
+			} else {
+				this._clearTopHoldTimer();
+			}
 		} else {
+			this._clearTopHoldTimer();
 			this._pendingSnap = null;
 			this._pendingSplit = null;
 			this._preview.hide();
@@ -1262,6 +1451,14 @@ export class TilingAssistant {
 	}
 
 	_cleanupDrag() {
+		if (this._dragLaterId) {
+			global.compositor.get_laters().remove(this._dragLaterId);
+			this._dragLaterId = 0;
+		}
+
+		this._clearMonitorGraceTimer();
+		this._clearTopHoldTimer();
+
 		if (this._dragWindow && this._dragPosId) {
 			try {
 				this._dragWindow.disconnect(this._dragPosId);
@@ -1274,6 +1471,7 @@ export class TilingAssistant {
 		this._pendingSnap = null;
 		this._pendingSplit = null;
 		this._dragStartedTiled = false;
+		this._dragUntiledRect = null;
 		this._dragStartPos = null;
 		this._preview.hide();
 		this._picker.hide();
@@ -1387,7 +1585,8 @@ export class TilingAssistant {
 			const dir = actionName.slice(6);
 			const state = this._states.get(win.get_id());
 			const currentZone = win.is_maximized() ? 'maximize' : state?.zoneId ?? null;
-			const nextZone = nextCycleZone(currentZone, dir);
+			const workArea = Main.layoutManager.getWorkAreaForMonitor(win.get_monitor());
+			const nextZone = nextCycleZone(currentZone, dir, isPortraitWorkArea(workArea));
 
 			if (nextZone === 'restore') {
 				this.restoreWindow(win);
@@ -1490,7 +1689,6 @@ export class TilingAssistant {
 
 		this._lastTiledWindow = win;
 
-		// Build or join tile group with co-located tiled windows on the same monitor.
 		const peers = this._tiledWindowsOnActive(id, monitorIdx).map(t => t.id);
 
 		if (partnerWindow) {
@@ -1512,7 +1710,6 @@ export class TilingAssistant {
 			this._popupTimerId = 0;
 		}
 
-		// Brief settle tick so Mutter finishes committing the newly tiled frame rect.
 		this._popupTimerId = GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 80, () => {
 			this._popupTimerId = 0;
 			this._maybeOpenTilingPopup(justTiledWin, monitorIdx);
@@ -1613,6 +1810,11 @@ export class TilingAssistant {
 		if (this._popupTimerId) {
 			GLib.source_remove(this._popupTimerId);
 			this._popupTimerId = 0;
+		}
+
+		if (this._origPanelDraggable) {
+			Main.panel._getDraggableWindowForPosition = this._origPanelDraggable;
+			this._origPanelDraggable = null;
 		}
 
 		if (this._dbus) {

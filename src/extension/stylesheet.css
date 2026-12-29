@@ -1645,18 +1645,18 @@
   border-bottom: 3px solid rgba(20, 24, 34, 0.48);
 }
 
-/* Liquid Glass Tiling Assistant: Snap Preview, Top-Edge Layout Picker, and Tiling Popup. */
+/* Liquid Glass Tiling Assistant: GPU fast-path frosted Snap Preview (no software blur/gradient
+ * re-rasterization on resize), Top-Edge Layout Picker, and Tiling Popup. */
 .glass-tile-preview {
-  border-radius: 22px;
-  background-color: rgba(56, 130, 246, 0.18);
+  border-radius: 20px;
+  background-color: rgba(155, 200, 255, 0.22);
   border: 2px solid -st-accent-color;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
 }
 
 .glass-tile-preview.light {
-  background-color: rgba(56, 130, 246, 0.14);
+  border-radius: 20px;
+  background-color: rgba(255, 255, 255, 0.50);
   border: 2px solid -st-accent-color;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
 }
 
 .glass-tile-picker {
