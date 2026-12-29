@@ -24,7 +24,11 @@ THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com'
 GLASS = '/org/gnome/shell/extensions/glass-surfaces/'
 
 # What people can pick, and whether it is on when they never did.
-PARTS = {'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False, 'awake': False, 'mixer': False, 'focus': False, 'bartender': False, 'spotlight': False}
+PARTS = {
+    'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False,
+    'awake': False, 'mixer': False, 'focus': False, 'bartender': False, 'spotlight': False,
+    'screenshot': False, 'tiling': False,
+}
 PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray'], 'everything': [*PARTS]}
 # Whatever does the same would show up twice. The glass itself replaces the blur.
 REPLACES = {
@@ -37,6 +41,8 @@ REPLACES = {
              'ubuntu-appindicators@ubuntu.com': 'Ubuntu AppIndicators'},
     'vitals': {'Vitals@CoreCoding.com': 'Vitals'},
     'logo': {'logomenu@aryan_k': 'Logo Menu'},
+    'tiling': {'tiling-assistant@ubuntu.com': 'Ubuntu Tiling Assistant',
+               'tilingshell@ferrarodomenico.com': 'Tiling Shell'},
 }
 # What Vitals calls the sensors that every computer has. Those of its chips have other names here.
 SENSORS = {

@@ -1,4 +1,5 @@
 // Drives a throwaway headless Shell: opens each glass surface, checks its pane and takes a screenshot.
+import * as System from 'system';
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -3450,6 +3451,11 @@ async function run() {
 		return;
 	}
 
+	if (GLib.getenv('GLASS_TEST_SHOT_TILE')) {
+		await checkShotAndTiling();
+		return;
+	}
+
 	await checkDock();
 
 	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
@@ -3836,6 +3842,327 @@ async function run() {
 	check(!quickSettings.menu.box.get_children().some(child => child.has_style_class_name?.('glass-pane')), 'disabled: pane left behind');
 	await shoot('theme-only');
 	quickSettings.menu.close();
+}
+
+async function checkShotAndTiling() {
+	const ext = Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = ext._settings;
+	const root = GLib.getenv('GLASS_TEST_ROOT');
+	const home = GLib.get_home_dir();
+	const shotsDir = GLib.build_filenamev([home, 'Pictures', 'Screenshots']);
+	const decoder = new TextDecoder('utf-8');
+
+	const readRssKb = () => {
+		try {
+			const [ok, bytes] = GLib.file_get_contents('/proc/self/status');
+
+			if (!ok) {
+				return 0;
+			}
+
+			const m = decoder.decode(bytes).match(/^VmRSS:\s+(\d+)\s+kB/m);
+
+			return m ? parseInt(m[1], 10) : 0;
+		} catch {
+			return 0;
+		}
+	};
+
+	const readCpuTicks = () => {
+		try {
+			const [ok, bytes] = GLib.file_get_contents('/proc/self/stat');
+
+			if (!ok) {
+				return 0;
+			}
+
+			const text = decoder.decode(bytes);
+			const afterComm = text.slice(text.lastIndexOf(')') + 2).split(' ');
+
+			return (parseInt(afterComm[11], 10) || 0) + (parseInt(afterComm[12], 10) || 0);
+		} catch {
+			return 0;
+		}
+	};
+
+	const waitWindow = async (pred, label, timeoutMs = 8000) => {
+		const end = GLib.get_monotonic_time() + timeoutMs * 1000;
+
+		while (GLib.get_monotonic_time() < end) {
+			const hit = global.display.list_all_windows().find(pred);
+
+			if (hit && hit.get_compositor_private()) {
+				return hit;
+			}
+
+			await sleep(80);
+		}
+
+		throw new Error(`timeout waiting for window: ${label}`);
+	};
+
+	const spawnApp = async (cmd, label) => {
+		const before = new Set(global.display.list_all_windows().map(w => w.get_id()));
+
+		GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland ${cmd}`);
+		const win = await waitWindow(
+			w => !before.has(w.get_id()) && w.get_window_type() === Meta.WindowType.NORMAL,
+			label
+		);
+
+		await sleep(600);
+		return win;
+	};
+
+	// Prepare a real PNG screenshot on disk using GNOME Shell's own screenshot API.
+	GLib.mkdir_with_parents(shotsDir, 0o755);
+	const samplePath = GLib.build_filenamev([shotsDir, 'Screenshot From 2026-12-30 01-20-00.png']);
+	const tempStream = Gio.File.new_for_path(samplePath).replace(null, false, Gio.FileCreateFlags.NONE, null);
+
+	await new Shell.Screenshot().screenshot(false, tempStream);
+	tempStream.close(null);
+
+	// 1. Enable both modules.
+	settings.set_boolean('show-screenshot', true);
+	settings.set_boolean('show-tiling', true);
+	settings.set_int('tiling-window-gap', 8);
+	settings.set_int('tiling-screen-gap', 8);
+	await sleep(700);
+
+	const shotMod = ext._modules.get('show-screenshot');
+	const tileMod = ext._modules.get('show-tiling');
+
+	check(shotMod, 'screenshot: module did not start');
+	check(tileMod, 'tiling: module did not start');
+
+	// Verify Mutter edge-tiling override is active.
+	const mutterSettings = new Gio.Settings({ schema_id: 'org.gnome.mutter' });
+
+	check(!mutterSettings.get_boolean('edge-tiling'), 'tiling: org.gnome.mutter.edge-tiling was not overridden');
+
+	// 2. Test Floating Screenshot HUD (GTK4 Wayland Drag-and-Drop window).
+	shotMod.showHud(samplePath);
+	const hudWin = await waitWindow(
+		w => w.get_gtk_application_id?.() === 'io.samvivan.meniscus.ShotHud',
+		'ShotHud'
+	);
+
+	await sleep(700);
+	const workArea = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
+	const hudFrame = hudWin.get_frame_rect();
+
+	check(hudWin.is_above(), 'screenshot: HUD is not always-on-top');
+	check(hudWin.is_on_all_workspaces(), 'screenshot: HUD is not sticky');
+	check(hudFrame.x + hudFrame.width > workArea.x + workArea.width - 60,
+		`screenshot: HUD not in bottom-right (x=${hudFrame.x}, w=${hudFrame.width}, workW=${workArea.width})`);
+	check(hudFrame.y + hudFrame.height > workArea.y + workArea.height - 140,
+		`screenshot: HUD not near bottom (y=${hudFrame.y}, h=${hudFrame.height}, workH=${workArea.height})`);
+	await shoot('shot-hud');
+
+	// Verify CopyFile populates GNOME Shell's persistent clipboard.
+	shotMod.copyFile(samplePath);
+	await sleep(250);
+	const clipMimes = global.display.get_selection().get_mimetypes(Meta.SelectionType.SELECTION_CLIPBOARD);
+
+	check(clipMimes.includes('image/png'), `screenshot: clipboard missing image/png (got ${clipMimes.join(',')})`);
+
+	// Dismiss HUD and verify process/window exits cleanly.
+	shotMod.dismissHud();
+	await sleep(500);
+	check(!global.display.list_all_windows().some(w => w.get_gtk_application_id?.() === 'io.samvivan.meniscus.ShotHud'),
+		'screenshot: HUD window remained after dismiss');
+
+	// 3. Test Pin to Screen (native Liquid Glass always-on-top reference overlay).
+	const pinnedOk = await shotMod.pinFile(samplePath);
+
+	check(pinnedOk, 'screenshot: pinFile failed');
+	await sleep(400);
+	const pinState1 = shotMod.getState();
+
+	check(pinState1.pinCount === 1, `screenshot: expected 1 pin, got ${pinState1.pinCount}`);
+	const pinObj = shotMod._pins.items[0];
+
+	check(pinObj._pane?.mapped, 'screenshot: pin GlassPane not mapped');
+	await shoot('shot-pin');
+
+	// Show hover toolbar for visual inspection, test zoom, opacity, reset.
+	pinObj._toolbar.visible = true;
+	pinObj._toolbar.opacity = 255;
+	pinObj._resizeGrip.opacity = 220;
+	await sleep(150);
+	await shoot('shot-pin-hover');
+
+	const beforeW = pinObj._width;
+
+	pinObj.zoomBy(2);
+	check(pinObj._width > beforeW, `screenshot: pin zoomBy(2) did not grow (${beforeW} -> ${pinObj._width})`);
+	pinObj.setOpacity(0.55);
+	check(Math.abs(pinObj._opacity - 0.55) < 0.01, `screenshot: pin opacity=${pinObj._opacity}`);
+	pinObj.resetGeometry();
+	check(pinObj._width === beforeW && pinObj._opacity === 1.0, 'screenshot: pin resetGeometry failed');
+
+	// Max-pins eviction cap check.
+	settings.set_int('screenshot-pin-max', 2);
+	await shotMod.pinFile(samplePath);
+	await shotMod.pinFile(samplePath);
+	check(shotMod.getState().pinCount === 2, `screenshot: max-pins cap failed (${shotMod.getState().pinCount})`);
+
+	// DeleteFile check on a disposable copy.
+	const disposable = GLib.build_filenamev([shotsDir, 'Screenshot From disposable.png']);
+	const [, sampleBytes] = GLib.file_get_contents(samplePath);
+
+	GLib.file_set_contents(disposable, sampleBytes);
+	check(GLib.file_test(disposable, GLib.FileTest.IS_REGULAR), 'screenshot: disposable file not created');
+	shotMod.deleteFile(disposable);
+	await sleep(400);
+	check(!GLib.file_test(disposable, GLib.FileTest.IS_REGULAR), 'screenshot: deleteFile did not remove file');
+
+	shotMod.closeAllPins();
+	settings.reset('screenshot-pin-max');
+	await sleep(250);
+	check(shotMod.getState().pinCount === 0, 'screenshot: pins left after closeAllPins');
+
+	// 4. Test Built-in Liquid Glass Tiling Assistant with 2 real Wayland apps.
+	const app1 = await spawnApp(`python3 ${root}/tests/gtk4-app.py`, 'gtk4-app');
+	const app2 = await spawnApp(`python3 ${root}/tests/adw-app.py`, 'adw-app');
+
+	app1.activate(global.get_current_time());
+	await sleep(300);
+
+	// Test Super+Left smart cycling: 50% -> 65% -> 35%, then Super+Up -> top-left quarter.
+	tileMod._runKeyAction('cycle-left');
+	await sleep(350);
+	const f50 = app1.get_frame_rect();
+
+	check(Math.abs(f50.x - (workArea.x + 8)) <= 4, `tiling: left-50 x=${f50.x}`);
+	check(Math.abs(f50.width - Math.round((workArea.width - 16) / 2 - 4)) <= 12, `tiling: left-50 w=${f50.width}`);
+
+	tileMod._runKeyAction('cycle-left');
+	await sleep(350);
+	const f65 = app1.get_frame_rect();
+
+	check(f65.width > f50.width + 100, `tiling: left-65 did not widen (${f50.width} -> ${f65.width})`);
+
+	tileMod._runKeyAction('cycle-left');
+	await sleep(350);
+	const f35 = app1.get_frame_rect();
+
+	check(f35.width < f50.width - 100, `tiling: left-35 did not narrow (${f50.width} -> ${f35.width})`);
+
+	tileMod._runKeyAction('cycle-up');
+	await sleep(350);
+	const fQ1 = app1.get_frame_rect();
+
+	check(fQ1.height < workArea.height * 0.56, `tiling: cycle-up from left did not quarter (h=${fQ1.height})`);
+
+	// Test Liquid Glass Tiling Popup after snapping app1 to left-65.
+	tileMod.tileWindowToZone(app1, 'left-65', true);
+	await sleep(450);
+	check(tileMod._popup.open, 'tiling: assistive Tiling Popup did not open');
+	await shoot('tiling-popup');
+
+	// Pick app2 from the Tiling Popup to fill the right 35% zone.
+	tileMod._popup._choose(0);
+	await sleep(500);
+	check(!tileMod._popup.open, 'tiling: Tiling Popup stayed open after pick');
+	const a1 = app1.get_frame_rect();
+	const a2 = app2.get_frame_rect();
+
+	check(a2.x >= a1.x + a1.width, `tiling: app2 overlaps app1 (a1 right=${a1.x + a1.width}, a2 x=${a2.x})`);
+	check(tileMod.getState().groupCount >= 2, 'tiling: tile group not formed after popup pick');
+	await shoot('tiling-split-65-35');
+
+	// Test Top-Edge Liquid Glass Snap Layouts Bar + Liquid Glass Snap Preview.
+	const previewRect = {
+		x: Math.round(workArea.x + workArea.width * 2 / 3),
+		y: workArea.y + 8,
+		width: Math.round(workArea.width / 3 - 12),
+		height: workArea.height - 16,
+	};
+
+	tileMod._preview.show(previewRect);
+	tileMod._picker.show(Main.layoutManager.primaryIndex);
+	await sleep(350);
+	// Highlight 3rd column cell in picker for visual verification.
+	const thirdCell = tileMod._picker._zoneActors.find(z => z.zone.id === 'third-3');
+
+	thirdCell?.actor.add_style_class_name('active');
+	await sleep(150);
+	check(tileMod._preview.visible && tileMod._picker.visible, 'tiling: preview or layout picker not visible');
+	await shoot('tiling-picker-preview');
+	tileMod._preview.hide(true);
+	tileMod._picker.hide(true);
+	await sleep(200);
+
+	// Test Center & Restore.
+	tileMod.centerWindow(app1);
+	await sleep(300);
+	const fc = app1.get_frame_rect();
+
+	check(Math.abs(fc.width - Math.round(workArea.width * 0.7)) <= 24, `tiling: center w=${fc.width}`);
+
+	// Cleanly close test apps (adw-app opens a modal dialog at 4s, so kill if delete doesn't close it).
+	app1.delete(global.get_current_time());
+	app2.delete(global.get_current_time());
+	await sleep(600);
+
+	for (const w of [app1, app2]) {
+		if (global.display.list_all_windows().includes(w)) {
+			w.kill();
+		}
+	}
+
+	await sleep(600);
+	check(tileMod.getState().tiledCount === 0, `tiling: stale tiled state left (${tileMod.getState().tiledCount})`);
+
+	// 5. Performance, CPU, GPU & Memory Leak Audit.
+	System.gc();
+	await sleep(500);
+	const rssBefore = readRssKb();
+	const cpuBefore = readCpuTicks();
+	const gpuIdle = await measure(() => sleep(2000));
+	const cpuAfterIdle = readCpuTicks();
+	const idleCpuTicks = cpuAfterIdle - cpuBefore;
+
+	// Stress cycle: 10x Pin/Unpin + 15x Preview/Picker open/close cycles.
+	for (let i = 0; i < 10; i++) {
+		await shotMod.pinFile(samplePath);
+		shotMod.closeAllPins();
+	}
+
+	for (let i = 0; i < 15; i++) {
+		tileMod._preview.show(previewRect);
+		tileMod._picker.show(Main.layoutManager.primaryIndex);
+		await sleep(25);
+		tileMod._preview.hide(true);
+		tileMod._picker.hide(true);
+	}
+
+	System.gc();
+	await sleep(700);
+	const rssAfter = readRssKb();
+	const rssDeltaKb = rssAfter - rssBefore;
+
+	console.log(`PERF SHOT+TILE: idleGPU=${gpuIdle}% idleCpuTicks=${idleCpuTicks} rssBefore=${rssBefore}kB rssAfter=${rssAfter}kB delta=${rssDeltaKb}kB`);
+	check(idleCpuTicks <= 15, `perf: idle CPU too high (${idleCpuTicks} ticks in 2s)`);
+	check(rssDeltaKb < 24576, `leak: RSS grew by ${rssDeltaKb} kB after stress + GC`);
+
+	// Verify zero leaked UI actors when idle.
+	const uiChildren = Main.layoutManager.uiGroup.get_children();
+
+	check(!uiChildren.some(c => c.has_style_class_name?.('glass-shot-pin')), 'leak: orphan glass-shot-pin actor');
+
+	// Verify disabling restores original Mutter settings and tears down everything.
+	settings.set_boolean('show-tiling', false);
+	settings.set_boolean('show-screenshot', false);
+	await sleep(500);
+	check(mutterSettings.get_boolean('edge-tiling'), 'tiling: org.gnome.mutter.edge-tiling was not restored on disable');
+	check(settings.get_string('tiling-overridden-settings') === '', 'tiling: overridden-settings backup not cleared');
+	check(!Main.layoutManager.uiGroup.get_children().some(c =>
+		c.has_style_class_name?.('glass-tile-preview')
+		|| c.has_style_class_name?.('glass-tile-picker')
+		|| c.has_style_class_name?.('glass-tile-popup-backdrop')),
+	'leak: tiling overlay actors left after disable');
 }
 
 export default class ShellTest extends Extension {

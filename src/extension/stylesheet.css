@@ -1513,3 +1513,222 @@
   opacity: 0.62;
   padding-right: 6px;
 }
+
+/* Floating Screenshot Pin to Screen (always-on-top liquid glass reference overlay). */
+.glass-shot-pin {
+  border-radius: 18px;
+  padding: 6px;
+  background-color: rgba(24, 26, 34, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.44);
+  color: rgba(248, 250, 255, 0.96);
+}
+
+.glass-shot-pin.light {
+  background-color: rgba(246, 248, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.24);
+  color: rgba(20, 24, 34, 0.94);
+}
+
+.glass-shot-pin-wrap {
+  border-radius: 13px;
+  overflow: hidden;
+  background-color: rgba(0, 0, 0, 0.22);
+}
+
+.glass-shot-pin.light .glass-shot-pin-wrap {
+  background-color: rgba(20, 24, 34, 0.06);
+}
+
+.glass-shot-pin-bar {
+  margin: 8px;
+  padding: 4px;
+  spacing: 4px;
+  border-radius: 999px;
+  background-color: rgba(18, 20, 28, 0.76);
+  border: 1px solid rgba(255, 255, 255, 0.20);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.36);
+}
+
+.glass-shot-pin.light .glass-shot-pin-bar {
+  background-color: rgba(252, 253, 255, 0.86);
+  border: 1px solid rgba(20, 24, 34, 0.14);
+}
+
+.glass-shot-pin-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: inherit;
+  transition-duration: 140ms;
+}
+
+.glass-shot-pin-btn:hover {
+  background-color: rgba(255, 255, 255, 0.20);
+}
+
+.glass-shot-pin.light .glass-shot-pin-btn:hover {
+  background-color: rgba(20, 24, 34, 0.12);
+}
+
+.glass-shot-pin-btn.copied {
+  background-color: rgba(52, 211, 153, 0.34);
+  color: #34d399;
+}
+
+.glass-shot-pin-btn.danger:hover {
+  background-color: rgba(235, 72, 66, 0.88);
+  color: #ffffff;
+}
+
+.glass-shot-pin-grip {
+  margin: 4px;
+  border-radius: 0 0 12px 0;
+  border-right: 3px solid rgba(255, 255, 255, 0.62);
+  border-bottom: 3px solid rgba(255, 255, 255, 0.62);
+}
+
+.glass-shot-pin.light .glass-shot-pin-grip {
+  border-right: 3px solid rgba(20, 24, 34, 0.48);
+  border-bottom: 3px solid rgba(20, 24, 34, 0.48);
+}
+
+/* Liquid Glass Tiling Assistant: Snap Preview, Top-Edge Layout Picker, and Tiling Popup. */
+.glass-tile-preview {
+  border-radius: 22px;
+  background-color: rgba(56, 130, 246, 0.18);
+  border: 2px solid -st-accent-color;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.26);
+}
+
+.glass-tile-preview.light {
+  background-color: rgba(56, 130, 246, 0.14);
+  border: 2px solid -st-accent-color;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+}
+
+.glass-tile-picker {
+  padding: 10px 12px;
+  spacing: 10px;
+  border-radius: 22px;
+  background-color: rgba(24, 26, 36, 0.74);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
+  color: rgba(248, 250, 255, 0.94);
+}
+
+.glass-tile-picker.light {
+  background-color: rgba(246, 248, 255, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+  color: rgba(20, 24, 34, 0.92);
+}
+
+.glass-tile-picker-grid {
+  border-radius: 10px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.glass-tile-picker.light .glass-tile-picker-grid {
+  background-color: rgba(20, 24, 34, 0.06);
+  border: 1px solid rgba(20, 24, 34, 0.12);
+}
+
+.glass-tile-picker-zone {
+  border-radius: 6px;
+  background-color: rgba(255, 255, 255, 0.20);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  transition-duration: 120ms;
+}
+
+.glass-tile-picker.light .glass-tile-picker-zone {
+  background-color: rgba(20, 24, 34, 0.14);
+  border: 1px solid rgba(20, 24, 34, 0.12);
+}
+
+.glass-tile-picker-zone.active,
+.glass-tile-picker.light .glass-tile-picker-zone.active {
+  background-color: -st-accent-color;
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.glass-tile-popup-backdrop {
+  background-color: rgba(0, 0, 0, 0.01);
+}
+
+.glass-tile-popup {
+  padding: 12px 14px 14px 14px;
+  spacing: 10px;
+  border-radius: 26px;
+  background-color: rgba(24, 26, 36, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+  color: rgba(248, 250, 255, 0.95);
+}
+
+.glass-tile-popup.light {
+  background-color: rgba(246, 248, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.76);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+  color: rgba(20, 24, 34, 0.92);
+}
+
+.glass-tile-popup-head {
+  spacing: 8px;
+  padding: 0 4px;
+}
+
+.glass-tile-popup-title {
+  font-size: 9.5pt;
+  font-weight: 700;
+}
+
+.glass-tile-popup-hint {
+  font-size: 7.8pt;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: rgba(128, 128, 128, 0.26);
+  opacity: 0.78;
+}
+
+.glass-tile-popup-list {
+  spacing: 8px;
+}
+
+.glass-tile-popup-item {
+  width: 96px;
+  padding: 10px 8px;
+  border-radius: 16px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  transition-duration: 140ms;
+}
+
+.glass-tile-popup.light .glass-tile-popup-item {
+  background-color: rgba(20, 24, 34, 0.06);
+  border: 1px solid rgba(20, 24, 34, 0.08);
+}
+
+.glass-tile-popup-item:hover,
+.glass-tile-popup-item.selected {
+  background-color: rgba(255, 255, 255, 0.22);
+  border-color: -st-accent-color;
+}
+
+.glass-tile-popup.light .glass-tile-popup-item:hover,
+.glass-tile-popup.light .glass-tile-popup-item.selected {
+  background-color: rgba(20, 24, 34, 0.14);
+  border-color: -st-accent-color;
+}
+
+.glass-tile-popup-item-box {
+  spacing: 6px;
+}
+
+.glass-tile-popup-item-label {
+  font-size: 8.4pt;
+  font-weight: 600;
+}

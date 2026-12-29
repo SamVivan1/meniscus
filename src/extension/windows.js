@@ -522,8 +522,12 @@ export class WindowGlass {
 			let insets = null;
 
 			try {
-				dark = cacheKey && this._tintCache.has(cacheKey)
-					? this._tintCache.get(cacheKey) : await readTint(actor);
+				if (window._meniscusShotHud || window.get_gtk_application_id?.() === 'io.samvivan.meniscus.ShotHud') {
+					dark = St.Settings.get().color_scheme === St.SystemColorScheme.PREFER_DARK;
+				} else {
+					dark = cacheKey && this._tintCache.has(cacheKey)
+						? this._tintCache.get(cacheKey) : await readTint(actor);
+				}
 
 				if (cacheKey && dark !== null) {
 					this._tintCache.set(cacheKey, dark);

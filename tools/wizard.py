@@ -457,7 +457,9 @@ class Wizard:
                 ('switch', 'awake', 'Keep Awake', 'Keep screen awake toggle', None),
                 ('switch', 'mixer', 'Audio mixer', 'Per-app volume in Sound Output', None),
                 ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None),
-                ('switch', 'spotlight', 'Spotlight', 'Liquid glass launcher, calc & clipboard', None)]
+                ('switch', 'spotlight', 'Spotlight', 'Liquid glass launcher, calc & clipboard', None),
+                ('switch', 'screenshot', 'Screenshot HUD', 'Floating drag-out preview & Pin to Screen', None),
+                ('switch', 'tiling', 'Tiling Assistant', 'Liquid glass snap layouts, gaps & popup', None)]
         return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
             ('Back', self.back), ('Continue', lambda: self.open('options'))]
 
@@ -492,7 +494,8 @@ class Wizard:
     def _review(self):
         names = {'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
                  'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
-                 'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight'}
+                 'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight',
+                 'screenshot': 'Screenshot HUD', 'tiling': 'Tiling'}
         chosen = self.parts()
         parts_summary = (f'All {len(settings.PARTS)} modules (Glass + top bar & Quick Settings)'
                          if len(chosen) == len(settings.PARTS)

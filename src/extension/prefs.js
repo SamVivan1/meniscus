@@ -689,12 +689,14 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		presets.add(importRow);
 
 		const spotlightGroups = this._buildSpotlightGroups(window, settings, { addSwitch, addNumber, addChoice });
+		const workspaceGroups = this._buildWorkspaceGroups(window, settings, { addSwitch, addNumber, addChoice }, toast);
 
 		for (const [name, title, icon_name, groups] of [
 			['glass', 'Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
 			['dock', 'Dock', 'view-app-grid-symbolic', [dock, items, stacks]],
 			['top-bar', 'Top bar', 'focus-top-bar-symbolic', [look, bar]],
 			['spotlight', 'Spotlight', 'system-search-symbolic', spotlightGroups],
+			['workspace', 'Tiling & Shot', 'view-grid-symbolic', workspaceGroups],
 		]) {
 			const page = new Adw.PreferencesPage({ name, title, icon_name });
 
@@ -1010,6 +1012,142 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		quickRef.add(openRow);
 
 		return [general, appearance, providers, snippetsGroup, quickRef];
+	}
+
+	/** Built-in Liquid Glass Tiling Assistant and Floating Screenshot HUD + Pin to Screen preferences. */
+	_buildWorkspaceGroups(_window, settings, { addSwitch, addNumber, addChoice }, toast) {
+		const tiling = new Adw.PreferencesGroup({
+			title: 'Tiling Assistant',
+			description: 'Built-in Liquid Glass window snapping, 6-preset top-edge Snap Layouts, assistive Tiling Popup, adaptive Shift-drag and synced border resize',
+		});
+
+		addSwitch(tiling, 'show-tiling', 'Enable Tiling Assistant', 'Replaces Ubuntu Tiling Assistant with zero idle GPU cost');
+
+		// Detect Ubuntu Tiling Assistant conflict and offer a 1-click disable button.
+		try {
+			const shellSettings = new Gio.Settings({ schema_id: 'org.gnome.shell' });
+			const conflictId = 'tiling-assistant@ubuntu.com';
+			const conflictRow = new Adw.ActionRow({
+				title: 'Ubuntu Tiling Assistant is enabled',
+				subtitle: 'Disable it to avoid duplicate snap previews and shortcut conflicts',
+			});
+			const disableBtn = new Gtk.Button({
+				label: 'Disable Ubuntu TA',
+				valign: Gtk.Align.CENTER,
+				css_classes: ['destructive-action'],
+			});
+
+			const syncConflict = () => {
+				const enabled = shellSettings.get_strv('enabled-extensions');
+
+				conflictRow.visible = enabled.includes(conflictId);
+			};
+
+			disableBtn.connect('clicked', () => {
+				const enabled = shellSettings.get_strv('enabled-extensions').filter(id => id !== conflictId);
+				const disabled = shellSettings.get_strv('disabled-extensions');
+
+				shellSettings.set_strv('enabled-extensions', enabled);
+
+				if (!disabled.includes(conflictId)) {
+					shellSettings.set_strv('disabled-extensions', [...disabled, conflictId]);
+				}
+
+				syncConflict();
+				toast('Disabled Ubuntu Tiling Assistant');
+			});
+			conflictRow.add_suffix(disableBtn);
+			shellSettings.connect('changed::enabled-extensions', syncConflict);
+			syncConflict();
+			tiling.add(conflictRow);
+		} catch {}
+
+		addNumber(tiling, 'tiling-window-gap', 'Inner window gap', 'Space in pixels between adjacent tiled windows', 0, 24, 2);
+		addNumber(tiling, 'tiling-screen-gap', 'Outer screen gap', 'Margin in pixels from monitor work area edges', 0, 24, 2);
+		addSwitch(tiling, 'tiling-layout-picker', 'Top-edge Snap Layouts bar', 'Drag to top-center for 50/50, 65/35, 3-column, Main+Stack, 2×2 and Maximize');
+		addSwitch(tiling, 'tiling-popup', 'Assistive Tiling Popup', 'Offer other open windows to fill remaining space after snapping');
+		addSwitch(tiling, 'tiling-raise-group', 'Raise tile group together', 'Focusing one tiled window brings its tiled partners forward');
+		addSwitch(tiling, 'tiling-maximize-with-gap', 'Gap around maximized windows', 'Keep outer screen gap even when maximizing');
+
+		const shortcutsRow = new Adw.ActionRow({
+			title: 'Shortcuts &amp; Gestures',
+			subtitle: 'Super+←/→ cycle 50/65/35% · Super+↑/↓ quarter/max/restore · Super+Alt+C center · Shift+Drag adaptive snap',
+		});
+
+		tiling.add(shortcutsRow);
+
+		const pickerTestRow = new Adw.ActionRow({
+			title: 'Preview Snap Layouts bar',
+			subtitle: 'Briefly shows the top-edge Liquid Glass Snap Layouts bar',
+			activatable: true,
+		});
+
+		pickerTestRow.add_suffix(new Gtk.Image({ icon_name: 'media-playback-start-symbolic' }));
+		pickerTestRow.connect('activated', () => {
+			const call = method => Gio.DBus.session.call(
+				'org.gnome.Shell',
+				'/org/gnome/shell/extensions/GlassSurfaces/Tiling',
+				'org.gnome.shell.extensions.GlassSurfaces.Tiling',
+				method,
+				null,
+				null,
+				Gio.DBusCallFlags.NO_AUTO_START,
+				2000,
+				null,
+				null
+			);
+
+			call('ShowLayoutPicker');
+			GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 2600, () => call('HideLayoutPicker'));
+		});
+		tiling.add(pickerTestRow);
+
+		const shot = new Adw.PreferencesGroup({
+			title: 'Floating Screenshot &amp; Pin to Screen',
+			description: 'After any GNOME screenshot, shows a floating glass preview for drag-and-drop into chat/browser, 1-click Copy, Delete, or always-on-top Pin to Screen',
+		});
+
+		addSwitch(shot, 'show-screenshot', 'Enable Floating Screenshot HUD', 'Event-driven watcher with 0 idle RAM/CPU/GPU');
+		addChoice(shot, 'screenshot-position', 'Preview corner', 'Where the floating thumbnail appears', {
+			'bottom-right': 'Bottom right',
+			'bottom-left': 'Bottom left',
+		});
+		addNumber(shot, 'screenshot-duration', 'Auto-dismiss duration', 'Seconds before closing (pauses on hover or drag)', 2, 15, 1);
+		addSwitch(shot, 'screenshot-suppress-notification', 'Suppress duplicate GNOME banner', 'Hides the stock Screenshot Captured banner when the floating preview opens');
+		addNumber(shot, 'screenshot-pin-max', 'Maximum pinned screenshots', 'Oldest pin closes automatically to keep RAM bounded', 1, 12, 1);
+
+		const pinHelpRow = new Adw.ActionRow({
+			title: 'Pin to Screen controls',
+			subtitle: 'Drag to move · Scroll to zoom · Ctrl+Scroll for opacity · Middle-click to unpin',
+		});
+
+		shot.add(pinHelpRow);
+
+		const closePinsRow = new Adw.ActionRow({
+			title: 'Unpin all screenshots',
+			subtitle: 'Closes every floating pinned reference overlay immediately',
+			activatable: true,
+		});
+
+		closePinsRow.add_suffix(new Gtk.Image({ icon_name: 'window-close-symbolic' }));
+		closePinsRow.connect('activated', () => {
+			Gio.DBus.session.call(
+				'org.gnome.Shell',
+				'/org/gnome/shell/extensions/GlassSurfaces/Screenshot',
+				'org.gnome.shell.extensions.GlassSurfaces.Screenshot',
+				'CloseAllPins',
+				null,
+				null,
+				Gio.DBusCallFlags.NO_AUTO_START,
+				2000,
+				null,
+				null
+			);
+			toast('Cleared all pinned screenshots');
+		});
+		shot.add(closePinsRow);
+
+		return [tiling, shot];
 	}
 
 	/** Batteries of the computer, and the one that was chosen even if it is gone. */

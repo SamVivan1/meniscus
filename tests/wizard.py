@@ -90,7 +90,7 @@ def check_wizard_parts():
     page.amount = 'everything'
     page.open('review')
     review_text = page.describe()[2][1][3]
-    assert 'All 11 modules' in review_text, f'Unexpected review summary: {review_text!r}'
+    assert f'All {len(settings.PARTS)} modules' in review_text, f'Unexpected review summary: {review_text!r}'
 
     page.amount = 'pick'
     page.open('parts')

@@ -7,7 +7,9 @@ import { Island } from './island.js';
 import { Logo } from './logo.js';
 import { Media } from './media.js';
 import { AppMixer } from './mixer.js';
+import { ScreenshotTools } from './screenshot.js';
 import { Spotlight } from './spotlight.js';
+import { TilingAssistant } from './tiling.js';
 import { Tray } from './tray.js';
 import { Vitals } from './vitals.js';
 
@@ -23,10 +25,15 @@ const MODULES = {
 	'show-focus': FocusMode,
 	'show-vitals': Vitals,
 	'show-spotlight': Spotlight,
+	'show-screenshot': ScreenshotTools,
+	'show-tiling': TilingAssistant,
 	'panel-gestures': PanelGestures,
 };
 
-const NOT_IN_BAR = new Set(['show-awake', 'show-island', 'show-mixer', 'show-focus', 'show-spotlight', 'panel-gestures']);
+const NOT_IN_BAR = new Set([
+	'show-awake', 'show-island', 'show-mixer', 'show-focus',
+	'show-spotlight', 'show-screenshot', 'show-tiling', 'panel-gestures',
+]);
 
 export class Modules {
 	/**

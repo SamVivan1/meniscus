@@ -425,5 +425,109 @@
       <default>'top-center'</default>
       <summary>Where notification popups appear on the screen</summary>
     </key>
+    <key name="show-screenshot" type="b">
+      <default>false</default>
+      <summary>Show floating glass screenshot preview with drag-and-drop and Pin to Screen</summary>
+    </key>
+    <key name="screenshot-position" type="s">
+      <choices>
+        <choice value="bottom-right"/>
+        <choice value="bottom-left"/>
+      </choices>
+      <default>'bottom-right'</default>
+      <summary>Corner where the floating screenshot thumbnail appears</summary>
+    </key>
+    <key name="screenshot-duration" type="i">
+      <range min="2" max="15"/>
+      <default>5</default>
+      <summary>Seconds the floating screenshot thumbnail stays before auto-dismissing</summary>
+    </key>
+    <key name="screenshot-suppress-notification" type="b">
+      <default>true</default>
+      <summary>Suppress duplicate GNOME Screenshot Captured notification while floating HUD is active</summary>
+    </key>
+    <key name="screenshot-pin-max" type="i">
+      <range min="1" max="12"/>
+      <default>6</default>
+      <summary>Maximum number of simultaneous pinned screenshots kept in memory</summary>
+    </key>
+    <key name="show-tiling" type="b">
+      <default>false</default>
+      <summary>Enable built-in Liquid Glass Tiling Assistant</summary>
+    </key>
+    <key name="tiling-window-gap" type="i">
+      <range min="0" max="24"/>
+      <default>6</default>
+      <summary>Inner gap in pixels between tiled windows</summary>
+    </key>
+    <key name="tiling-screen-gap" type="i">
+      <range min="0" max="24"/>
+      <default>6</default>
+      <summary>Outer gap in pixels between tiled windows and monitor edges</summary>
+    </key>
+    <key name="tiling-layout-picker" type="b">
+      <default>true</default>
+      <summary>Show top-edge Liquid Glass Snap Layouts bar when dragging a window to the top</summary>
+    </key>
+    <key name="tiling-popup" type="b">
+      <default>true</default>
+      <summary>Show Liquid Glass Tiling Popup to fill remaining space after snapping a window</summary>
+    </key>
+    <key name="tiling-raise-group" type="b">
+      <default>true</default>
+      <summary>Raise companion tiled windows together when focusing one window in a tile group</summary>
+    </key>
+    <key name="tiling-maximize-with-gap" type="b">
+      <default>false</default>
+      <summary>Apply outer screen gap even when maximizing a window</summary>
+    </key>
+    <key name="tiling-overridden-settings" type="s">
+      <default>''</default>
+      <summary>Internal backup of GNOME tiling settings overridden while Meniscus Tiling is active</summary>
+    </key>
+    <key name="tiling-left" type="as">
+      <default>['&lt;Super&gt;Left', '&lt;Super&gt;KP_4']</default>
+      <summary>Cycle left tile width (50% -> 65% -> 35%)</summary>
+    </key>
+    <key name="tiling-right" type="as">
+      <default>['&lt;Super&gt;Right', '&lt;Super&gt;KP_6']</default>
+      <summary>Cycle right tile width (50% -> 65% -> 35%)</summary>
+    </key>
+    <key name="tiling-up" type="as">
+      <default>['&lt;Super&gt;Up', '&lt;Super&gt;KP_5']</default>
+      <summary>Snap tiled half to top quarter or maximize</summary>
+    </key>
+    <key name="tiling-down" type="as">
+      <default>['&lt;Super&gt;Down']</default>
+      <summary>Snap tiled half to bottom quarter or restore window</summary>
+    </key>
+    <key name="tiling-center" type="as">
+      <default>['&lt;Super&gt;&lt;Alt&gt;c']</default>
+      <summary>Center the active window cleanly on screen</summary>
+    </key>
+    <key name="tiling-top-left" type="as">
+      <default>['&lt;Super&gt;KP_7']</default>
+      <summary>Tile window to top-left quarter</summary>
+    </key>
+    <key name="tiling-top-right" type="as">
+      <default>['&lt;Super&gt;KP_9']</default>
+      <summary>Tile window to top-right quarter</summary>
+    </key>
+    <key name="tiling-bottom-left" type="as">
+      <default>['&lt;Super&gt;KP_1']</default>
+      <summary>Tile window to bottom-left quarter</summary>
+    </key>
+    <key name="tiling-bottom-right" type="as">
+      <default>['&lt;Super&gt;KP_3']</default>
+      <summary>Tile window to bottom-right quarter</summary>
+    </key>
+    <key name="tiling-top-half" type="as">
+      <default>['&lt;Super&gt;KP_8']</default>
+      <summary>Tile window to top half</summary>
+    </key>
+    <key name="tiling-bottom-half" type="as">
+      <default>['&lt;Super&gt;KP_2']</default>
+      <summary>Tile window to bottom half</summary>
+    </key>
   </schema>
 </schemalist>

@@ -388,6 +388,16 @@ export const LiquidDock = GObject.registerClass(
 
 		_redisplay() {
 			super._redisplay();
+
+			for (const item of this._box.get_children()) {
+				const app = item.child?.app;
+				const wins = app?.get_windows?.();
+
+				if (wins?.length && wins.every(w => w._meniscusShotHud || w.get_gtk_application_id?.() === 'io.samvivan.meniscus.ShotHud')) {
+					item.hide();
+				}
+			}
+
 			this._shapeSeparator();
 		}
 
