@@ -274,7 +274,7 @@ export const PanelGlass = GObject.registerClass(
 			}
 
 			// An item that has shrunk to nothing.
-			if (width < height / 2) {
+			if (width < height * 0.65) {
 				return -1;
 			}
 
@@ -311,7 +311,7 @@ export const PanelGlass = GObject.registerClass(
 				const halfH = this._writePill(button, swell.value, buffer, count * 4);
 
 				if (halfH >= 0) {
-					if (halfH < radius) {
+					if ((buffer[count * 4 + 2] >= halfH || radius === Infinity) && halfH < radius) {
 						radius = halfH;
 					}
 

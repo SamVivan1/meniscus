@@ -3,6 +3,7 @@ import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
+import Meta from 'gi://Meta';
 import Pango from 'gi://Pango';
 import St from 'gi://St';
 import Cairo from 'cairo';
@@ -10,6 +11,9 @@ import Cairo from 'cairo';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Capsule } from './capsule.js';
+import { Spring } from './liquid.js';
+import { motionAllowed } from './motion.js';
+import { perf } from './perf.js';
 import { arrange, format, full, highest, level, part, short, widest } from './readings.js';
 import { CATEGORIES, Sensors } from './sensors.js';
 
@@ -121,26 +125,52 @@ const Ring = GObject.registerClass(
 /**
  * The same thing in several sizes, of which the largest that fits shows. It gives way like a Fold does: what the Shell
  * hands out decides, and without any room it is gone. So whatever else is in the top bar, the system icons stay whole.
+ * Smoothly morphs pill width and crossfades stages on a critically-damped spring with zero idle CPU/GPU cost.
  */
+const snapSpring = (spring, value) => {
+	spring.target = value;
+	spring.settle();
+};
+
 const Stages = GObject.registerClass({
 	Signals: { 'shown-changed': {} },
 }, class GlassSurfacesStages extends St.Widget {
 	_init(params) {
-		super._init(params);
-		this._emitIdleId = 0;
+		super._init({ clip_to_allocation: true, ...params });
+		this._emitLaterId = 0;
+		this._shown = null;
+		this._outgoing = null;
+		this._animatingFade = false;
+		this._hasShownOnce = false;
+		this._widthReady = false;
+		this._widthSpring = new Spring(0, 560, 0.94);
+		this._fade = new Spring(1, 520, 0.94);
+		this._timeline = null;
 		this.connect('destroy', () => {
-			if (this._emitIdleId) {
-				GLib.source_remove(this._emitIdleId);
-				this._emitIdleId = 0;
+			this._stopTimeline();
+
+			if (this._emitLaterId) {
+				global.compositor.get_laters().remove(this._emitLaterId);
+				this._emitLaterId = 0;
 			}
+
+			this._outgoing = null;
+			this._shown = null;
 		});
 	}
 
 	// From wide to narrow.
 	setStages(stages) {
 		this._shown = null;
+		this._outgoing = null;
+		this._animatingFade = false;
+		snapSpring(this._fade, 1);
 		this.destroy_all_children();
-		stages.forEach(stage => this.add_child(stage));
+		stages.forEach(stage => {
+			stage.set_pivot_point(0.5, 0.5);
+			stage.opacity = 0;
+			this.add_child(stage);
+		});
 	}
 
 	get shown() {
@@ -151,6 +181,96 @@ const Stages = GObject.registerClass({
 	pick(width) {
 		return this.get_children().map(stage => [stage, stage.get_preferred_width(-1)[1]])
 			.find(([, wanted]) => wanted <= width + 0.5) ?? [null, 0];
+	}
+
+	/** Animated width handed to Capsule.vfunc_allocate, strictly clamped to availableWidth. */
+	fitWidth(availableWidth) {
+		const [, targetWidth] = this.pick(availableWidth);
+
+		if (!this._widthReady) {
+			this._widthReady = true;
+			snapSpring(this._widthSpring, targetWidth);
+			return Math.min(availableWidth, targetWidth);
+		}
+
+		if (Math.abs(targetWidth - this._widthSpring.target) > 0.5) {
+			if (motionAllowed() && this.mapped) {
+				// Start smoothly from whichever is narrower so shrinking never stalls behind availableWidth.
+				this._widthSpring.value = Math.min(this._widthSpring.value, availableWidth);
+				this._widthSpring.target = targetWidth;
+				this._startTimeline();
+			} else {
+				this._stopTimeline();
+				snapSpring(this._widthSpring, targetWidth);
+			}
+		}
+
+		if (!this._timeline?.is_playing()) {
+			return Math.min(availableWidth, targetWidth);
+		}
+
+		return Math.min(availableWidth, Math.max(0, Math.round(this._widthSpring.value)));
+	}
+
+	_startTimeline() {
+		if (!this._timeline) {
+			this._timeline = new Clutter.Timeline({ actor: this, duration: 1000, repeat_count: -1 });
+			this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
+		}
+
+		if (!this._timeline.is_playing()) {
+			this._timeline.start();
+		}
+	}
+
+	_stopTimeline() {
+		this._timeline?.stop();
+	}
+
+	_applyVisuals() {
+		const p = Math.clamp(this._fade.value, 0, 1);
+		const animating = this._animatingFade && p < 0.99;
+
+		for (const stage of this.get_children()) {
+			if (stage === this._shown) {
+				const alpha = animating ? p : 1;
+				const scale = animating ? 0.9 + 0.1 * p : 1;
+
+				stage.opacity = Math.round(255 * alpha);
+				stage.set_scale(scale, scale);
+			} else if (animating && stage === this._outgoing) {
+				const outAlpha = Math.clamp(1 - p * 1.45, 0, 1);
+				const outScale = 1 - 0.1 * p;
+
+				stage.opacity = Math.round(255 * outAlpha);
+				stage.set_scale(outScale, outScale);
+			} else {
+				stage.opacity = 0;
+				stage.set_scale(1, 1);
+			}
+		}
+	}
+
+	_tick(seconds) {
+		const dt = Math.min(seconds, 1 / 30);
+
+		perf.sample(dt);
+		this._widthSpring.step(dt);
+		this._fade.step(dt);
+
+		const widthDone = this._widthSpring.rests(0.4);
+		const fadeDone = this._fade.rests(0.01);
+
+		if (widthDone && fadeDone) {
+			this._widthSpring.settle();
+			this._fade.settle();
+			this._outgoing = null;
+			this._animatingFade = false;
+			this._stopTimeline();
+		}
+
+		this._applyVisuals();
+		this.queue_relayout();
 	}
 
 	vfunc_get_preferred_width(_forHeight) {
@@ -169,20 +289,44 @@ const Stages = GObject.registerClass({
 		const widths = stages.map(stage => stage.get_preferred_width(-1)[1]);
 		const previous = this._shown;
 
-		[this._shown] = this.pick(width);
+		// Pick against the target width when morphing so the incoming stage stays selected during shrink/grow.
+		const pickWidth = this._timeline?.is_playing() ? this._widthSpring.target : width;
+		const [next] = this.pick(pickWidth);
+
+		this._shown = next;
+
+		if (next !== previous) {
+			if (this._hasShownOnce && motionAllowed() && this.mapped) {
+				this._outgoing = stages.includes(previous) ? previous : null;
+				this._animatingFade = true;
+				this._fade.value = 0;
+				this._fade.velocity = 0;
+				this._fade.target = 1;
+				this._startTimeline();
+			} else {
+				this._outgoing = null;
+				this._animatingFade = false;
+				snapSpring(this._fade, 1);
+			}
+
+			this._hasShownOnce = true;
+
+			// Emit BEFORE_REDRAW so newly revealed rings/labels refresh on the very same frame before paint.
+			if (!this._emitLaterId) {
+				this._emitLaterId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+					this._emitLaterId = 0;
+					this.emit('shown-changed');
+					return GLib.SOURCE_REMOVE;
+				});
+			}
+		}
+
+		this._applyVisuals();
+
 		stages.forEach((stage, index) => {
-			// Hiding would ask for another layout in the middle of this one.
-			stage.opacity = stage === this._shown ? 255 : 0;
 			// Whatever is left over stays on the side of the clock.
 			stage.allocate(new Clutter.ActorBox({ x1: width - widths[index], y1: 0, x2: width, y2: height }));
 		});
-
-		if (this._shown !== previous && !this._emitIdleId) {
-			this._emitIdleId = GLib.idle_add_once(GLib.PRIORITY_DEFAULT_IDLE, () => {
-				this._emitIdleId = 0;
-				this.emit('shown-changed');
-			});
-		}
 	}
 });
 
@@ -291,7 +435,7 @@ export class Vitals {
 		this._stages = new Stages({ y_expand: true });
 		this._stages.connect('shown-changed', () => this._runStageShows());
 		this._capsule.add_child(this._stages);
-		this._capsule.fit = width => this._stages.pick(width)[1];
+		this._capsule.fit = width => this._stages.fitWidth(width);
 		this._pages = new St.Widget({
 			style_class: 'glass-vitals', layout_manager: new Clutter.BinLayout(), clip_to_allocation: true, x_expand: true,
 		});
