@@ -9,7 +9,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import { Spring } from './liquid.js';
 import { motionAllowed } from './motion.js';
-import { BLUR_RADIUS, GlassSheet, LENS_MARGIN } from './pane.js';
+import { BLUR_RADIUS, GlassSheet, LENS_MARGIN, getFrugalBackdrop } from './pane.js';
 import { perf } from './perf.js';
 
 // shortcut: a bar with more items than this leaves the last ones without a pill, raise it if anyone has that many.
@@ -25,8 +25,15 @@ const SWELL = 5;
 export const PanelGlass = GObject.registerClass(
 	class GlassSurfacesPanelGlass extends GlassSheet {
 		_init() {
-			super._init(LENS_MARGIN, BLUR_RADIUS, {}, MOST);
+			const ultra = perf.ultraLight();
+			const frugal = perf.frugalGlass() && Boolean(getFrugalBackdrop());
+
+			super._init(LENS_MARGIN, BLUR_RADIUS, {}, MOST, { frugal, ultra });
 			this._addWindows();
+
+			if (this._ultraSheet) {
+				Main.panel.add_style_class_name('glass-panel-ultra');
+			}
 			// button -> how much its pill has swollen
 			this._swells = new Map();
 			this._rims = new WeakMap();
@@ -59,6 +66,8 @@ export const PanelGlass = GObject.registerClass(
 			});
 			this.connect('destroy', () => {
 				this._timeline?.stop();
+				Main.panel.remove_style_class_name('glass-panel-ultra');
+				Main.panel.remove_style_class_name('glass-panel-light');
 				Main.panel.disconnectObject(this);
 				this._clockTarget?.disconnectObject(this);
 				this._clockBox?.disconnectObject(this);
@@ -84,6 +93,14 @@ export const PanelGlass = GObject.registerClass(
 			const { red, green, blue } = themeActor.get_theme_node().get_foreground_color();
 
 			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
+
+			if (this._ultraSheet) {
+				if (this._dark) {
+					Main.panel.remove_style_class_name('glass-panel-light');
+				} else {
+					Main.panel.add_style_class_name('glass-panel-light');
+				}
+			}
 		}
 
 		_bindClock() {
@@ -200,7 +217,7 @@ export const PanelGlass = GObject.registerClass(
 		_swell(button) {
 			const swell = this._swells.get(button);
 
-			if (!motionAllowed()) {
+			if (!motionAllowed() || !perf.allowHoverSwell() || this._ultraSheet) {
 				return;
 			}
 
@@ -219,10 +236,12 @@ export const PanelGlass = GObject.registerClass(
 
 			let resting = true;
 
+			const restEpsilon = 0.05 * perf.restScale();
+
 			for (const swell of this._swells.values()) {
 				swell.step(seconds);
 
-				if (!swell.rests(0.05)) {
+				if (!swell.rests(restEpsilon)) {
 					resting = false;
 				}
 			}
@@ -292,6 +311,10 @@ export const PanelGlass = GObject.registerClass(
 			if (this._drawLaterId) {
 				global.compositor.get_laters().remove(this._drawLaterId);
 				this._drawLaterId = 0;
+			}
+
+			if (this._ultraSheet) {
+				return;
 			}
 
 			// Its parent is still being taken apart, or it has not been laid out yet.

@@ -5,5 +5,5 @@
   "settings-schema": "org.gnome.shell.extensions.glass-surfaces",
   "shell-version": ["51"],
   "session-modes": ["user", "unlock-dialog"],
-  "version-name": "0.21.3"
+  "version-name": "0.22.0"
 }

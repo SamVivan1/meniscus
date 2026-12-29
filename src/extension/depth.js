@@ -82,6 +82,7 @@ export class FolderDepth {
 
 	_go(target) {
 		this._spring.target = target;
+		this._spring.tune(perf.stiffness(220), perf.damping(0.9));
 
 		if (motionAllowed() && this._stage.mapped) {
 			this._timeline.start();
@@ -94,7 +95,7 @@ export class FolderDepth {
 	_tick(seconds) {
 		this._spring.step(seconds);
 
-		if (this._spring.rests(0.002)) {
+		if (this._spring.rests(0.002 * perf.restScale())) {
 			this._timeline.stop();
 		}
 
@@ -105,11 +106,18 @@ export class FolderDepth {
 		const { value } = this._spring;
 		const near = Math.clamp(value, 0, 1);
 		const scale = motionAllowed() ? 1 - RECEDE * value : 1;
+
+		this._stage.set_scale(scale, scale);
+
+		if (perf.frugalGlass()) {
+			this._blur.enabled = false;
+			return;
+		}
+
 		const step = perf.state === 'full' ? 7 : RADIUS;
 		const targetRadius = near <= 0.01 ? 0 : Math.min(RADIUS, Math.max(step, Math.ceil((RADIUS * near) / step) * step));
 		const scaledRadius = Math.round(targetRadius * St.ThemeContext.get_for_stage(global.stage).scale_factor);
 
-		this._stage.set_scale(scale, scale);
 		this._blur.enabled = near > 0;
 
 		if (scaledRadius !== this._lastRadius) {

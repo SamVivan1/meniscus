@@ -577,8 +577,11 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		const general = new Adw.PreferencesGroup({ title: 'General' });
 
 		addSwitch(general, 'follow-style', 'Follow Dark Style', 'Switches the Shell and older apps along');
-		addChoice(general, 'save-power', 'Save power', 'Only the wallpaper shows through windows',
+		addChoice(general, 'save-power', 'Save power', 'Uses pre-blurred glass and snappy animations to stay fast while saving battery',
 			{ never: 'Never', battery: 'On battery', always: 'Always' });
+		addSwitch(general, 'auto-power-saver', 'Follow GNOME Power Saver', 'Automatically engages low-power glass and crisp animations when Power Saver is on');
+		addChoice(general, 'power-saver-mode', 'Power-saver glass style', 'Crisp keeps pre-blurred glass; Ultra Light removes shaders for maximum battery life',
+			{ crisp: 'Crisp glass (recommended)', ultra: 'Ultra light (zero shaders)' });
 		addChoice(general, 'notification-position', 'Notification popups', 'Where notification banners appear', {
 			'top-left': 'Top left',
 			'top-center': 'Top center',

@@ -610,10 +610,17 @@ export const LiquidDock = GObject.registerClass(
 		// ---- motion ----
 
 		_motion(item) {
-			item._liquid ??= {
-				scale: new Spring(1, 420, 0.58),
-				jump: new Spring(0, 380, 0.4),
-			};
+			if (!item._liquid) {
+				item._liquid = {
+					scale: new Spring(1, perf.stiffness(420), perf.damping(0.58)),
+					jump: new Spring(0, perf.stiffness(380), perf.damping(0.4)),
+					perfState: perf.state,
+				};
+			} else if (item._liquid.perfState !== perf.state) {
+				item._liquid.scale.tune(perf.stiffness(420), perf.damping(0.58));
+				item._liquid.jump.tune(perf.stiffness(380), perf.damping(0.4));
+				item._liquid.perfState = perf.state;
+			}
 
 			return item._liquid;
 		}
@@ -653,8 +660,22 @@ export const LiquidDock = GObject.registerClass(
 			return item._hopping !== undefined;
 		}
 
+		_syncSpringTuning() {
+			if (this._lastPerfState === perf.state) {
+				return;
+			}
+
+			this._lastPerfState = perf.state;
+			this._springs.shown.tune(perf.stiffness(260), perf.damping(0.72));
+			this._springs.focus.tune(perf.stiffness(220), 1);
+			this._springs.dropAt.tune(perf.stiffness(240), perf.damping(0.62));
+			this._springs.dropRise.tune(perf.stiffness(320), perf.damping(0.42));
+			this._springs.dropSize.tune(perf.stiffness(260), perf.damping(0.6));
+		}
+
 		_wake() {
 			if (this._timeline && !this._timeline.is_playing()) {
+				this._syncSpringTuning();
 				this._timeline.start();
 			}
 		}
@@ -708,6 +729,7 @@ export const LiquidDock = GObject.registerClass(
 			}
 
 			const step = spring => (still ? spring.settle() : spring.step(seconds));
+			const restScale = perf.restScale();
 			let rests = true;
 
 			step(shown);
@@ -716,23 +738,23 @@ export const LiquidDock = GObject.registerClass(
 			step(dropRise);
 			step(dropSize);
 
-			if (!shown.rests(0.001)) {
+			if (!shown.rests(0.001 * restScale)) {
 				rests = false;
 			}
 
-			if (!focus.rests(0.001)) {
+			if (!focus.rests(0.001 * restScale)) {
 				rests = false;
 			}
 
-			if (!dropAt.rests(0.1)) {
+			if (!dropAt.rests(0.1 * restScale)) {
 				rests = false;
 			}
 
-			if (!dropRise.rests(0.05)) {
+			if (!dropRise.rests(0.05 * restScale)) {
 				rests = false;
 			}
 
-			if (!dropSize.rests(0.002)) {
+			if (!dropSize.rests(0.002 * restScale)) {
 				rests = false;
 			}
 
@@ -750,11 +772,11 @@ export const LiquidDock = GObject.registerClass(
 				step(jump);
 
 				// Every spring has to be asked, and before drawing, because resting also puts it on its target.
-				if (!scale.rests(0.001)) {
+				if (!scale.rests(0.001 * restScale)) {
 					rests = false;
 				}
 
-				if (!jump.rests(0.05)) {
+				if (!jump.rests(0.05 * restScale)) {
 					rests = false;
 				}
 

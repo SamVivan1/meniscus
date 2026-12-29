@@ -17,6 +17,17 @@ export const BLUR_RADIUS = 9;
 // Backdrop kept around the pane so the blur and the lens never sample past its edge.
 export const LENS_MARGIN = 24;
 
+// Shared pre-blurred wallpaper actor used by all surfaces in frugal / power-saver mode (zero live BlurEffect FBOs).
+let frugalBackdrop = null;
+
+export function setFrugalBackdrop(actor) {
+	frugalBackdrop = actor ?? null;
+}
+
+export function getFrugalBackdrop() {
+	return frugalBackdrop;
+}
+
 function bind(source, coordinate, offset = 0) {
 	return new Clutter.BindConstraint({source, coordinate, offset});
 }
@@ -24,11 +35,13 @@ function bind(source, coordinate, offset = 0) {
 /** Blur and lens over a backdrop, without any idea of where it is or what is behind it. */
 export const GlassSheet = GObject.registerClass(
 	class GlassSurfacesSheet extends St.Widget {
-		_init(margin, blur, params, pills = 0) {
+		_init(margin, blur, params, pills = 0, { frugal = false, ultra = false } = {}) {
 			super._init({reactive: false, ...params});
 
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
 			this._margin = margin * this._scale;
+			this._frugalSheet = Boolean(frugal || ultra);
+			this._ultraSheet = Boolean(ultra);
 
 			const size = () => [
 				bind(this, Clutter.BindCoordinate.WIDTH, this._margin * 2),
@@ -39,15 +52,24 @@ export const GlassSheet = GObject.registerClass(
 			this._lensEffect.pills = pills;
 			this._lens = new Clutter.Actor({x: -this._margin, y: -this._margin});
 			size().forEach(constraint => this._lens.add_constraint(constraint));
-			this._lens.add_effect(this._lensEffect);
+
+			if (this._ultraSheet) {
+				this._lensEffect.enabled = false;
+				this._lens.hide();
+			} else {
+				this._lens.add_effect(this._lensEffect);
+			}
 
 			this._frost = new Clutter.Actor({clip_to_allocation: true});
 			size().forEach(constraint => this._frost.add_constraint(constraint));
-			this._frost.add_effect(new Shell.BlurEffect({
-				mode: Shell.BlurMode.ACTOR,
-				radius: blur * this._scale,
-				brightness: 1,
-			}));
+
+			if (!this._frugalSheet) {
+				this._frost.add_effect(new Shell.BlurEffect({
+					mode: Shell.BlurMode.ACTOR,
+					radius: blur * this._scale,
+					brightness: 1,
+				}));
+			}
 
 			// What is behind the glass moves all the time. Without this flag every change there would
 			// queue a relayout of the menu as well, and leave closed menus with a stale allocation.
@@ -78,6 +100,15 @@ export const GlassSheet = GObject.registerClass(
 		}
 
 		_addWindows() {
+			if (this._ultraSheet) {
+				return;
+			}
+
+			if (this._frugalSheet && frugalBackdrop) {
+				this._addClone(frugalBackdrop);
+				return;
+			}
+
 			const { overviewGroup } = Main.layoutManager;
 			const windows = this._addClone(global.window_group);
 			const overview = this._addClone(overviewGroup);
@@ -93,6 +124,10 @@ export const GlassSheet = GObject.registerClass(
 
 		/** Looks through to stage position x, y. */
 		_look(x, y, width, height, shape) {
+			if (this._ultraSheet) {
+				return;
+			}
+
 			// Translation, not position: this runs while the stage is being laid out.
 			const tx = this._margin - x;
 			const ty = this._margin - y;
@@ -137,7 +172,12 @@ export const GlassPane = GObject.registerClass(
 		 * @param {number} options.blur
 		 */
 		_init(target, { behind = null, margin = LENS_MARGIN, blur = BLUR_RADIUS } = {}) {
-			super._init(margin, blur, {style_class: margin > LENS_MARGIN ? '' : 'glass-pane'});
+			const ultra = perf.ultraLight();
+			const frugal = perf.frugalGlass() && Boolean(frugalBackdrop);
+
+			super._init(margin, blur, {
+				style_class: ultra ? 'glass-pane-ultra' : (margin > LENS_MARGIN ? '' : 'glass-pane'),
+			}, 0, { frugal, ultra });
 
 			this._target = target;
 			this._targetAlive = true;
@@ -151,10 +191,14 @@ export const GlassPane = GObject.registerClass(
 
 			target.bind_property('visible', this, 'visible', GObject.BindingFlags.SYNC_CREATE);
 
-			if (behind) {
-				behind.forEach(source => this._addClone(source));
-			} else {
-				this._addWindows();
+			if (!ultra) {
+				if (behind && !frugal) {
+					behind.forEach(source => this._addClone(source));
+				} else if (behind && frugal && frugalBackdrop) {
+					this._addClone(frugalBackdrop);
+				} else {
+					this._addWindows();
+				}
 			}
 
 			target.add_style_class_name('glass-surface');
@@ -250,6 +294,15 @@ export const GlassPane = GObject.registerClass(
 			// Light text needs dark glass, whichever theme is loaded.
 			this._dark = 0.2126 * red + 0.7152 * green + 0.0722 * blue > 127;
 			this._radius = node.get_border_radius(St.Corner.TOPLEFT);
+
+			if (this._ultraSheet) {
+				if (this._dark) {
+					this.remove_style_class_name('light');
+				} else {
+					this.add_style_class_name('light');
+				}
+			}
+
 			// CSS lengths get scaled again. On the pane, not the target: there it would dim the glass.
 			const nextStyle = `border-radius: ${this._radius / this._scale}px;`;
 
@@ -258,7 +311,9 @@ export const GlassPane = GObject.registerClass(
 				this.style = nextStyle;
 			}
 
-			this._queueGeometry();
+			if (!this._ultraSheet) {
+				this._queueGeometry();
+			}
 		}
 
 		/**
@@ -270,7 +325,10 @@ export const GlassPane = GObject.registerClass(
 			this._shape = shape;
 			this._offsetX = offsetX;
 			this._offsetY = offsetY;
-			this._syncGeometry();
+
+			if (!this._ultraSheet) {
+				this._syncGeometry();
+			}
 		}
 
 		_drawJelly(x, y) {

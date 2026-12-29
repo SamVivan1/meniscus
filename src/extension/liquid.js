@@ -1,6 +1,9 @@
 // Motion of the dock, free of any Shell import so that Node can test it.
 
-const MAX_STEP = 1 / 240;
+// Cap single-frame dt so a long suspend/stall never teleports an animation,
+// while low-FPS frames (down to 4 FPS) still advance at true wall-clock speed.
+const MAX_DT = 0.25;
+const CRITICAL_EPSILON = 1e-4;
 
 /** A damped spring. Damping below 1 overshoots, which is what makes the glass look liquid. */
 export class Spring {
@@ -12,18 +15,71 @@ export class Spring {
 	}
 
 	tune(stiffness, damping) {
-		this._stiffness = stiffness;
-		this._friction = 2 * damping * Math.sqrt(stiffness);
+		this._stiffness = Math.max(0, stiffness);
+		this._damping = Math.max(0, damping);
+		this._omega = Math.sqrt(this._stiffness);
+		this._friction = 2 * this._damping * this._omega;
 	}
 
-	/** Moves on by `seconds`; small steps keep it stable when frames are dropped. */
+	/**
+	 * Advances the spring analytically by `seconds`.
+	 * Exact closed-form integration is O(1), unconditionally stable at any frame rate,
+	 * and guarantees wall-clock duration never stretches into slow motion under low FPS.
+	 */
 	step(seconds) {
-		for (let left = Math.min(seconds, 0.1); left > 0; left -= MAX_STEP) {
-			const time = Math.min(left, MAX_STEP);
-
-			this.velocity += ((this.target - this.value) * this._stiffness - this.velocity * this._friction) * time;
-			this.value += this.velocity * time;
+		if (!(seconds > 0)) {
+			return;
 		}
+
+		const dt = Math.min(seconds, MAX_DT);
+		const omega = this._omega;
+
+		if (omega === 0) {
+			this.value += this.velocity * dt;
+			return;
+		}
+
+		const x0 = this.value - this.target;
+		const v0 = this.velocity;
+
+		if (x0 === 0 && v0 === 0) {
+			return;
+		}
+
+		const zeta = this._damping;
+		let x;
+		let v;
+
+		if (zeta < 1 - CRITICAL_EPSILON) {
+			const omegaD = omega * Math.sqrt(1 - zeta * zeta);
+			const decay = Math.exp(-zeta * omega * dt);
+			const cos = Math.cos(omegaD * dt);
+			const sin = Math.sin(omegaD * dt);
+			const b = (v0 + zeta * omega * x0) / omegaD;
+
+			x = decay * (x0 * cos + b * sin);
+			v = decay * ((b * omegaD - x0 * zeta * omega) * cos - (x0 * omegaD + b * zeta * omega) * sin);
+		} else if (zeta > 1 + CRITICAL_EPSILON) {
+			const omegaD = omega * Math.sqrt(zeta * zeta - 1);
+			const r1 = -zeta * omega + omegaD;
+			const r2 = -zeta * omega - omegaD;
+			const e1 = Math.exp(r1 * dt);
+			const e2 = Math.exp(r2 * dt);
+			const c1 = (v0 - r2 * x0) / (2 * omegaD);
+			const c2 = x0 - c1;
+
+			x = c1 * e1 + c2 * e2;
+			v = c1 * r1 * e1 + c2 * r2 * e2;
+		} else {
+			const decay = Math.exp(-omega * dt);
+			const b = v0 + omega * x0;
+
+			x = decay * (x0 + b * dt);
+			v = decay * (b - omega * (x0 + b * dt));
+		}
+
+		this.value = this.target + x;
+		this.velocity = v;
 	}
 
 	settle() {

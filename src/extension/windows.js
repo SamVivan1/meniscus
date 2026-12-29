@@ -30,8 +30,11 @@ const NO_INSETS = { left: 0, top: 0, right: 0, bottom: 0 };
 const WindowPane = GObject.registerClass(
 	class GlassSurfacesWindowPane extends GlassSheet {
 		/** @param {?Clutter.Actor} wallpaper blurred already, to look at instead of what is really behind the window */
-		_init(actor, dark, insets, solid, wallpaper, frugal) {
-			super._init(LENS_MARGIN, BLUR_RADIUS, { clip_to_allocation: true });
+		_init(actor, dark, insets, solid, wallpaper, frugal, ultra = false) {
+			super._init(LENS_MARGIN, BLUR_RADIUS, { clip_to_allocation: true }, 0, {
+				frugal: Boolean(frugal || ultra),
+				ultra: Boolean(ultra),
+			});
 
 			this._actor = actor;
 			this._dark = dark;
@@ -39,14 +42,16 @@ const WindowPane = GObject.registerClass(
 			// Surface of a window behind this one -> its clone.
 			this._clones = new Map();
 			this._solid = solid;
-			this._frugal = frugal;
+			this._frugal = Boolean(frugal || ultra);
+			this._ultra = Boolean(ultra);
 			this._motionFrugal = false;
 
-			if (frugal) {
-				this._frost.clear_effects();
-				this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
-			} else {
-				this._backdrop.add_child(new Clutter.Clone({ source: Main.layoutManager._backgroundGroup }));
+			if (!solid && !this._ultra) {
+				if (this._frugal && wallpaper) {
+					this._backdrop.add_child(new Clutter.Clone({ source: wallpaper }));
+				} else {
+					this._backdrop.add_child(new Clutter.Clone({ source: Main.layoutManager._backgroundGroup }));
+				}
 			}
 
 			this._baseCount = this._backdrop.get_n_children();
@@ -98,10 +103,13 @@ const WindowPane = GObject.registerClass(
 				this.set_size(width, height);
 			}
 
-			// The app stays see-through under High Contrast, so it gets a plain backing instead.
-			if (this._solid) {
+			// The app stays see-through under High Contrast (solid) or Ultra-Light power saver (flat frosted CSS).
+			if (this._solid || this._ultra) {
 				this._lens.hide();
-				const nextStyle = `background-color: ${this._dark ? '#1e1e1e' : '#ffffff'}; border-radius: ${this._radius / this._scale}px;`;
+				const radiusPx = this._radius / this._scale;
+				const nextStyle = this._solid
+					? `background-color: ${this._dark ? '#1e1e1e' : '#ffffff'}; border-radius: ${radiusPx}px;`
+					: `background-color: ${this._dark ? 'rgba(26, 28, 36, 0.86)' : 'rgba(246, 248, 252, 0.88)'}; border: 1px solid ${this._dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(0, 0, 0, 0.08)'}; border-radius: ${radiusPx}px;`;
 
 				if (nextStyle !== this._lastSolidStyle) {
 					this._lastSolidStyle = nextStyle;
@@ -295,16 +303,25 @@ export class WindowGlass {
 	/**
 	 * @param {boolean} solid plain backing instead of glass
 	 * @param {boolean} frugal only the wallpaper behind the glass, which is blurred once for all windows
+	 * @param {boolean} [ultra] zero-FBO translucent CSS backing
+	 * @param {?Clutter.Actor} [sharedWallpaper] shared pre-blurred wallpaper owned by the extension
 	 */
-	constructor(solid, frugal) {
+	constructor(solid, frugal, ultra = false, sharedWallpaper = null) {
 		WindowGlass.current = this;
 		this._solid = solid;
-		this._frugal = frugal;
+		this._frugal = Boolean(frugal || ultra);
+		this._ultra = Boolean(ultra);
+		this._ownsWallpaper = false;
 
-		if (!solid && frugal) {
-			this._wallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
-			this._wallpaper.hide();
-			Main.uiGroup.insert_child_at_index(this._wallpaper, 0);
+		if (!solid && this._frugal && !this._ultra) {
+			if (sharedWallpaper) {
+				this._wallpaper = sharedWallpaper;
+			} else {
+				this._wallpaper = new BlurredWallpaper(BLUR_RADIUS, 1);
+				this._wallpaper.hide();
+				Main.uiGroup.insert_child_at_index(this._wallpaper, 0);
+				this._ownsWallpaper = true;
+			}
 		}
 
 		// Window actor -> its pane, or null while it has none.
@@ -383,8 +400,13 @@ export class WindowGlass {
 		this._paneCount = 0;
 		this._behind = [];
 		this._tintCache.clear();
-		this._wallpaper?.destroy();
+
+		if (this._ownsWallpaper) {
+			this._wallpaper?.destroy();
+		}
+
 		this._wallpaper = null;
+		this._ownsWallpaper = false;
 	}
 
 	_setMotionFrugal(actor, on) {
@@ -552,7 +574,8 @@ export class WindowGlass {
 				this._paneCount = Math.max(0, this._paneCount - 1);
 			}
 
-			const next = dark === null ? null : new WindowPane(actor, dark, insets, this._solid, this._wallpaper, this._frugal);
+			const next = dark === null ? null
+				: new WindowPane(actor, dark, insets, this._solid, this._wallpaper, this._frugal, this._ultra);
 
 			this._panes.set(actor, next);
 

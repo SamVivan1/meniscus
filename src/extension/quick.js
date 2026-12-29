@@ -424,7 +424,11 @@ export class QuickMotion {
 			return;
 		}
 
+		this._part.tune(perf.stiffness(PAGE_STIFFNESS), perf.damping(PAGE_DAMPING));
 		this._apply(submenu, this._part.value);
+		if (!this._timeline.is_playing()) {
+			this._firstFrame = true;
+		}
 		this._beginFg();
 		this._timeline.start();
 	}
@@ -447,13 +451,20 @@ export class QuickMotion {
 			return;
 		}
 
+		this._part.tune(perf.stiffness(PAGE_STIFFNESS), perf.damping(PAGE_DAMPING));
+		if (!this._timeline.is_playing()) {
+			this._firstFrame = true;
+		}
 		this._beginFg();
 		this._timeline.start();
 	}
 
 	_tick(seconds) {
 		perf.sample(seconds);
-		this._part.step(Math.min(seconds, 1 / 30));
+		const dt = this._firstFrame ? Math.min(seconds, 1 / 60) : seconds;
+
+		this._firstFrame = false;
+		this._part.step(dt);
 
 		const submenu = this._activeSubmenu ?? this._closingSubmenu;
 
@@ -471,13 +482,15 @@ export class QuickMotion {
 			return;
 		}
 
-		if (this._part.rests(0.002)) {
+		if (this._part.rests(0.002 * perf.restScale())) {
 			this._timeline.stop();
 			this._endFg();
-			this._apply(submenu, this._part.value);
+			this._part.tune(perf.stiffness(PAGE_STIFFNESS), perf.damping(PAGE_DAMPING));
+		this._apply(submenu, this._part.value);
 			return;
 		}
 
+		this._part.tune(perf.stiffness(PAGE_STIFFNESS), perf.damping(PAGE_DAMPING));
 		this._apply(submenu, this._part.value);
 	}
 

@@ -544,7 +544,10 @@ const IslandMorph = GObject.registerClass(
 				return;
 			}
 
-			this._part.tune(PILL_STIFFNESS, perf.damping(Math.max(0.5, 1 - (1 - PILL_DAMPING) * motion.strength)));
+			this._part.tune(perf.stiffness(PILL_STIFFNESS), perf.damping(Math.max(0.5, 1 - (1 - PILL_DAMPING) * motion.strength)));
+			if (!this._timeline.is_playing()) {
+				this._firstFrame = true;
+			}
 			this._beginFg();
 			this._timeline.start();
 		}
@@ -575,9 +578,12 @@ const IslandMorph = GObject.registerClass(
 
 		_tick(seconds) {
 			perf.sample(seconds);
-			this._part.step(Math.min(seconds, 1 / 30));
+			const dt = this._firstFrame ? Math.min(seconds, 1 / 60) : seconds;
 
-			if (this._part.rests(0.002)) {
+			this._firstFrame = false;
+			this._part.step(dt);
+
+			if (this._part.rests(0.002 * perf.restScale())) {
 				this._timeline.stop();
 				this._endFg();
 				this._syncIdleState();
@@ -1293,8 +1299,11 @@ const UnifiedIsland = GObject.registerClass({
 			return;
 		}
 
-		this._part.tune(300, perf.damping(Math.max(0.55, 1 - (1 - 0.76) * motion.strength)));
+		this._part.tune(perf.stiffness(300), perf.damping(Math.max(0.55, 1 - (1 - 0.76) * motion.strength)));
 		this._apply(this._part.value);
+		if (!this._timeline.is_playing()) {
+			this._firstFrame = true;
+		}
 		this._beginFg();
 		this._timeline.start();
 	}
@@ -1316,7 +1325,10 @@ const UnifiedIsland = GObject.registerClass({
 			return;
 		}
 
-		this._part.tune(300, perf.damping(Math.max(0.55, 1 - (1 - 0.76) * motion.strength)));
+		this._part.tune(perf.stiffness(300), perf.damping(Math.max(0.55, 1 - (1 - 0.76) * motion.strength)));
+		if (!this._timeline.is_playing()) {
+			this._firstFrame = true;
+		}
 		this._beginFg();
 		this._timeline.start();
 	}
@@ -1358,7 +1370,10 @@ const UnifiedIsland = GObject.registerClass({
 
 	_tick(seconds) {
 		perf.sample(seconds);
-		this._part.step(Math.min(seconds, 1 / 30));
+		const dt = this._firstFrame ? Math.min(seconds, 1 / 60) : seconds;
+
+		this._firstFrame = false;
+		this._part.step(dt);
 
 		if (!this._open && this._part.value < 0.02) {
 			this._timeline.stop();
@@ -1368,7 +1383,7 @@ const UnifiedIsland = GObject.registerClass({
 			return;
 		}
 
-		if (this._part.rests(0.002)) {
+		if (this._part.rests(0.002 * perf.restScale())) {
 			this._timeline.stop();
 			this._endFg();
 			this._apply(this._part.value);
@@ -1391,14 +1406,21 @@ const UnifiedIsland = GObject.registerClass({
 
 		// Single morphing liquid glass pane anchored at the top-bar pill's exact top edge.
 		if (this._pane) {
-			this._pane.setShape({
-				glass_grow_x: (curW - ew) / 2,
-				glass_grow_y: (curH - eh) / 2,
-				glass_shift_x: curX + (curW - ew) / 2,
-				glass_shift_y: (curH - eh) / 2,
-				glass_radius: curRadius,
-				glass_shadow: mix(0.22, 0.34, clamped),
-			}, 0);
+			if (perf.ultraLight()) {
+				this._pane.set_pivot_point(0.5, 0);
+				this._pane.set_scale(Math.max(0.1, curW / Math.max(1, ew)), Math.max(0.1, curH / Math.max(1, eh)));
+				this._pane.translation_x = curX + (curW - ew) / 2;
+				this._pane.translation_y = 0;
+			} else {
+				this._pane.setShape({
+					glass_grow_x: (curW - ew) / 2,
+					glass_grow_y: (curH - eh) / 2,
+					glass_shift_x: curX + (curW - ew) / 2,
+					glass_shift_y: (curH - eh) / 2,
+					glass_radius: curRadius,
+					glass_shadow: mix(0.22, 0.34, clamped),
+				}, 0);
+			}
 		}
 
 		// Clip inner content cleanly to the morphing glass silhouette.

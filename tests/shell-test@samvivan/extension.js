@@ -3456,6 +3456,11 @@ async function run() {
 		return;
 	}
 
+	if (GLib.getenv('GLASS_TEST_POWER')) {
+		await checkPowerSaver();
+		return;
+	}
+
 	await checkDock();
 
 	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
@@ -4318,6 +4323,165 @@ async function checkShotAndTiling() {
 	'leak: tiling overlay actors left in uiGroup after disable');
 	check(!global.window_group.get_children().some(c => c.has_style_class_name?.('glass-tile-preview')),
 		'leak: tiling preview actor left in window_group after disable');
+}
+
+async function checkPowerSaver() {
+	const ext = () => Main.extensionManager.lookup(GLASS).stateObj;
+	const settings = ext()._settings;
+	const { quickSettings } = Main.panel.statusArea;
+	const windows = () => global.get_window_actors().filter(({ meta_window: w }) => w?.window_type === Meta.WindowType.NORMAL);
+	const decoder = new TextDecoder('utf-8');
+	const readCpuTicks = () => {
+		try {
+			const [ok, bytes] = GLib.file_get_contents('/proc/self/stat');
+
+			if (!ok) {
+				return 0;
+			}
+
+			const text = decoder.decode(bytes);
+			const afterComm = text.slice(text.lastIndexOf(')') + 2).split(' ');
+
+			return (parseInt(afterComm[11], 10) || 0) + (parseInt(afterComm[12], 10) || 0);
+		} catch {
+			return 0;
+		}
+	};
+
+	addControls(quickSettings);
+
+	// Launch one glass-capable GTK4/Adwaita app window to test window glass + drag + minimize.
+	const root = GLib.getenv('GLASS_TEST_ROOT');
+	const beforeCount = windows().length;
+
+	GLib.spawn_command_line_async(`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland python3 ${root}/tests/gtk4-app.py`);
+
+	for (let i = 0; i < 120 && windows().length === beforeCount; i++) {
+		await sleep(100);
+	}
+
+	const appActor = windows().at(-1);
+
+	check(appActor, 'power: gtk4 test app did not open');
+	appActor.meta_window.move_resize_frame(true, 180, 140, 760, 520);
+	await sleep(1000);
+
+	const runMode = async (label, savePower, saverMode) => {
+		settings.set_string('save-power', savePower);
+		settings.set_string('power-saver-mode', saverMode);
+		await sleep(1200);
+
+		const state = ext();
+		const dock = state._docks[0];
+		const dockPane = dock?._pane;
+		const pills = state._pills;
+		const winPane = state._windows?._panes?.get(appActor);
+
+		check(dockPane, `${label}: missing dock pane`);
+		check(pills, `${label}: missing panel pills`);
+
+		if (label === 'full') {
+			check(!state._frugalBackdrop, 'full: unexpected frugal backdrop');
+			check(!pills._frugalSheet && !pills._ultraSheet, 'full: pills should be full live blur');
+			check(!dockPane._frugalSheet && !dockPane._ultraSheet, 'full: dock should be full live blur');
+		} else if (label === 'crisp') {
+			check(state._frugalBackdrop, 'crisp: missing shared frugal backdrop');
+			check(pills._frugalSheet && !pills._ultraSheet, 'crisp: pills not in frugal mode');
+			check(pills._frost.get_effects().length === 0, 'crisp: pills still have live BlurEffect');
+			check(dockPane._frugalSheet && !dockPane._ultraSheet, 'crisp: dock not in frugal mode');
+			check(dockPane._frost.get_effects().length === 0, 'crisp: dock still has live BlurEffect');
+			if (winPane) {
+				check(winPane._frugal && !winPane._ultra && winPane._clones.size === 0, 'crisp: window pane not frugal');
+			}
+		} else if (label === 'ultra') {
+			check(!state._frugalBackdrop, 'ultra: should not allocate frugal backdrop');
+			check(pills._ultraSheet && !pills._lens.visible, 'ultra: pills lens still active');
+			check(Main.panel.has_style_class_name('glass-panel-ultra'), 'ultra: panel missing glass-panel-ultra class');
+			check(dockPane._ultraSheet && !dockPane._lens.visible, 'ultra: dock lens still active');
+			if (winPane) {
+				check(winPane._ultra && !winPane._lens.visible, 'ultra: window lens still active');
+			}
+		}
+
+		// Measure Quick Settings open + screenshot.
+		const qsStart = GLib.get_monotonic_time();
+
+		quickSettings.menu.open(true);
+		await sleep(600);
+		const qsElapsed = Math.round((GLib.get_monotonic_time() - qsStart) / 1000);
+
+		await shoot(`power-${label}`);
+		quickSettings.menu.close(true);
+		await sleep(500);
+
+		// Measure minimize & unminimize cycle.
+		const minStart = GLib.get_monotonic_time();
+
+		appActor.meta_window.minimize();
+		for (let i = 0; i < 60 && appActor.visible; i++) {
+			await sleep(20);
+		}
+
+		const minMs = Math.round((GLib.get_monotonic_time() - minStart) / 1000);
+
+		check(!appActor.visible && appActor.get_effects().length === 0, `${label}: minimize did not finish cleanly`);
+		await sleep(150);
+
+		const restStart = GLib.get_monotonic_time();
+
+		appActor.meta_window.unminimize();
+		for (let i = 0; i < 60 && (!appActor.visible || appActor.scale_x !== 1 || appActor.get_effects().length > 0); i++) {
+			await sleep(20);
+		}
+
+		const restMs = Math.round((GLib.get_monotonic_time() - restStart) / 1000);
+
+		check(appActor.visible && appActor.scale_x === 1 && appActor.opacity === 255, `${label}: restore did not finish cleanly`);
+
+		// Measure GPU % and CPU ticks during idle + window drag.
+		const cpuIdleBefore = readCpuTicks();
+		const gpuIdle = await measure(() => sleep(2000));
+		const cpuIdleTicks = readCpuTicks() - cpuIdleBefore;
+
+		const cpuDragBefore = readCpuTicks();
+		const gpuDrag = await measure(async () => {
+			for (let i = 0; i < 120; i++) {
+				appActor.meta_window.move_frame(true, 180 + (i % 60) * 3, 140 + (i % 30) * 2);
+				await sleep(16);
+			}
+		});
+		const cpuDragTicks = readCpuTicks() - cpuDragBefore;
+
+		console.log(`POWER ${label.toUpperCase()}: min=${minMs}ms restore=${restMs}ms qs=${qsElapsed}ms idleGPU=${gpuIdle}% dragGPU=${gpuDrag}% idleCPU=${cpuIdleTicks} dragCPU=${cpuDragTicks}`);
+	};
+
+	await runMode('full', 'never', 'crisp');
+	await runMode('crisp', 'always', 'crisp');
+	await runMode('ultra', 'always', 'ultra');
+
+	// Verify automatic GNOME Power Saver profile switching (with save-power='never', auto-power-saver=true).
+	settings.set_string('save-power', 'never');
+	settings.set_string('power-saver-mode', 'crisp');
+	settings.set_boolean('auto-power-saver', true);
+	await sleep(800);
+	check(!ext()._frugalBackdrop, 'auto-power-saver: should start full');
+
+	ext()._powerSaverProfile = true;
+	ext()._applyPowerMode(true);
+	await sleep(800);
+	check(Boolean(ext()._frugalBackdrop), 'auto-power-saver: did not engage frugal mode on power-saver');
+
+	ext()._powerSaverProfile = false;
+	ext()._applyPowerMode(true);
+	await sleep(800);
+	check(!ext()._frugalBackdrop, 'auto-power-saver: did not restore full mode after power-saver');
+
+	appActor.meta_window.delete(global.get_current_time());
+	await sleep(500);
+	if (windows().includes(appActor)) {
+		appActor.meta_window.kill();
+		await sleep(300);
+	}
 }
 
 export default class ShellTest extends Extension {

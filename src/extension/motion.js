@@ -47,6 +47,7 @@ export class Jelly {
 		this._actor = actor;
 		this._limit = limit;
 		this._onDraw = onDraw;
+		this._baseStiffness = STIFFNESS;
 		this._baseDamping = DAMPING;
 		this.x = new Spring(0, STIFFNESS, DAMPING);
 		this.y = new Spring(0, STIFFNESS, DAMPING);
@@ -72,8 +73,12 @@ export class Jelly {
 	}
 
 	tune(stiffness, damping) {
+		this._baseStiffness = stiffness;
 		this._baseDamping = damping;
-		this._springs.forEach(spring => spring.tune(stiffness, perf.damping(damping)));
+		const effectiveStiffness = perf.stiffness(stiffness);
+		const effectiveDamping = perf.damping(damping);
+
+		this._springs.forEach(spring => spring.tune(effectiveStiffness, effectiveDamping));
 	}
 
 	/** Starts out this far away, and swings home. */
@@ -141,9 +146,10 @@ export class Jelly {
 		if (!this._timeline || !this._actor.mapped || !motionAllowed()) {
 			this.stop();
 		} else if (!this.moving) {
+			const effectiveStiffness = perf.stiffness(this._baseStiffness);
 			const effectiveDamping = perf.damping(this._baseDamping);
 
-			this._springs.forEach(spring => spring.tune(spring._stiffness, effectiveDamping));
+			this._springs.forEach(spring => spring.tune(effectiveStiffness, effectiveDamping));
 			this._pivot = this._actor.pivot_point;
 			this._skipFirst = true;
 			this._timeline.start();
@@ -197,8 +203,7 @@ export class Jelly {
 		perf.sample(seconds);
 
 		if (this._fade) {
-			// The first frame of a menu takes long, and would use up the delays of all at once.
-			this._fade.left -= Math.min(seconds, 1 / 30);
+			this._fade.left -= Math.min(seconds, 0.25);
 
 			if (this._fade.left > FADE) {
 				return;
@@ -206,6 +211,7 @@ export class Jelly {
 		}
 
 		const springs = this._springs;
+		const restEpsilon = 0.15 * perf.restScale();
 		let allRest = !this._fade;
 
 		for (let i = 0; i < springs.length; i++) {
@@ -213,7 +219,7 @@ export class Jelly {
 
 			spring.step(seconds);
 
-			if (!spring.rests(0.15) || spring.target) {
+			if (!spring.rests(restEpsilon) || spring.target) {
 				allRest = false;
 			}
 		}
@@ -396,7 +402,7 @@ export class WindowMotion {
 	}
 
 	_drag(window, jelly) {
-		if (window !== this._dragged) {
+		if (window !== this._dragged || !perf.allowDragJelly()) {
 			return;
 		}
 

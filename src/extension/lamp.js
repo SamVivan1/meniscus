@@ -11,6 +11,7 @@ import { perf } from './perf.js';
 import { WindowGlass } from './windows.js';
 
 const DURATION = 400;
+const FAST_DURATION = 220;
 const COLUMNS = 6;
 const ROWS = 32;
 // It bends towards the icon first, and slides down the funnel after that.
@@ -152,10 +153,71 @@ export class MagicLamp {
 		flight?.draw();
 
 		const icon = this._iconOf(actor.meta_window);
-		const effect = new LampEffect(icon, this._isSideways(actor.meta_window, icon), perf.state === 'heavy');
 		const to = minimize ? 1 : 0;
 		// Turned around halfway, it goes back from there.
 		const from = this._left ?? 1 - to;
+		const fast = perf.fastMinimize();
+
+		if (fast) {
+			// Zero-FBO GPU-composited scale & glide to/from the dock icon (no Clutter.DeformEffect overhead).
+			const { width, height } = actor;
+			const targetScaleX = width > 0 ? Math.max(0.08, icon.width / width) : 0.1;
+			const targetScaleY = height > 0 ? Math.max(0.08, icon.height / height) : 0.1;
+			const targetTx = icon.x + (icon.width - width * targetScaleX) / 2 - x;
+			const targetTy = icon.y + (icon.height - height * targetScaleY) / 2 - y;
+			const timeline = new Clutter.Timeline({ actor, duration: Math.max(FAST_DURATION * Math.abs(to - from), 1) });
+			let progress = from;
+			const drawFast = () => {
+				const raw = mix(from, to, timeline.get_progress());
+				const t = ease(raw, 0, 1);
+
+				progress = raw;
+				actor.set_pivot_point(0, 0);
+				actor.set_scale(mix(1, targetScaleX, t), mix(1, targetScaleY, t));
+				actor.translation_x = targetTx * t;
+				actor.translation_y = targetTy * t;
+				actor.opacity = Math.round(255 * (1 - ease(raw, 0.55, 1)));
+			};
+			const finishFast = () => {
+				if (!this._running.delete(actor)) {
+					return;
+				}
+
+				this._left = progress;
+				timeline.stop();
+				actor.disconnectObject(timeline);
+				actor.set_scale(1, 1);
+				actor.translation_x = 0;
+				actor.translation_y = 0;
+				actor.opacity = 255;
+				WindowGlass.setActorMotionFrugal(actor, false);
+				perf.endForeground();
+
+				if (minimize) {
+					Main.wm._minimizeWindowDone(global.window_manager, actor);
+				} else {
+					Main.wm._unminimizeWindowDone(global.window_manager, actor);
+				}
+			};
+
+			this._running.set(actor, finishFast);
+			timeline.connect('new-frame', drawFast);
+			timeline.connect('completed', finishFast);
+			actor.connectObject('destroy', () => {
+				if (this._running.delete(actor)) {
+					timeline.stop();
+					WindowGlass.setActorMotionFrugal(actor, false);
+					perf.endForeground();
+				}
+			}, timeline);
+			WindowGlass.setActorMotionFrugal(actor, true);
+			perf.beginForeground();
+			drawFast();
+			timeline.start();
+			return;
+		}
+
+		const effect = new LampEffect(icon, this._isSideways(actor.meta_window, icon), perf.state === 'heavy');
 		const timeline = new Clutter.Timeline({ actor, duration: Math.max(DURATION * Math.abs(to - from), 1) });
 		const draw = () => {
 			effect.progress = mix(from, to, timeline.get_progress());
@@ -163,7 +225,7 @@ export class MagicLamp {
 			actor.opacity = 255 * (1 - ease(effect.progress, 0.85, 1));
 			effect.prepare();
 			effect.invalidate();
-			global.stage.queue_redraw();
+			actor.queue_redraw();
 		};
 		const finish = () => {
 			if (!this._running.delete(actor)) {

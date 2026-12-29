@@ -142,14 +142,17 @@ ${shape}
 vec2 shifted = point - vec2(glass_shift_x, glass_shift_y);
 vec2 eff_half = bulged(point, half_size) + vec2(glass_grow_x, glass_grow_y);
 vec2 q = abs(shifted) - eff_half + glass_radius;
-float dist = drop_radius < 1.0
+bool use_drop = drop_radius >= 1.0 && glass_quality >= 0.5;
+float dist = !use_drop
 	? length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - glass_radius
 	: liquid_distance(point, half_size);
 
 if (dist >= 0.5) {
 	float shadow = 0.0;
 	if (glass_shadow > 0.001) {
-		float below = max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
+		float below = !use_drop
+			? max(glass_distance(shifted - vec2(0.0, 5.0), eff_half), 0.0)
+			: max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
 		if (below < 36.0) {
 			shadow = glass_shadow * exp(-below * below / 110.0);
 		}
@@ -157,7 +160,7 @@ if (dist >= 0.5) {
 	cogl_color_out = vec4(0.0, 0.0, 0.0, shadow) * cogl_color_in.a;
 } else {
 	vec2 normal;
-	if (drop_radius < 1.0) {
+	if (!use_drop) {
 		vec2 corner = max(q, 0.0);
 		vec2 direction = length(corner) > 0.001 ? normalize(corner)
 			: (q.x > q.y ? vec2(1.0, 0.0) : vec2(0.0, 1.0));
@@ -173,7 +176,7 @@ if (dist >= 0.5) {
 	vec2 bend = -normal * bezel * bezel * glass_radius * 2.0;
 
 	// The drop is a lens of its own inside the pane.
-	float bead = drop_radius < 1.0 ? 2.0 : length(drop_point(point)) / drop_radius;
+	float bead = !use_drop ? 2.0 : length(drop_point(point)) / drop_radius;
 	if (bead < 1.0) {
 		bend -= (point - vec2(drop_x, drop_y)) * bead * bead * bead * 0.7;
 	}
@@ -212,12 +215,16 @@ if (dist >= 0.5) {
 		float ring = smoothstep(1.0 - 3.0 / drop_radius, 1.0 - 1.0 / drop_radius, bead);
 		color += (1.0 - color) * (0.08 + 0.22 * ring) * smoothstep(1.0, 1.0 - 1.0 / drop_radius, bead);
 	}
-	color += glass_noise(position) / 128.0;
+	if (glass_quality >= 0.5) {
+		color += glass_noise(position) / 128.0;
+	}
 
 	float coverage = 1.0 - smoothstep(-0.5, 0.5, dist);
 	float shadow = 0.0;
 	if (glass_shadow > 0.001 && coverage < 0.999) {
-		float below = max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
+		float below = !use_drop
+			? max(glass_distance(shifted - vec2(0.0, 5.0), eff_half), 0.0)
+			: max(liquid_distance(point - vec2(0.0, 5.0), half_size), 0.0);
 		shadow = glass_shadow * exp(-below * below / 110.0) * (1.0 - coverage);
 	}
 	cogl_color_out = (vec4(clamp(color, 0.0, 1.0), 1.0) * coverage + vec4(0.0, 0.0, 0.0, shadow)) * cogl_color_in.a;

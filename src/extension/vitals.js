@@ -460,6 +460,7 @@ export class Vitals {
 		});
 		// This key does not start the extension anew, see extension.js: that would close the card in one's hand.
 		settings.connectObject('changed::vitals-pinned', () => this._syncPins(), this);
+		perf.onStateChange(this, () => this._syncTimer());
 		// On the left end of the right side, so that nothing of the system comes after it.
 		Main.panel.addToStatusArea('glass-surfaces-vitals', this._capsule, 0, 'right');
 		// Once, to know which tiles there are.
@@ -467,6 +468,7 @@ export class Vitals {
 	}
 
 	destroy() {
+		perf.disconnectOwner(this);
 		this._settings.disconnectObject(this);
 		this._keepBattery(false);
 		this._sensors.destroy();
@@ -500,7 +502,9 @@ export class Vitals {
 			this._refresh();
 		}
 
-		this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, this._interval, () => {
+		const interval = perf.frugalGlass() ? Math.max(this._interval * 2, 6) : this._interval;
+
+		this._timer = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, interval, () => {
 			this._refresh();
 			return GLib.SOURCE_CONTINUE;
 		});

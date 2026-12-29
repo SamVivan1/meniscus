@@ -9,6 +9,7 @@ import { PopupBaseMenuItem } from 'resource:///org/gnome/shell/ui/popupMenu.js';
 import { Spring } from './liquid.js';
 import { motionAllowed } from './motion.js';
 import { GlassPane } from './pane.js';
+import { perf } from './perf.js';
 
 // Rows of our own cards, which are plain buttons.
 const ROWS = ['glass-row', 'glass-tray-cell'];
@@ -42,7 +43,9 @@ const Glide = GObject.registerClass(
 			this._baseHeight = 0;
 			this.add_child(this._drop);
 			this._scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
-			this._springs = [0, 0, 0, 0].map(value => new Spring(value, 420, 0.72));
+			this._baseStiffness = 420;
+			this._baseDamping = 0.72;
+			this._springs = [0, 0, 0, 0].map(value => new Spring(value, this._baseStiffness, this._baseDamping));
 			// Below the rows, on top of the glass.
 			let hostAlive = true;
 			host.connectObject('destroy', () => {
@@ -105,6 +108,7 @@ const Glide = GObject.registerClass(
 					this._draw();
 				}
 
+				this._syncSpringTuning();
 				this._timeline.start();
 			}
 
@@ -116,7 +120,16 @@ const Glide = GObject.registerClass(
 		}
 
 		tune(stiffness, damping) {
-			this._springs.forEach(spring => spring.tune(stiffness, damping));
+			this._baseStiffness = stiffness;
+			this._baseDamping = damping;
+			this._syncSpringTuning();
+		}
+
+		_syncSpringTuning() {
+			const effectiveStiffness = perf.stiffness(this._baseStiffness);
+			const effectiveDamping = perf.damping(this._baseDamping);
+
+			this._springs.forEach(spring => spring.tune(effectiveStiffness, effectiveDamping));
 		}
 
 		/** In the accent color, where the theme has one for it. */
@@ -168,6 +181,7 @@ const Glide = GObject.registerClass(
 			}
 
 			const springs = this._springs;
+			const restEpsilon = 0.1 * perf.restScale();
 			let allRest = true;
 
 			for (let i = 0; i < 4; i++) {
@@ -175,7 +189,7 @@ const Glide = GObject.registerClass(
 
 				spring.step(seconds);
 
-				if (!spring.rests(0.1)) {
+				if (!spring.rests(restEpsilon)) {
 					allRest = false;
 				}
 			}
@@ -191,6 +205,7 @@ const Glide = GObject.registerClass(
 		/** Wakes up when the row that it is on moves. */
 		wake() {
 			if (this._row && !this._timeline.is_playing()) {
+				this._syncSpringTuning();
 				this._timeline.start();
 			}
 		}

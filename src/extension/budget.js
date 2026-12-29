@@ -2,16 +2,31 @@
 
 const EMA_ALPHA = 0.2;
 const COOLDOWN_MS = 1500;
+const POWER_MODES = new Set(['full', 'saver', 'ultra']);
+const STATE_RANK = { full: 0, pressured: 1, heavy: 2 };
 
-/** Tracks actual frame time with hysteresis so effects shed smoothly and never flap. */
+/** Tracks actual frame time with hysteresis and power-saver floors so effects shed smoothly and never flap. */
 export class Budget {
 	constructor(frameMs = 1000 / 60) {
 		this._frameMs = frameMs;
 		this._enabled = true;
+		this._powerMode = 'full';
 		this.state = 'full';
 		this.ema = frameMs;
 		this._high = 0;
 		this._low = 0;
+	}
+
+	_floorState() {
+		if (this._powerMode === 'ultra') {
+			return 'heavy';
+		}
+
+		if (this._powerMode === 'saver') {
+			return 'pressured';
+		}
+
+		return 'full';
 	}
 
 	get enabled() {
@@ -26,8 +41,32 @@ export class Budget {
 		}
 	}
 
+	get powerMode() {
+		return this._powerMode;
+	}
+
+	set powerMode(mode) {
+		const next = POWER_MODES.has(mode) ? mode : 'full';
+
+		if (next === this._powerMode) {
+			return;
+		}
+
+		const prevFloor = this._floorState();
+
+		this._powerMode = next;
+		const floor = this._floorState();
+
+		if (STATE_RANK[this.state] < STATE_RANK[floor] || STATE_RANK[floor] < STATE_RANK[prevFloor]) {
+			this.state = floor;
+			this.ema = this._frameMs;
+			this._high = 0;
+			this._low = 0;
+		}
+	}
+
 	reset() {
-		this.state = 'full';
+		this.state = this._floorState();
 		this.ema = this._frameMs;
 		this._high = 0;
 		this._low = 0;
@@ -45,6 +84,7 @@ export class Budget {
 		}
 
 		this.ema += (seconds * 1000 - this.ema) * EMA_ALPHA;
+		const floorRank = STATE_RANK[this._floorState()];
 
 		if (this.state === 'full') {
 			if (this.ema > this._frameMs * 1.65) {
@@ -65,7 +105,7 @@ export class Budget {
 					this.state = 'heavy';
 					this._high = 0;
 				}
-			} else if (this.ema < this._frameMs * 1.25) {
+			} else if (this.ema < this._frameMs * 1.25 && floorRank < STATE_RANK.pressured) {
 				this._high = 0;
 
 				if (++this._low >= 60) {
@@ -76,7 +116,7 @@ export class Budget {
 				this._high = 0;
 				this._low = 0;
 			}
-		} else if (this.ema < this._frameMs * 1.8) {
+		} else if (this.ema < this._frameMs * 1.8 && floorRank < STATE_RANK.heavy) {
 			if (++this._low >= 60) {
 				this.state = 'pressured';
 				this._low = 0;
@@ -96,9 +136,11 @@ export class Budget {
 		}
 
 		if (elapsedMs >= COOLDOWN_MS) {
-			if (this.state === 'heavy') {
+			const floorRank = STATE_RANK[this._floorState()];
+
+			if (this.state === 'heavy' && floorRank < STATE_RANK.heavy) {
 				this.state = 'pressured';
-			} else if (this.state === 'pressured') {
+			} else if (this.state === 'pressured' && floorRank < STATE_RANK.pressured) {
 				this.state = 'full';
 			}
 
@@ -108,6 +150,19 @@ export class Budget {
 		}
 
 		return this.state;
+	}
+
+	/** Raises spring stiffness under load or power saving so transitions finish crisply in fewer GPU frames. */
+	stiffness(base) {
+		if (this.state === 'heavy') {
+			return base * 1.4;
+		}
+
+		if (this.state === 'pressured') {
+			return base * 1.25;
+		}
+
+		return base;
 	}
 
 	/** Raises spring damping when frame rate drops so overshoot does not stutter. */
@@ -123,8 +178,21 @@ export class Budget {
 		return base;
 	}
 
+	/** Widens settle precision under load or power saving to cut invisible sub-pixel tail frames. */
+	restScale() {
+		if (this.state === 'heavy') {
+			return 4;
+		}
+
+		if (this.state === 'pressured') {
+			return 2.5;
+		}
+
+		return 1;
+	}
+
 	quality() {
-		return this.state === 'heavy' ? 0 : 1;
+		return this.state === 'heavy' || this._powerMode !== 'full' ? 0 : 1;
 	}
 
 	allowRipples() {
@@ -137,5 +205,25 @@ export class Budget {
 
 	frugalMotion() {
 		return this.state !== 'full';
+	}
+
+	frugalGlass() {
+		return this._powerMode === 'saver' || this._powerMode === 'ultra';
+	}
+
+	ultraLight() {
+		return this._powerMode === 'ultra';
+	}
+
+	allowHoverSwell() {
+		return this.state === 'full' && this._powerMode === 'full';
+	}
+
+	allowDragJelly() {
+		return this.state === 'full' && this._powerMode === 'full';
+	}
+
+	fastMinimize() {
+		return this.state === 'heavy' || this._powerMode !== 'full';
 	}
 }

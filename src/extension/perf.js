@@ -28,6 +28,21 @@ class PerfGovernor {
 		this._notifyIfChanged(before);
 	}
 
+	get powerMode() {
+		return this._budget.powerMode;
+	}
+
+	set powerMode(mode) {
+		const beforeState = this._budget.state;
+		const beforeMode = this._budget.powerMode;
+
+		this._budget.powerMode = mode;
+
+		if (this._budget.state !== beforeState || this._budget.powerMode !== beforeMode) {
+			this._notify();
+		}
+	}
+
 	get foregroundBusy() {
 		return this._foreground > 0;
 	}
@@ -53,8 +68,16 @@ class PerfGovernor {
 		this._notifyIfChanged(before);
 	}
 
+	stiffness(base) {
+		return this._budget.stiffness(base);
+	}
+
 	damping(base) {
 		return this._budget.damping(base);
+	}
+
+	restScale() {
+		return this._budget.restScale();
 	}
 
 	quality() {
@@ -71,6 +94,26 @@ class PerfGovernor {
 
 	frugalMotion() {
 		return this._budget.frugalMotion();
+	}
+
+	frugalGlass() {
+		return this._budget.frugalGlass();
+	}
+
+	ultraLight() {
+		return this._budget.ultraLight();
+	}
+
+	allowHoverSwell() {
+		return this._budget.allowHoverSwell();
+	}
+
+	allowDragJelly() {
+		return this._budget.allowDragJelly();
+	}
+
+	fastMinimize() {
+		return this._budget.fastMinimize();
 	}
 
 	onStateChange(owner, callback) {
@@ -92,9 +135,13 @@ class PerfGovernor {
 
 	_notifyIfChanged(before) {
 		if (this._budget.state !== before) {
-			for (const callback of this._listeners.values()) {
-				callback(this._budget.state);
-			}
+			this._notify();
+		}
+	}
+
+	_notify() {
+		for (const callback of this._listeners.values()) {
+			callback(this._budget.state);
 		}
 	}
 }

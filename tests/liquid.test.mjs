@@ -29,6 +29,30 @@ test('a dropped frame does not blow the spring up', () => {
 	assert.ok(Math.abs(spring.value) < 2);
 });
 
+test('analytical spring matches across 60 FPS and 10 FPS (no slow motion)', () => {
+	for (const damping of [0.55, 1.0, 1.4]) {
+		const fast = new Spring(0, 420, damping);
+		const slow = new Spring(0, 420, damping);
+
+		fast.target = 100;
+		slow.target = 100;
+
+		// Advance both by exactly 0.30 seconds of wall-clock time.
+		for (let i = 0; i < 18; i++) {
+			fast.step(1 / 60);
+		}
+
+		for (let i = 0; i < 3; i++) {
+			slow.step(0.1);
+		}
+
+		assert.ok(Math.abs(fast.value - slow.value) < 1e-6,
+			`damping ${damping}: 60fps=${fast.value}, 10fps=${slow.value}`);
+		assert.ok(Math.abs(fast.velocity - slow.velocity) < 1e-5,
+			`damping ${damping}: vel 60fps=${fast.velocity}, 10fps=${slow.velocity}`);
+	}
+});
+
 test('rubber gives less and less, both ways', () => {
 	assert.equal(rubber(0, 10), 0);
 	assert.ok(rubber(20, 10) - rubber(10, 10) < rubber(10, 10));

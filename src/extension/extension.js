@@ -28,7 +28,7 @@ import { MagicLamp } from './lamp.js';
 import { Modules } from './modules.js';
 import { WindowMotion, motion } from './motion.js';
 import { PanelGlass } from './pills.js';
-import { GlassPane } from './pane.js';
+import { GlassPane, setFrugalBackdrop } from './pane.js';
 import { perf } from './perf.js';
 import { WindowPop } from './pop.js';
 import { StyleFollower } from './style.js';
@@ -160,6 +160,10 @@ export default class GlassSurfacesExtension extends Extension {
 		this._cancellable.cancel();
 		this._power?.disconnectObject(this);
 		this._power = null;
+		this._powerProfiles?.disconnectObject(this);
+		this._powerProfiles = null;
+		this._focusFrugal = false;
+		perf.powerMode = 'full';
 		this._clear();
 		this._injections = null;
 		this._settings.disconnectObject(this);
@@ -168,87 +172,104 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	_sync() {
-		this._clear();
-		perf.enabled = this._settings.get_boolean('adaptive-smoothness');
-		this._locked = Main.sessionMode.isLocked;
+		this._syncing = true;
+		try {
+			this._clear();
+			perf.enabled = this._settings.get_boolean('adaptive-smoothness');
+			this._applyPowerMode(false);
+			this._locked = Main.sessionMode.isLocked;
 
-		// Glass, docks and menus look through to the windows, so none of that is there until the password is.
-		if (this._locked) {
-			this._modules = new Modules(this._settings, this.path, true);
-			return;
-		}
+			// Glass, docks and menus look through to the windows, so none of that is there until the password is.
+			if (this._locked) {
+				this._modules = new Modules(this._settings, this.path, true);
+				return;
+			}
 
-		this._positionNotifications();
+			this._positionNotifications();
 
-		if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
-			const { monitors, primaryMonitor } = Main.layoutManager;
-			const chosen = this._settings.get_boolean('dock-everywhere') ? monitors : [primaryMonitor];
+			if (!St.Settings.get().high_contrast && perf.frugalGlass() && !perf.ultraLight()) {
+				this._frugalBackdrop = new BlurredWallpaper(20, 1);
+				this._frugalBackdrop.hide();
+				Main.uiGroup.insert_child_at_index(this._frugalBackdrop, 0);
+				setFrugalBackdrop(this._frugalBackdrop);
+			} else {
+				setFrugalBackdrop(null);
+			}
 
-			this._docks = chosen.map(monitor => new LiquidDock(this._settings, monitor, chosen.length === 1));
-		}
+			if (Main.layoutManager.primaryMonitor && this._settings.get_boolean('show-dock')) {
+				const { monitors, primaryMonitor } = Main.layoutManager;
+				const chosen = this._settings.get_boolean('dock-everywhere') ? monitors : [primaryMonitor];
 
-		// High Contrast keeps the solid surfaces of the theme.
-		if (!St.Settings.get().high_contrast) {
-			this._startAmbient();
-			this._blurBackgrounds();
-			this._attachAll();
-		}
+				this._docks = chosen.map(monitor => new LiquidDock(this._settings, monitor, chosen.length === 1));
+			}
 
-		if (this._settings.get_boolean('follow-style')) {
-			this._style = new StyleFollower();
-		}
+			// High Contrast keeps the solid surfaces of the theme.
+			if (!St.Settings.get().high_contrast) {
+				this._startAmbient();
+				this._blurBackgrounds();
+				this._attachAll();
+			}
 
-		motion.strength = this._settings.get_int('motion-strength') / 100;
-		this._syncWindows();
-		this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion()];
+			if (this._settings.get_boolean('follow-style')) {
+				this._style = new StyleFollower();
+			}
 
-		if (this._settings.get_boolean('window-pop')) {
-			this._motions.push(new WindowPop(this._docks[0]?.outward ?? [0, 0]));
-		}
+			motion.strength = this._settings.get_int('motion-strength') / 100;
+			this._syncWindows();
+			this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion()];
 
-		if (this._settings.get_boolean('magic-lamp')) {
-			this._motions.push(new MagicLamp());
-		}
+			if (this._settings.get_boolean('window-pop')) {
+				this._motions.push(new WindowPop(this._docks[0]?.outward ?? [0, 0]));
+			}
 
-		if (this._settings.get_boolean('folder-depth') && !St.Settings.get().high_contrast) {
-			this._motions.push(new FolderDepth());
-		}
+			if (this._settings.get_boolean('magic-lamp')) {
+				this._motions.push(new MagicLamp());
+			}
 
-		this._focusFrugal = false;
-		this._focusHideBadges = false;
-		this._modules = new Modules(this._settings, this.path, false, {
-			setHideBadges: hidden => {
-				this._focusHideBadges = Boolean(hidden);
-				this._docks?.forEach(dock => dock.setFocusMuted?.(this._focusHideBadges));
-			},
-			setForceFrugal: frugal => {
-				const next = Boolean(frugal);
+			if (this._settings.get_boolean('folder-depth') && !St.Settings.get().high_contrast) {
+				this._motions.push(new FolderDepth());
+			}
 
-				if (next !== this._focusFrugal) {
-					this._focusFrugal = next;
-					this._syncWindows();
-				}
-			},
-			startIslandTimer: (seconds, label) => {
-				const island = this._modules?.get('show-island');
+			this._focusHideBadges = false;
+			this._modules = new Modules(this._settings, this.path, false, {
+				setHideBadges: hidden => {
+					this._focusHideBadges = Boolean(hidden);
+					this._docks?.forEach(dock => dock.setFocusMuted?.(this._focusHideBadges));
+				},
+				setForceFrugal: frugal => {
+					const next = Boolean(frugal);
 
-				island?._watchers?.get('island-live-activities')?.startTimer?.(seconds, label);
-			},
-			stopIslandTimer: () => {
-				const island = this._modules?.get('show-island');
+					if (next !== this._focusFrugal) {
+						this._focusFrugal = next;
 
-				island?._watchers?.get('island-live-activities')?.stopTimer?.();
-			},
-			openPrefs: () => Main.extensionManager.openExtensionPrefs(this.uuid, '', {}),
-		});
+						if (!this._syncing) {
+							this._applyPowerMode(true);
+						}
+					}
+				},
+				startIslandTimer: (seconds, label) => {
+					const island = this._modules?.get('show-island');
 
-		const { activities } = Main.panel.statusArea;
+					island?._watchers?.get('island-live-activities')?.startTimer?.(seconds, label);
+				},
+				stopIslandTimer: () => {
+					const island = this._modules?.get('show-island');
 
-		// Whoever wants nothing but glass keeps the top bar of GNOME.
-		// Not its container, which the Shell shows again by itself.
-		if (activities?.visible && this._modules.inBar && this._settings.get_boolean('hide-workspaces')) {
-			activities.hide();
-			this._activities = activities;
+					island?._watchers?.get('island-live-activities')?.stopTimer?.();
+				},
+				openPrefs: () => Main.extensionManager.openExtensionPrefs(this.uuid, '', {}),
+			});
+
+			const { activities } = Main.panel.statusArea;
+
+			// Whoever wants nothing but glass keeps the top bar of GNOME.
+			// Not its container, which the Shell shows again by itself.
+			if (activities?.visible && this._modules.inBar && this._settings.get_boolean('hide-workspaces')) {
+				activities.hide();
+				this._activities = activities;
+			}
+		} finally {
+			this._syncing = false;
 		}
 	}
 
@@ -338,6 +359,7 @@ export default class GlassSurfacesExtension extends Extension {
 		const name = 'org.freedesktop.UPower';
 
 		this._onBattery = false;
+		this._powerSaverProfile = false;
 		this._cancellable = new Gio.Cancellable();
 		Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, name, '/org/freedesktop/UPower', name,
 			this._cancellable, (_source, result) => {
@@ -351,6 +373,67 @@ export default class GlassSurfacesExtension extends Extension {
 				this._power.connectObject('g-properties-changed', () => this._syncPower(), this);
 				this._syncPower();
 			});
+		this._watchPowerProfiles([
+			['org.freedesktop.UPower.PowerProfiles', '/org/freedesktop/UPower/PowerProfiles'],
+			['net.hadess.PowerProfiles', '/net/hadess/PowerProfiles'],
+		]);
+	}
+
+	_watchPowerProfiles(candidates) {
+		if (!candidates.length || this._cancellable?.is_cancelled()) {
+			return;
+		}
+
+		const [[busName, objectPath], ...rest] = candidates;
+
+		Gio.DBusProxy.new_for_bus(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, null, busName, objectPath, busName,
+			this._cancellable, (_source, result) => {
+				let proxy;
+
+				try {
+					proxy = Gio.DBusProxy.new_for_bus_finish(result);
+				} catch {
+					this._watchPowerProfiles(rest);
+					return;
+				}
+
+				if (!proxy.get_name_owner()) {
+					this._watchPowerProfiles(rest);
+					return;
+				}
+
+				this._powerProfiles = proxy;
+				this._powerProfiles.connectObject('g-properties-changed', () => this._syncPowerProfile(), this);
+				this._syncPowerProfile();
+			});
+	}
+
+	_computePowerMode() {
+		const saving = this._settings.get_string('save-power');
+		const autoPowerSaver = this._settings.get_boolean('auto-power-saver');
+		const saverStyle = this._settings.get_string('power-saver-mode');
+		const active = Boolean(this._focusFrugal)
+			|| saving === 'always'
+			|| (saving === 'battery' && this._onBattery)
+			|| (autoPowerSaver && this._powerSaverProfile);
+
+		if (!active) {
+			return 'full';
+		}
+
+		return saverStyle === 'ultra' ? 'ultra' : 'saver';
+	}
+
+	_applyPowerMode(resync = true) {
+		const prevFrugal = perf.frugalGlass();
+		const prevUltra = perf.ultraLight();
+		const nextMode = this._computePowerMode();
+
+		perf.powerMode = nextMode;
+
+		if (resync && !this._syncing && !this._locked && (perf.frugalGlass() !== prevFrugal || perf.ultraLight() !== prevUltra)) {
+			this._sync();
+		}
 	}
 
 	_syncPower() {
@@ -359,10 +442,17 @@ export default class GlassSurfacesExtension extends Extension {
 		if (onBattery !== this._onBattery) {
 			this._onBattery = onBattery;
 			this._ambient?.setPower(onBattery);
+			this._applyPowerMode(true);
+		}
+	}
 
-			if (!this._locked && this._settings.get_string('save-power') === 'battery') {
-				this._syncWindows();
-			}
+	_syncPowerProfile() {
+		const profile = this._powerProfiles?.get_cached_property('ActiveProfile')?.unpack() ?? '';
+		const saver = profile === 'power-saver';
+
+		if (saver !== this._powerSaverProfile) {
+			this._powerSaverProfile = saver;
+			this._applyPowerMode(true);
 		}
 	}
 
@@ -410,11 +500,14 @@ export default class GlassSurfacesExtension extends Extension {
 	}
 
 	_syncWindows() {
-		const saving = this._settings.get_string('save-power');
-
 		this._windows?.destroy();
-		this._frugal = Boolean(this._focusFrugal) || saving === 'always' || (saving === 'battery' && this._onBattery);
-		this._windows = new WindowGlass(St.Settings.get().high_contrast, this._frugal);
+		this._frugal = perf.frugalGlass();
+		this._windows = new WindowGlass(
+			St.Settings.get().high_contrast,
+			perf.frugalGlass(),
+			perf.ultraLight(),
+			this._frugalBackdrop ?? null,
+		);
 	}
 
 	_clear() {
@@ -430,7 +523,6 @@ export default class GlassSurfacesExtension extends Extension {
 		this._ambient = null;
 		safe(() => this._modules?.destroy());
 		this._modules = null;
-		this._focusFrugal = false;
 		this._focusHideBadges = false;
 		// They hook the same methods, so they go in reverse order.
 		const motions = this._motions?.reverse() ?? [];
@@ -467,6 +559,9 @@ export default class GlassSurfacesExtension extends Extension {
 		this._switchWallpaper = null;
 		safe(() => this._wallpaper?.destroy());
 		this._wallpaper = null;
+		setFrugalBackdrop(null);
+		safe(() => this._frugalBackdrop?.destroy());
+		this._frugalBackdrop = null;
 		safe(() => Main.uiGroup.remove_style_class_name('blurred-workspaces'));
 		safe(() => Main.uiGroup.remove_style_class_name('glass-menus'));
 		safe(() => this._windows?.destroy());
@@ -513,8 +608,8 @@ export default class GlassSurfacesExtension extends Extension {
 				});
 		}
 
-		if (this._settings.get_boolean('blur-panel')) {
-			this._panelBlur = new PanelBlur();
+		if (this._settings.get_boolean('blur-panel') && !perf.ultraLight()) {
+			this._panelBlur = new PanelBlur(this._frugalBackdrop ?? null);
 			Main.layoutManager.panelBox.insert_child_at_index(this._panelBlur, 0);
 		}
 

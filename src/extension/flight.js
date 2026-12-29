@@ -42,6 +42,7 @@ export class Flight {
 			}, this);
 		flights.set(actor, this);
 		this._fg = true;
+		this._firstFrame = true;
 		perf.beginForeground();
 		this._timeline.start();
 	}
@@ -60,7 +61,10 @@ export class Flight {
 
 	/** Goes on at this pace, and tells the Shell by `done` that it arrived. */
 	fly(stiffness, damping, done) {
-		this._springs.forEach(spring => spring.tune(stiffness, damping));
+		const effectiveStiffness = perf.stiffness(stiffness);
+		const effectiveDamping = perf.damping(damping);
+
+		this._springs.forEach(spring => spring.tune(effectiveStiffness, effectiveDamping));
 		this._done = done;
 		this._actor.set_pivot_point(0, 0);
 		this.draw();
@@ -148,9 +152,13 @@ export class Flight {
 		perf.sample(seconds);
 
 		const fades = this.alpha.value !== this.alpha.target;
-		// The first frame of a new size takes long.
-		const dt = Math.min(seconds, 1 / 30);
+		// Only clamp the very first frame (cold start); subsequent frames advance at true wall-clock dt.
+		const dt = this._firstFrame ? Math.min(seconds, 1 / 60) : seconds;
+
+		this._firstFrame = false;
 		const springs = this._springs;
+		const restScale = perf.restScale();
+		const posEpsilon = 0.25 * restScale;
 		let rests = true;
 
 		for (let i = 0; i < springs.length; i++) {
@@ -158,14 +166,14 @@ export class Flight {
 
 			spring.step(dt);
 
-			if (!spring.rests(0.25)) {
+			if (!spring.rests(posEpsilon)) {
 				rests = false;
 			}
 		}
 
 		this.alpha.step(dt);
 
-		if (this.alpha.rests(0.01) && (rests || !this.alpha.target)) {
+		if (this.alpha.rests(0.01 * restScale) && (rests || !this.alpha.target)) {
 			this.end();
 			return;
 		}

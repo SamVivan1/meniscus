@@ -104,11 +104,11 @@ export class Melt {
 	}
 
 	_melts(animate) {
-		return motionAllowed() && Boolean(animate & PopupAnimation.SLIDE) && Boolean(this._sourceActor?.mapped);
+		return motionAllowed() && !perf.ultraLight() && Boolean(animate & PopupAnimation.SLIDE) && Boolean(this._sourceActor?.mapped);
 	}
 
 	_tune() {
-		this._part.tune(STIFFNESS, perf.damping(Math.max(0.5, 1 - (1 - DAMPING) * motion.strength)));
+		this._part.tune(perf.stiffness(STIFFNESS), perf.damping(Math.max(0.5, 1 - (1 - DAMPING) * motion.strength)));
 	}
 
 	_open(animate, done) {
@@ -196,10 +196,10 @@ export class Melt {
 			return;
 		}
 
-		this._part.step(Math.min(seconds, 1 / 30));
+		this._part.step(seconds);
 
 		// Falls into the capsule without swinging back out of it.
-		if (this._closed ? this._part.value < 0.02 : this._part.rests(0.001)) {
+		if (this._closed ? this._part.value < 0.02 : this._part.rests(0.001 * perf.restScale())) {
 			const closed = this._closed;
 
 			this._part.settle();

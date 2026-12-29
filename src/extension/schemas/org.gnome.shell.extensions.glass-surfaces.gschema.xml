@@ -411,7 +411,19 @@
         <choice value="always"/>
       </choices>
       <default>'never'</default>
-      <summary>When to show only the wallpaper behind windows</summary>
+      <summary>When to enable low-power glass and snappy animations</summary>
+    </key>
+    <key name="auto-power-saver" type="b">
+      <default>true</default>
+      <summary>Automatically switch to low-power glass and snappy animations when GNOME Power Saver is active</summary>
+    </key>
+    <key name="power-saver-mode" type="s">
+      <choices>
+        <choice value="crisp"/>
+        <choice value="ultra"/>
+      </choices>
+      <default>'crisp'</default>
+      <summary>Power-saving glass level: crisp pre-blurred wallpaper or ultra-light flat CSS glass</summary>
     </key>
     <key name="notification-position" type="s">
       <choices>

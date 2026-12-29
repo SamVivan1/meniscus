@@ -42,7 +42,7 @@ export const BlurredWallpaper = GObject.registerClass(
 /** Blurs what is behind the top bar. Fades out with the overview, which is blurred already. */
 export const PanelBlur = GObject.registerClass(
 	class GlassSurfacesPanelBlur extends Clutter.Actor {
-		_init() {
+		_init(frugalBackdrop = null) {
 			super._init({ clip_to_allocation: true });
 
 			// Taller than the bar, so its lower edge blends with what is below it.
@@ -55,16 +55,18 @@ export const PanelBlur = GObject.registerClass(
 
 			frost.add_constraint(bind(Clutter.BindCoordinate.WIDTH));
 			frost.add_constraint(bind(Clutter.BindCoordinate.HEIGHT, margin * 2));
-			const effect = blurEffect(PANEL_RADIUS, 1);
+			const effect = frugalBackdrop ? null : blurEffect(PANEL_RADIUS, 1);
 
-			frost.add_effect(effect);
+			if (effect) {
+				frost.add_effect(effect);
+			}
 
 			// Windows move all the time; that must not lay out the bar again.
 			const backdrop = new Clutter.Actor();
 
 			backdrop.set_no_layout(true);
 			backdrop.add_child(new Clutter.Clone({
-				source: global.window_group, width: global.screen_width, height: global.screen_height,
+				source: frugalBackdrop ?? global.window_group, width: global.screen_width, height: global.screen_height,
 			}));
 			frost.add_child(backdrop);
 			this.add_child(frost);
@@ -91,7 +93,10 @@ export const PanelBlur = GObject.registerClass(
 
 				this.opacity = Math.round(255 * alpha);
 				this.visible = active;
-				effect.enabled = active;
+
+				if (effect) {
+					effect.enabled = active;
+				}
 			};
 
 			panelBox.connectObject('notify::allocation', place, this);

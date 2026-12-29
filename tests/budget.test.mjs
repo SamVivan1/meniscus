@@ -114,3 +114,48 @@ test('disabled budget stays at full quality and ignores outliers', () => {
 	budget.sample(-1);
 	assert.equal(budget.state, 'full');
 });
+
+test('powerMode saver enforces pressured floor, snappy springs, and frugal glass', () => {
+	const budget = new Budget();
+
+	budget.powerMode = 'saver';
+	assert.equal(budget.state, 'pressured');
+	assert.equal(budget.frugalGlass(), true);
+	assert.equal(budget.ultraLight(), false);
+	assert.equal(budget.quality(), 0);
+	assert.equal(budget.fastMinimize(), true);
+	assert.equal(budget.allowHoverSwell(), false);
+	assert.equal(budget.allowDragJelly(), false);
+	assert.equal(budget.allowRipples(), false);
+	assert.equal(budget.allowWaterfall(), false);
+	assert.ok(budget.stiffness(400) > 450);
+	assert.ok(budget.restScale() > 1);
+
+	// Cooldown and fast frames never drop below the saver floor.
+	for (let i = 0; i < 100; i++) {
+		budget.sample(FRAME);
+	}
+
+	assert.equal(budget.state, 'pressured');
+	assert.equal(budget.coolDown(5000), 'pressured');
+
+	// Switching back to full restores full quality immediately.
+	budget.powerMode = 'full';
+	assert.equal(budget.state, 'full');
+	assert.equal(budget.frugalGlass(), false);
+	assert.equal(budget.quality(), 1);
+	assert.equal(budget.allowHoverSwell(), true);
+});
+
+test('powerMode ultra enforces heavy floor and ultraLight flag', () => {
+	const budget = new Budget();
+
+	budget.powerMode = 'ultra';
+	assert.equal(budget.state, 'heavy');
+	assert.equal(budget.frugalGlass(), true);
+	assert.equal(budget.ultraLight(), true);
+	assert.equal(budget.damping(0.55), 1);
+	assert.ok(budget.stiffness(400) >= 560);
+	assert.equal(budget.restScale(), 4);
+	assert.equal(budget.coolDown(10000), 'heavy');
+});
