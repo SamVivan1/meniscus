@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="c_zapfast"><path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z"/></clipPath>
+    <linearGradient id="b_zapfast" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#dde4ee"/>
+    </linearGradient>
+    <linearGradient id="r_zapfast" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#fff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#c_zapfast)">
+    <rect x="4" y="4" width="56" height="56" fill="url(#b_zapfast)"/>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="42" height="42" x="11" y="11" preserveAspectRatio="xMidYMid meet">
+<defs>
+<linearGradient id="s_zapfast_b" x1="0" y1="2" x2="0" y2="126" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#009676" />
+<stop offset="1" stop-color="#006b55" />
+</linearGradient>
+<linearGradient id="s_zapfast_f" x1="0" y1="8" x2="0" y2="120" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#3ed3b0" />
+<stop offset="0.55" stop-color="#00a884" />
+<stop offset="1" stop-color="#008e70" />
+</linearGradient>
+<linearGradient id="s_zapfast_r" x1="0" y1="8" x2="0" y2="120" gradientUnits="userSpaceOnUse">
+<stop offset="0" stop-color="#d9fff5" />
+<stop offset="0.5" stop-color="#6fe3c8" stop-opacity="0.35" />
+<stop offset="1" stop-color="#00574a" stop-opacity="0.9" />
+</linearGradient>
+</defs>
+<circle cx="64" cy="64" r="62" fill="url(#s_zapfast_b)" />
+<circle cx="64" cy="64" r="54.4" fill="url(#s_zapfast_f)" />
+<circle cx="64" cy="64" r="55" fill="none" stroke="url(#s_zapfast_r)" stroke-width="1.2" />
+<g transform="translate(0 1.6)">
+<g transform="translate(23.35 21.13) scale(3.48)" fill="none" stroke="#000" stroke-linecap="round" stroke-linejoin="round">
+<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-width="2.25" stroke-opacity="0.131" />
+<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-width="2.997" stroke-opacity="0.029" />
+<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-width="3.457" stroke-opacity="0.047" />
+<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" stroke-width="3.974" stroke-opacity="0.013" />
+</g>
+</g>
+<g transform="translate(23.35 21.13) scale(3.48)" fill="none" stroke="#0b0e0c" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
+<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+</g>
+</svg>
+  </g>
+  <path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z" fill="none" stroke="url(#r_zapfast)" stroke-width="1.2"/>
+</svg>

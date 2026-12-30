@@ -80,7 +80,7 @@ for theme in {Light,Dark}{,-Clear}; do
 done
 
 mkdir -p "$out/icons"
-cp -r "$root/src/icons/Meniscus-Icons" "$out/icons/Meniscus-Icons"
+python3 "$root/tools/build-icons.py" "$root/src/icons" "$out/icons"
 cp -r "$root/src/extension" "$out/extension"
 glib-compile-schemas --strict "$out/extension/schemas"
 (cd "$out/extension" && zip -qr "$out/glass-surfaces@samvivan.shell-extension.zip" .)

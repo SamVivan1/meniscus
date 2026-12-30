@@ -4,6 +4,7 @@ import Gio from 'gi://Gio';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const THEME = 'Meniscus-';
+const ICONS = 'Meniscus-Icons-';
 const CLEAR = '-Clear';
 const USER_THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 
@@ -20,7 +21,9 @@ export class StyleFollower {
 	}
 
 	_sync() {
-		const theme = `${THEME}${this._interface.get_string('color-scheme') === 'prefer-dark' ? 'Dark' : 'Light'}`;
+		const variant = this._interface.get_string('color-scheme') === 'prefer-dark' ? 'Dark' : 'Light';
+		const theme = `${THEME}${variant}`;
+		const icons = `${ICONS}${variant}`;
 		const shell = Main.extensionManager.lookup(USER_THEMES)?.stateObj?.getSettings();
 
 		// Someone who picked another theme keeps it.
@@ -31,6 +34,13 @@ export class StyleFollower {
 
 			if (now?.startsWith(THEME) && now !== next) {
 				settings.set_string(key, next);
+			}
+		}
+
+		for (const key of ['icon-theme', 'cursor-theme']) {
+			const now = this._interface.get_string(key);
+			if (now?.startsWith(ICONS) && now !== icons) {
+				this._interface.set_string(key, icons);
 			}
 		}
 	}

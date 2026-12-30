@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="c_octopad"><path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z"/></clipPath>
+    <linearGradient id="b_octopad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f8fafc"/>
+      <stop offset="100%" stop-color="#dde4ee"/>
+    </linearGradient>
+    <linearGradient id="r_octopad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="50%" stop-color="#fff" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#000" stop-opacity="0.16"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#c_octopad)">
+    <rect x="4" y="4" width="56" height="56" fill="url(#b_octopad)"/>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="42" height="42" x="11" y="11" preserveAspectRatio="xMidYMid meet">
+  <defs>
+    <linearGradient id="s_octopad_bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#252936" />
+      <stop offset="100%" stop-color="#0d0e14" />
+    </linearGradient>
+    <linearGradient id="s_octopad_rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.24" />
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0.07" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.45" />
+    </linearGradient>
+    <linearGradient id="s_octopad_deck" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#090a0e" />
+      <stop offset="100%" stop-color="#141720" />
+    </linearGradient>
+    <linearGradient id="s_octopad_capLight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f7f4ef" />
+      <stop offset="100%" stop-color="#dfd9ce" />
+    </linearGradient>
+    <radialGradient id="s_octopad_ledGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#4ade80" stop-opacity="0.58" />
+      <stop offset="100%" stop-color="#4ade80" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+
+  
+  <rect x="28" y="28" width="456" height="456" rx="108" fill="url(#s_octopad_bg)" />
+  <rect x="29.5" y="29.5" width="453" height="453" rx="106.5" fill="none" stroke="url(#s_octopad_rim)" stroke-width="3" />
+
+  
+  <rect x="218" y="88" width="76" height="10" rx="5" fill="#1c202a" />
+  <circle cx="256" cy="93" r="15" fill="url(#s_octopad_ledGlow)" />
+  <rect x="234" y="89.5" width="44" height="7" rx="3.5" fill="#4ade80" />
+
+  
+  <rect x="62" y="130" width="388" height="268" rx="34" fill="url(#s_octopad_deck)" stroke="#262a38" stroke-width="2" />
+
+  
+
+  
+  <g>
+    <rect x="77.5" y="146" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="77.5" y="146" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="84.5" y="152" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="170.5" y="146" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="170.5" y="146" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="177.5" y="152" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="263.5" y="146" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="263.5" y="146" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="270.5" y="152" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="356.5" y="146" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="356.5" y="146" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="363.5" y="152" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="77.5" y="274" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="77.5" y="274" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="84.5" y="280" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="170.5" y="274" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="170.5" y="274" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="177.5" y="280" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="263.5" y="274" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="263.5" y="274" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="270.5" y="280" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+
+  
+  <g>
+    <rect x="356.5" y="274" width="78" height="108" rx="18" fill="#a8a093" />
+    <rect x="356.5" y="274" width="78" height="96" rx="16" fill="url(#s_octopad_capLight)" />
+    <rect x="363.5" y="280" width="64" height="76" rx="11" fill="#ffffff" opacity="0.48" />
+  </g>
+</svg>
+  </g>
+  <path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z" fill="none" stroke="url(#r_octopad)" stroke-width="1.2"/>
+</svg>

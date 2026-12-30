@@ -29,7 +29,7 @@ on() {
   # Flatpak apps see neither folder by default. What is added here is written down for uninstall.sh.
   if command -v flatpak >/dev/null; then
     allowed="$(flatpak override --user --show; flatpak override --system --show 2>/dev/null || true)"
-    for path in '~/.themes' xdg-config/gtk-4.0; do
+    for path in '~/.themes' xdg-config/gtk-4.0 xdg-data/icons; do
       if ! grep -qE "[=;]$path(:|;|\$)" <<<"$allowed"; then
         flatpak override --user --filesystem="$path:ro"
         echo "$path:ro" >> "$flatpak_added"

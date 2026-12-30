@@ -60,13 +60,20 @@ rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
 cp -r "$root/build/extension" "$data/gnome-shell/extensions/$uuid"
 
-# Companion symbolic panel & Quick Settings icon overlay (inherits the user's app icon theme).
-if [[ -d "$root/build/icons/Meniscus-Icons" ]]; then
-  rm -rf "$data/icons/Meniscus-Icons"
-  mkdir -p "$data/icons"
-  cp -r "$root/build/icons/Meniscus-Icons" "$data/icons/Meniscus-Icons"
-  rm -f "$data/icons/Meniscus-Icons/icon-theme.cache"
-fi
+# Complete Meniscus Light & Dark icon and cursor themes (bundled MacTahoe base + Meniscus identity).
+rm -rf "$data/icons/Meniscus-Icons"
+for icon_theme in Meniscus-Icons-Light Meniscus-Icons-Dark; do
+  if [[ -d "$root/build/icons/$icon_theme" ]]; then
+    rm -rf "$data/icons/$icon_theme"
+    mkdir -p "$data/icons"
+    cp -a "$root/build/icons/$icon_theme" "$data/icons/$icon_theme"
+    if command -v gtk-update-icon-cache >/dev/null; then
+      gtk-update-icon-cache -f -q "$data/icons/$icon_theme" 2>/dev/null || rm -f "$data/icons/$icon_theme/icon-theme.cache"
+    else
+      rm -f "$data/icons/$icon_theme/icon-theme.cache"
+    fi
+  fi
+done
 
 # What styles the apps once the theme is turned on. The glass is for the extension: see tools/apps.sh.
 look=solid

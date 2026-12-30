@@ -3,16 +3,15 @@
 refines them for GNOME Shell symbolic rendering (zero strokes, matched optical weight,
 exact multi-level Apple battery & Wi-Fi states), and writes them offline into:
   - src/extension/icons/        (30 icons: Vitals, Keep Awake, Dynamic Island)
-  - src/icons/Meniscus-Icons/   (128 icons: panel & Quick Settings overlay theme)
+  - src/icons/Meniscus-Icons/   (128 icons overlaid into {status,actions,devices,mimes}/symbolic)
 """
 import json
 import re
-import shutil
 import urllib.request
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-FG = "#2e3436"
+FG = "#363636"
 UA = {"User-Agent": "Mozilla/5.0 MeniscusIconBuilder"}
 
 F7_ICONS = [
@@ -158,18 +157,19 @@ def make_battery(shell_body: str, bolt_body: str, xmark_body: str, level: int = 
 
 def write_svg(path: Path, content: str):
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists() or path.is_symlink():
+        path.unlink()
     path.write_text(content, encoding="utf-8")
 
 
-def validate_svgs(*dirs: Path) -> int:
+def validate_svgs(paths: list[Path]) -> int:
     total = 0
-    for directory in dirs:
-        for svg_path in sorted(directory.rglob("*.svg")):
-            text = svg_path.read_text(encoding="utf-8")
-            if "stroke=" in text or "stroke-width=" in text:
-                raise ValueError(f"Unexpected stroke attribute in {svg_path}")
-            ET.parse(svg_path)
-            total += 1
+    for svg_path in sorted(paths):
+        text = svg_path.read_text(encoding="utf-8")
+        if "stroke=" in text or "stroke-width=" in text:
+            raise ValueError(f"Unexpected stroke attribute in {svg_path}")
+        ET.parse(svg_path)
+        total += 1
     return total
 
 
@@ -229,59 +229,14 @@ def main():
         "island-mute-symbolic.svg": s_f7("speaker-slash-fill"),
         "island-unmute-symbolic.svg": s_f7("speaker-3-fill"),
     }
+    written_paths = []
     for name, content in ext_icons.items():
-        write_svg(ext_dir / name, content)
+        dst = ext_dir / name
+        write_svg(dst, content)
+        written_paths.append(dst)
 
-    # Rebuild Meniscus-Icons overlay theme cleanly
-    if theme_dir.exists():
-        shutil.rmtree(theme_dir)
+    # Overlay onto src/icons/Meniscus-Icons/{status,actions,devices,mimes}/symbolic without touching the MacTahoe base.
     theme_dir.mkdir(parents=True, exist_ok=True)
-
-    (theme_dir / "index.theme").write_text("""[Icon Theme]
-Name=Meniscus-Icons
-Comment=Apple/SF-style symbolic panel and Quick Settings icons for Meniscus
-Inherits=Adwaita,hicolor
-Directories=symbolic/status,symbolic/actions,symbolic/devices,symbolic/mimetypes
-
-[symbolic/status]
-Context=Status
-Size=16
-MinSize=8
-MaxSize=512
-Type=Scalable
-
-[symbolic/actions]
-Context=Actions
-Size=16
-MinSize=8
-MaxSize=512
-Type=Scalable
-
-[symbolic/devices]
-Context=Devices
-Size=16
-MinSize=8
-MaxSize=512
-Type=Scalable
-
-[symbolic/mimetypes]
-Context=MimeTypes
-Size=16
-MinSize=8
-MaxSize=512
-Type=Scalable
-""", encoding="utf-8")
-
-    (theme_dir / "LICENSE.md").write_text("""# Meniscus-Icons Third-Party Credits
-
-These symbolic panel icons are derived and refined for GNOME Shell symbolic rendering from open-source MIT-licensed icon families:
-
-- **Framework7 Icons** (MIT License) — https://github.com/framework7io/framework7-icons
-- **Phosphor Icons** (MIT License) — https://github.com/phosphor-icons/core
-- **Bootstrap Icons** (MIT License) — https://github.com/twbs/icons
-
-Refined locally by `tools/fetch-icons.py` (pure-fill normalization, multi-level Apple battery/Wi-Fi states, and optical weight alignment).
-""", encoding="utf-8")
 
     status = {}
     for lvl in range(0, 101, 10):
@@ -405,16 +360,18 @@ Refined locally by `tools/fetch-icons.py` (pure-fill normalization, multi-level 
 
     theme_count = 0
     for folder, mapping in (
-        ("symbolic/status", status),
-        ("symbolic/actions", actions),
-        ("symbolic/devices", devices),
-        ("symbolic/mimetypes", mimetypes),
+        ("status/symbolic", status),
+        ("actions/symbolic", actions),
+        ("devices/symbolic", devices),
+        ("mimes/symbolic", mimetypes),
     ):
         for name, content in mapping.items():
-            write_svg(theme_dir / folder / name, content)
+            dst = theme_dir / folder / name
+            write_svg(dst, content)
+            written_paths.append(dst)
             theme_count += 1
 
-    valid = validate_svgs(ext_dir, theme_dir)
+    valid = validate_svgs(written_paths)
     print(f"Done: {len(ext_icons)} extension icons + {theme_count} Meniscus-Icons SVGs ({valid} validated, zero strokes).")
 
 

@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <clipPath id="meniscus-sq">
+      <path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z"/>
+    </clipPath>
+    <linearGradient id="meniscus-body" x1="8" y1="5" x2="56" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1e2942"/>
+      <stop offset="55%" stop-color="#111829"/>
+      <stop offset="100%" stop-color="#0b0d14"/>
+    </linearGradient>
+    <linearGradient id="meniscus-rim" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.95"/>
+      <stop offset="48%" stop-color="#7dd3fc" stop-opacity="0.6"/>
+      <stop offset="100%" stop-color="#b3a9ff" stop-opacity="0.8"/>
+    </linearGradient>
+    <linearGradient id="meniscus-liquid" x1="12" y1="26" x2="52" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7dd3fc" stop-opacity="0.94"/>
+      <stop offset="52%" stop-color="#60a5fa" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#8b7bff" stop-opacity="0.9"/>
+    </linearGradient>
+    <radialGradient id="meniscus-glow" cx="50%" cy="28%" r="46%">
+      <stop offset="0%" stop-color="#bae6fd" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#7dd3fc" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="meniscus-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="35%" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <g clip-path="url(#meniscus-sq)">
+    <rect x="4" y="4" width="56" height="56" fill="url(#meniscus-body)"/>
+    <rect x="4" y="4" width="56" height="56" fill="url(#meniscus-glow)"/>
+    <path d="M11 29.8C17.2 37.2 23.8 40.2 32 40.2C40.2 40.2 46.8 37.2 53 29.8V43.8C53 49.4 48.5 53.9 42.9 53.9H21.1C15.5 53.9 11 49.4 11 43.8V29.8Z" fill="url(#meniscus-liquid)"/>
+    <path d="M12.2 28.7C18.5 35.8 24.4 38.4 32 38.4C39.6 38.4 45.5 35.8 51.8 28.7" fill="none" stroke="#f0f9ff" stroke-width="2.4" stroke-linecap="round" opacity="0.9"/>
+    <ellipse cx="32" cy="48.5" rx="14" ry="3.2" fill="#e0f2fe" opacity="0.16"/>
+    <circle cx="32" cy="21" r="5" fill="#bae6fd" opacity="0.95"/>
+    <circle cx="30.5" cy="19.3" r="1.5" fill="#ffffff" opacity="0.85"/>
+    <rect x="4" y="4" width="56" height="56" fill="url(#meniscus-sheen)"/>
+  </g>
+  <path d="M20.26 4c-5.782 0-9.743 1.725-12.321 4.535C5.374 11.331 4 15.34 4 19.876v24.248c0 4.538 1.374 8.545 3.939 11.341C10.517 58.275 14.479 60 20.26 60h23.549c5.782 0 9.743-1.724 12.321-4.535C58.695 52.67 60 49.03 60 44.125V20.786c0-5.935-1.305-9.456-3.87-12.252C53.552 5.725 49.59 4 43.809 4H25.494z" fill="none" stroke="url(#meniscus-rim)" stroke-width="2.2"/>
+</svg>

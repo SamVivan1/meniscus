@@ -48,6 +48,7 @@ jobs:
       - run: ./build.sh
       - run: cp COPYING COPYING.LGPL-2.1 build/themes/
       - run: tar -C build/themes -czf build/meniscus-themes.tar.gz .
+      - run: tar -C build/icons -czf build/meniscus-icons.tar.gz .
       - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes build/*.zip build/*.tar.gz
         env:
           GH_TOKEN: ${{ github.token }}

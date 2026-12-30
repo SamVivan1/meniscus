@@ -56,7 +56,8 @@ OTHERS = [name for names in REPLACES.values() for name in names]
 
 GTK = '/org/gnome/desktop/interface/gtk-theme'
 ICONS = '/org/gnome/desktop/interface/icon-theme'
-ICON_THEME = 'Meniscus-Icons'
+CURSORS = '/org/gnome/desktop/interface/cursor-theme'
+ICON_PREFIX = 'Meniscus-Icons'
 SCHEME = '/org/gnome/desktop/interface/color-scheme'
 SHELL = '/org/gnome/shell/extensions/user-theme/name'
 ENABLED = '/org/gnome/shell/enabled-extensions'
@@ -179,38 +180,7 @@ def set_font():
 
 
 def is_our_icons(theme):
-    return ICON_THEME in (theme or '')
-
-
-def sync_icon_theme():
-    """Points Meniscus-Icons at the user's saved app icon theme so app icons stay untouched."""
-    index = f'{DATA}/icons/{ICON_THEME}/index.theme'
-
-    if not os.path.isfile(index):
-        return False
-
-    saved_icons = ''
-    if os.path.exists(SAVED):
-        with open(SAVED) as file:
-            saved_icons = dict(line.rstrip('\n').partition('\t')[::2] for line in file).get(ICONS, '')
-
-    current = saved_icons or run('dconf', 'read', ICONS)
-    base = current.strip("'") if current and not is_our_icons(current) else ''
-    inherits = []
-    for name in (base, 'Adwaita', 'hicolor'):
-        if name and name != ICON_THEME and name not in inherits:
-            inherits.append(name)
-
-    with open(index) as file:
-        text = file.read()
-    updated = re.sub(r'^Inherits=.*$', f'Inherits={",".join(inherits)}', text, count=1, flags=re.MULTILINE)
-    if updated != text:
-        with open(index, 'w') as file:
-            file.write(updated)
-    cache = f'{DATA}/icons/{ICON_THEME}/icon-theme.cache'
-    if os.path.exists(cache):
-        os.remove(cache)
-    return True
+    return ICON_PREFIX in (theme or '')
 
 
 def turn_on(variant, parts, keep_others, font):
@@ -219,10 +189,10 @@ def turn_on(variant, parts, keep_others, font):
 
     # Only the first time, so that installing twice does not save our own settings.
     if not os.path.exists(SAVED):
-        before = {key: run('dconf', 'read', key) for key in (GTK, ICONS, SCHEME, SHELL, ENABLED, DISABLED, OFF)}
+        before = {key: run('dconf', 'read', key) for key in (GTK, ICONS, CURSORS, SCHEME, SHELL, ENABLED, DISABLED, OFF)}
         # Turned on by hand, as version 0.11 said to: ours is nothing to come back to.
         lines = [
-            f'{key}\t{"" if (key in (GTK, SHELL) and is_ours(value)) or (key == ICONS and is_our_icons(value)) else value}'
+            f'{key}\t{"" if (key in (GTK, SHELL) and is_ours(value)) or (key in (ICONS, CURSORS) and is_our_icons(value)) else value}'
             for key, value in before.items()
         ]
         bundled = os.path.join(os.path.dirname(os.path.realpath(__file__)), THEMES)
@@ -272,8 +242,13 @@ def turn_on(variant, parts, keep_others, font):
     restore(SCHEME, "'prefer-dark'" if variant == 'dark' else "'default'")
     restore(GTK, f"'Meniscus-{variant.title()}'")
     restore(SHELL, f"'Meniscus-{variant.title()}'")
-    if sync_icon_theme():
-        restore(ICONS, f"'{ICON_THEME}'")
+    icon_variant = f'{ICON_PREFIX}-{variant.title()}'
+    if os.path.isdir(f'{DATA}/icons/{icon_variant}'):
+        for key in (ICONS, CURSORS):
+            before_val = run('dconf', 'read', key)
+            if not is_our_icons(before_val):
+                remember(key, before_val)
+            restore(key, f"'{icon_variant}'")
 
     if font and has_font():
         set_font()
@@ -297,6 +272,8 @@ def turn_off():
         restore(SHELL, saved.get(SHELL))
     if is_our_icons(run('dconf', 'read', ICONS)):
         restore(ICONS, saved.get(ICONS))
+    if is_our_icons(run('dconf', 'read', CURSORS)):
+        restore(CURSORS, saved.get(CURSORS))
     for key in FONTS:
         if key in saved and FONT in run('dconf', 'read', key):
             restore(key, saved[key])
