@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+	bartenderItemProgress,
 	clampStep,
 	isCollapsibleIndicator,
 	isCollapsibleRole,
+	mergePillRects,
 	scrollZone,
 	workspaceDirection,
 } from '../src/extension/panelToolsData.js';
@@ -101,4 +103,39 @@ test('panelToolsData protects core roles and computes scroll zones and steps', (
 	assert.equal(workspaceDirection('down'), 1);
 	assert.equal(workspaceDirection('right'), 1);
 	assert.equal(workspaceDirection('smooth'), 0);
+});
+
+test('bartender unified pill helpers interpolate right-anchored bounds and stagger icons', () => {
+	// Collapsed: [1240..1280]. Expanded: chevron [1170..1210] + item [1210..1280].
+	const anchor = { x1: 1170, y1: 4, x2: 1210, y2: 32 };
+	const items = [{ x1: 1210, y1: 4, x2: 1280, y2: 32 }];
+
+	const closed = mergePillRects(anchor, items, 0);
+
+	assert.equal(closed.centerX, 1260);
+	assert.equal(closed.halfW, 20);
+	assert.equal(closed.anchorOffsetX, 70);
+
+	const mid = mergePillRects(anchor, items, 0.5);
+
+	assert.equal(mid.centerX, 1242.5);
+	assert.equal(mid.halfW, 37.5);
+	assert.equal(mid.anchorOffsetX, 35);
+
+	const open = mergePillRects(anchor, items, 1);
+
+	assert.equal(open.centerX, 1225);
+	assert.equal(open.halfW, 55);
+	assert.equal(open.anchorOffsetX, 0);
+
+	// Staggered items: item 0 starts revealing before item 2.
+	const firstEarly = bartenderItemProgress(0.15, 0, 3);
+	const lastEarly = bartenderItemProgress(0.15, 2, 3);
+
+	assert.ok(firstEarly.clamped > 0);
+	assert.equal(lastEarly.clamped, 0);
+
+	const settled = bartenderItemProgress(1, 2, 3);
+
+	assert.equal(settled.clamped, 1);
 });

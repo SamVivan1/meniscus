@@ -10,6 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { Spring } from './liquid.js';
 import { motionAllowed } from './motion.js';
 import { BLUR_RADIUS, GlassSheet, LENS_MARGIN, getFrugalBackdrop } from './pane.js';
+import { mergePillRects } from './panelToolsData.js';
 import { perf } from './perf.js';
 
 // shortcut: a bar with more items than this leaves the last ones without a pill, raise it if anyone has that many.
@@ -307,6 +308,42 @@ export const PanelGlass = GObject.registerClass(
 			return halfH;
 		}
 
+		/** Untranslated pill bounds [x1, y1, x2, y2] of a panel button in top bar coordinates. */
+		_buttonRect(button) {
+			if (!button?.visible) {
+				return null;
+			}
+
+			let rim = this._rims.get(button);
+
+			if (rim === undefined) {
+				rim = button.get_theme_node().get_border_width(St.Side.TOP);
+				this._rims.set(button, rim);
+			}
+
+			const { allocation } = button;
+			const width = allocation.get_width() - 2 * rim;
+			const height = allocation.get_height() - 2 * rim;
+
+			if (width < height * 0.65) {
+				return null;
+			}
+
+			let x1 = rim;
+			let y1 = rim;
+
+			for (let actor = button; actor && actor !== this.get_parent(); actor = actor.get_parent()) {
+				if (!actor.visible) {
+					return null;
+				}
+
+				x1 += actor.allocation.x1;
+				y1 += actor.allocation.y1;
+			}
+
+			return { x1, y1, x2: x1 + width, y2: y1 + height };
+		}
+
 		_draw() {
 			if (this._drawLaterId) {
 				global.compositor.get_laters().remove(this._drawLaterId);
@@ -326,9 +363,68 @@ export const PanelGlass = GObject.registerClass(
 			let count = 0;
 			let radius = Infinity;
 
+			// Bartender merges its chevron button and contiguous revealed items into one single pill.
+			const bartender = Main.panel.statusArea.dateMenu?._glassBartenderPill;
+			const skipButtons = new Set();
+			let unifiedBartender = null;
+
+			if (bartender?.active && bartender.anchorButton && bartender.items?.length) {
+				const anchorRect = this._buttonRect(bartender.anchorButton);
+
+				if (anchorRect) {
+					const itemRects = [];
+					let maxSwell = this._swells.get(bartender.anchorButton)?.value ?? 0;
+
+					for (const container of bartender.items) {
+						const btn = container?.get_first_child?.();
+
+						if (!btn) {
+							continue;
+						}
+
+						const rect = this._buttonRect(btn);
+
+						if (rect) {
+							itemRects.push(rect);
+							skipButtons.add(btn);
+							maxSwell = Math.max(maxSwell, this._swells.get(btn)?.value ?? 0);
+						}
+					}
+
+					if (itemRects.length > 0) {
+						skipButtons.add(bartender.anchorButton);
+						const merged = mergePillRects(anchorRect, itemRects, bartender.progress);
+
+						unifiedBartender = {
+							centerX: merged.centerX,
+							centerY: merged.centerY,
+							halfW: merged.halfW + maxSwell / 2,
+							halfH: merged.halfH + maxSwell / 4,
+						};
+					}
+				}
+			}
+
+			if (unifiedBartender && count < MOST) {
+				buffer[count * 4] = unifiedBartender.centerX;
+				buffer[count * 4 + 1] = unifiedBartender.centerY;
+				buffer[count * 4 + 2] = unifiedBartender.halfW;
+				buffer[count * 4 + 3] = unifiedBartender.halfH;
+
+				if (unifiedBartender.halfH < radius) {
+					radius = unifiedBartender.halfH;
+				}
+
+				count++;
+			}
+
 			for (const [button, swell] of this._swells) {
 				if (count >= MOST) {
 					break;
+				}
+
+				if (skipButtons.has(button)) {
+					continue;
 				}
 
 				const halfH = this._writePill(button, swell.value, buffer, count * 4);

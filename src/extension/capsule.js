@@ -280,7 +280,8 @@ export const Capsule = GObject.registerClass(
 		// With `fit` it takes no more of its room than that says, so that the glass around it is never empty.
 		vfunc_allocate(box) {
 			if (this.fit) {
-				const width = this.fit(box.get_width());
+				const available = Math.max(0, box.get_width());
+				const width = Math.max(0, Math.min(available, this.fit(available)));
 
 				// What is left over stays on the side of the clock.
 				if (this.get_text_direction() === Clutter.TextDirection.RTL) {

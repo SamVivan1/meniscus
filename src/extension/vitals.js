@@ -185,18 +185,29 @@ const Stages = GObject.registerClass({
 
 	/** Animated width handed to Capsule.vfunc_allocate, strictly clamped to availableWidth. */
 	fitWidth(availableWidth) {
-		const [, targetWidth] = this.pick(availableWidth);
+		const room = Math.max(0, availableWidth);
+		const [, targetWidth] = this.pick(room);
 
 		if (!this._widthReady) {
 			this._widthReady = true;
 			snapSpring(this._widthSpring, targetWidth);
-			return Math.min(availableWidth, targetWidth);
+			return Math.min(room, targetWidth);
 		}
 
 		if (Math.abs(targetWidth - this._widthSpring.target) > 0.5) {
+			if (targetWidth <= 0 || room <= 0) {
+				// Squeezed out completely during a collision: settle immediately so no ghost frame lingers.
+				this._stopTimeline();
+				snapSpring(this._widthSpring, 0);
+				snapSpring(this._fade, 1);
+				this._outgoing = null;
+				this._animatingFade = false;
+				return 0;
+			}
+
 			if (motionAllowed() && this.mapped) {
 				// Start smoothly from whichever is narrower so shrinking never stalls behind availableWidth.
-				this._widthSpring.value = Math.min(this._widthSpring.value, availableWidth);
+				this._widthSpring.value = Math.min(this._widthSpring.value, room);
 				this._widthSpring.target = targetWidth;
 				this._startTimeline();
 			} else {
@@ -206,10 +217,10 @@ const Stages = GObject.registerClass({
 		}
 
 		if (!this._timeline?.is_playing()) {
-			return Math.min(availableWidth, targetWidth);
+			return Math.min(room, targetWidth);
 		}
 
-		return Math.min(availableWidth, Math.max(0, Math.round(this._widthSpring.value)));
+		return Math.min(room, Math.max(0, Math.round(this._widthSpring.value)));
 	}
 
 	_startTimeline() {
@@ -284,10 +295,23 @@ const Stages = GObject.registerClass({
 	vfunc_allocate(box) {
 		this.set_allocation(box);
 
-		const [width, height] = [box.get_width(), box.get_height()];
+		const [rawWidth, height] = [box.get_width(), box.get_height()];
+		const width = Math.max(0, rawWidth);
 		const stages = this.get_children();
 		const widths = stages.map(stage => stage.get_preferred_width(-1)[1]);
 		const previous = this._shown;
+
+		if (width <= 0) {
+			this._shown = null;
+			this._outgoing = null;
+			this._animatingFade = false;
+			snapSpring(this._fade, 1);
+			this._applyVisuals();
+			stages.forEach((stage, index) => {
+				stage.allocate(new Clutter.ActorBox({ x1: -widths[index], y1: 0, x2: 0, y2: height }));
+			});
+			return;
+		}
 
 		// Pick against the target width when morphing so the incoming stage stays selected during shrink/grow.
 		const pickWidth = this._timeline?.is_playing() ? this._widthSpring.target : width;
@@ -296,10 +320,12 @@ const Stages = GObject.registerClass({
 		this._shown = next;
 
 		if (next !== previous) {
-			if (this._hasShownOnce && motionAllowed() && this.mapped) {
+			if (this._hasShownOnce && next && motionAllowed() && this.mapped) {
+				const alreadyFading = this._animatingFade && this._fade.value > 0.15;
+
 				this._outgoing = stages.includes(previous) ? previous : null;
 				this._animatingFade = true;
-				this._fade.value = 0;
+				this._fade.value = alreadyFading ? Math.min(this._fade.value, 0.35) : 0;
 				this._fade.velocity = 0;
 				this._fade.target = 1;
 				this._startTimeline();
@@ -429,7 +455,7 @@ export class Vitals {
 		this._icons = new Map();
 		this._stageShows = new Map();
 
-		this._capsule = new Capsule('Vitals');
+		this._capsule = new Capsule('System Monitor');
 		// Its neighbours keep their distance already, and without any room nothing of it may be left.
 		this._capsule.style = '-minimum-hpadding: 0; -natural-hpadding: 0;';
 		this._stages = new Stages({ y_expand: true });
@@ -847,7 +873,7 @@ export class Vitals {
 
 	_overview() {
 		const actor = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true });
-		const { header, note } = this._header('Vitals', false);
+		const { header, note } = this._header('System Monitor', false);
 		const layout = new Clutter.GridLayout({ column_homogeneous: true });
 		const grid = new St.Widget({ layout_manager: layout, x_expand: true });
 		const list = new St.BoxLayout({ x_expand: true });

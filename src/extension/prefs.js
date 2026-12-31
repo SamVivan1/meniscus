@@ -353,7 +353,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			});
 			bar.add(row);
 		}
-		addPart(bar, 'show-vitals', 'Vitals', 'Processor, memory, heat and more. Pin what you want to see from its card', page => {
+		addPart(bar, 'show-vitals', 'System Monitor', 'Processor, memory, heat and more. Pin what you want to see from its card', page => {
 			const units = new Adw.PreferencesGroup({ title: 'Units' });
 			const sensors = new Adw.PreferencesGroup({ title: 'Sensors' });
 			const colors = new Adw.PreferencesGroup({ title: 'Colors', description: 'When a number turns orange, and then red' });
