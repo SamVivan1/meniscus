@@ -1,6 +1,7 @@
 // See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
 // Without it they have to be solid: build.sh compiles both, with $clear for while the extension runs.
 $clear: false !default;
+$glass_style: 'clear' !default;
 $glass_window: if($clear, if($variant == 'light', 0.3, 0.34), 1);
 $glass_content: if($variant == 'light', 0.36, 0.34); // on top of the window
 $glass_popover: if($clear, if($variant == 'light', 0.34, 0.38), 1);
@@ -30,4 +31,126 @@ $glass_popover: if($clear, if($variant == 'light', 0.34, 0.38), 1);
 // Not popovers: in GTK 3 they are part of their window, where nothing can blur what is below them.
 .background.csd > menu, .background.popup > menu {
   &, &:backdrop { background-color: rgba($bg_color, $glass_popover); }
+}
+
+@if $clear and $glass_style == 'mac' {
+  .background.csd:not(.popup) {
+    > box,
+    > grid,
+    > notebook,
+    > scrolledwindow,
+    > paned > :not(.sidebar):not(placessidebar):not(stacksidebar) {
+      &, &:backdrop { background-color: $bg_color; }
+    }
+
+    .sidebar, placessidebar, stacksidebar {
+      &, &:backdrop {
+        background-color: transparent;
+        border-right: 1px solid if($variant == 'light', rgba(black, 0.08), rgba(white, 0.09));
+      }
+
+      .view:not(:selected):not(:hover) {
+        &, &:backdrop { background-color: transparent; }
+      }
+    }
+
+    .view:not(:selected):not(:hover), textview {
+      &, &:backdrop { background-color: $base_color; }
+    }
+
+    textview text { &, &:backdrop { background-color: transparent; } }
+  }
+}
+
+@if $clear {
+  $accent_glass_3: rgba($selected_bg_color, if($variant == 'light', 0.56, 0.46));
+  $accent_glass_3_hover: rgba($selected_bg_color, if($variant == 'light', 0.68, 0.58));
+  $accent_glass_3_sheen: linear-gradient(
+    to bottom,
+    rgba(white, if($variant == 'light', 0.42, 0.28)),
+    rgba(white, 0.06) 52%,
+    rgba(black, 0.06)
+  );
+  $accent_glass_3_rim: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.72, 0.48)),
+    inset 0 0 0 1px rgba($selected_bg_color, if($variant == 'light', 0.48, 0.45)),
+    0 2px 10px rgba($selected_bg_color, if($variant == 'light', 0.24, 0.30));
+
+  .background.csd:not(.popup) {
+    button:not(.flat):not(.close):not(.maximize):not(.minimize):not(.suggested-action):not(.destructive-action):not(:checked) {
+      background-color: rgba(white, if($variant == 'light', 0.65, 0.09));
+      background-image: $glass_sheen;
+      box-shadow: $glass_edge, $glass_lift;
+      border: none;
+
+      &:hover {
+        background-color: rgba(white, if($variant == 'light', 0.85, 0.15));
+        background-image: $glass_sheen_hover;
+      }
+
+      &:disabled {
+        background-image: none;
+        box-shadow: none;
+      }
+    }
+
+    entry {
+      background-color: if($variant == 'light', rgba(white, 0.68), rgba(white, 0.07));
+      background-image: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.45, 0.09)), rgba(white, 0.02));
+      box-shadow: $glass_edge;
+    }
+
+    button.suggested-action:not(.flat),
+    button:not(.flat):checked {
+      color: white;
+      background-color: $accent_glass_3;
+      background-image: $accent_glass_3_sheen;
+      box-shadow: $accent_glass_3_rim;
+      border: none;
+
+      &:hover {
+        background-color: $accent_glass_3_hover;
+      }
+    }
+
+    button.destructive-action:not(.flat) {
+      color: white;
+      background-color: rgba($destructive_color, if($variant == 'light', 0.54, 0.46));
+      background-image: $accent_glass_3_sheen;
+      box-shadow: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.68, 0.44)),
+        0 2px 10px rgba($destructive_color, 0.25);
+      border: none;
+    }
+
+    switch:checked {
+      background-color: rgba($selected_bg_color, if($variant == 'light', 0.58, 0.48));
+      background-image: $accent_glass_3_sheen;
+      box-shadow: $accent_glass_3_rim;
+    }
+
+    switch > slider {
+      background-image: linear-gradient(to bottom, white, rgba(240, 244, 250, 0.92));
+      box-shadow: 0 2px 5px rgba(black, 0.2), inset 0 1px 0 white;
+    }
+
+    check:checked, radio:checked,
+    scale > trough > highlight,
+    progressbar > trough > progress {
+      background-color: $accent_glass_3;
+      background-image: $accent_glass_3_sheen;
+      box-shadow: inset 0 1px 0 rgba(white, 0.52), 0 1px 6px rgba($selected_bg_color, 0.24);
+    }
+
+    .sidebar row:selected, placessidebar row:selected {
+      color: if($variant == 'light', darken($selected_bg_color, 18%), #ffffff);
+      background-color: rgba($selected_bg_color, if($variant == 'light', 0.24, 0.34));
+      background-image: linear-gradient(
+        to bottom,
+        rgba(white, if($variant == 'light', 0.55, 0.22)),
+        rgba(white, if($variant == 'light', 0.18, 0.04))
+      );
+      box-shadow: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.8, 0.36)),
+        inset 0 0 0 1px rgba($selected_bg_color, 0.42),
+        0 2px 10px rgba($selected_bg_color, if($variant == 'light', 0.16, 0.24));
+    }
+  }
 }

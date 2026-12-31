@@ -1,6 +1,7 @@
 // See-through app windows. The Glass Surfaces extension puts blurred glass behind them.
 // Without it they have to be solid: build.sh compiles both, with $clear for while the extension runs.
 $clear: false !default;
+$glass_style: 'clear' !default;
 $glass_window: if($clear, if($variant == 'light', 30%, 34%), 100%);
 $glass_content: if($variant == 'light', 36%, 34%); // on top of the window
 $glass_sheet: if($variant == 'light', 62%, 66%); // blurred by the app itself, or not at all before GTK 4.22
@@ -145,6 +146,437 @@ toast {
   button, button.circular.flat, button.image-button.circular.flat:not(:disabled) { color: $osd_fg_color; }
 }
 .floating-bar { background-color: glass(accent_bg_color, 88%); }
+
+@if $clear and $glass_style == 'mac' {
+  // macOS Adaptive (selective glass): floating chrome, sidebars, single-pane headerbars,
+  // popovers and sheets stay clear glass while app content panes and cards follow solid dark/light.
+  $mac_edge: if($variant == 'light', rgba(black, 0.08), rgba(white, 0.09));
+  $mac_sidebar_sheen: linear-gradient(
+    to bottom,
+    rgba(white, if($variant == 'light', 0.42, 0.10)),
+    rgba(white, if($variant == 'light', 0.16, 0.02))
+  );
+  $mac_card_bg: if(
+    $variant == 'light',
+    gtkcolor(view_bg_color),
+    color-mix(in srgb, gtkcolor(window_fg_color) 7%, gtkcolor(window_bg_color))
+  );
+  $mac_card_shadow: 0 0 0 1px if($variant == 'light', rgba(black, 0.07), rgba(white, 0.09)),
+    0 1px 3px rgba(black, if($variant == 'light', 0.05, 0.22));
+
+  window.csd.background:not(.popup) {
+    // Solid content for single-pane apps (Text Editor, Calculator, adw-app, gtk4-app).
+    .view, textview {
+      &, &:backdrop { background-color: gtkcolor(view_bg_color); }
+    }
+
+    preferencespage,
+    statuspage,
+    > box:not(.titlebar),
+    > toastoverlay > toolbarview > :not(.top-bar):not(.bottom-bar):not(overlay-split-view):not(navigation-split-view),
+    > toolbarview > :not(.top-bar):not(.bottom-bar):not(overlay-split-view):not(navigation-split-view),
+    > toastoverlay > toolbarview > .bottom-bar,
+    > toolbarview > .bottom-bar {
+      &, &:backdrop { background-color: gtkcolor(window_bg_color); }
+    }
+
+    // Split views keep the root transparent so frosted sidebars reveal the blurred wallpaper behind the window.
+    overlay-split-view, navigation-split-view {
+      &, &:backdrop { background-color: transparent; }
+
+      > .content-pane {
+        &, &:backdrop { background-color: gtkcolor(window_bg_color); }
+
+        toolbarview > .top-bar {
+          margin: 0;
+          border-radius: 0;
+
+          &, &:backdrop {
+            background-color: transparent;
+            background-image: none;
+            box-shadow: none;
+            border-color: transparent;
+          }
+
+          headerbar {
+            min-height: $headerbar_size + 4px;
+
+            > windowhandle > box { padding: 8px 12px 4px 10px; }
+          }
+        }
+      }
+    }
+
+    &.nautilus-window {
+      .content-pane {
+        &, &:backdrop { background-color: gtkcolor(view_bg_color); }
+      }
+
+      .sidebar-pane {
+        margin: 0;
+        border-radius: 0;
+
+        &:dir(ltr), &.end:dir(rtl) {
+          &, &:backdrop, banner > revealer > widget {
+            background-color: transparent;
+            background-image: $mac_sidebar_sheen;
+            box-shadow: inset -1px 0 0 0 $mac_edge;
+            border-right: none;
+          }
+        }
+
+        &:dir(rtl), &.end:dir(ltr) {
+          &, &:backdrop, banner > revealer > widget {
+            background-color: transparent;
+            background-image: $mac_sidebar_sheen;
+            box-shadow: inset 1px 0 0 0 $mac_edge;
+            border-left: none;
+          }
+        }
+      }
+    }
+
+    .sidebar-pane {
+      margin: 0;
+      border-radius: 0;
+      backdrop-filter: blur(28px);
+
+      &:dir(ltr), &.end:dir(rtl) {
+        &, &:backdrop {
+          background-color: transparent;
+          background-image: $mac_sidebar_sheen;
+          box-shadow: inset -1px 0 0 0 $mac_edge;
+          border-right: none;
+        }
+      }
+
+      &:dir(rtl), &.end:dir(ltr) {
+        &, &:backdrop {
+          background-color: transparent;
+          background-image: $mac_sidebar_sheen;
+          box-shadow: inset 1px 0 0 0 $mac_edge;
+          border-left: none;
+        }
+      }
+
+      .sidebar-pane,
+      banner > revealer > widget,
+      scrolledwindow,
+      viewport,
+      list,
+      .view,
+      placessidebar,
+      toolbarview > .top-bar,
+      toolbarview > .bottom-bar {
+        &:dir(ltr), &:dir(rtl) {
+          &, &:backdrop {
+            background-color: transparent;
+            background-image: none;
+            box-shadow: none;
+            border-color: transparent;
+          }
+        }
+      }
+
+      headerbar,
+      toolbarview > .top-bar .collapse-spacing headerbar {
+        min-height: $headerbar_size + 4px;
+
+        > windowhandle > box { padding: 8px 12px 4px 12px; }
+      }
+
+      list.navigation-sidebar:not(.view) { padding: 6px 10px 10px 10px; }
+    }
+
+    .card:not(button), list.boxed-list, list.boxed-list-separate > row, listview.content, list.content {
+      background-color: $mac_card_bg;
+      background-image: none;
+      border-color: transparent;
+      box-shadow: $mac_card_shadow;
+    }
+
+    list.boxed-list-separate {
+      background: none;
+      box-shadow: none;
+      border-color: transparent;
+    }
+
+    // Keep nested surfaces transparent inside solid views and sidebars.
+    textview > text, row .view, dropdown .view, .view .view, .content-pane .view, .content-pane textview, .content-pane .content-pane, .sidebar-pane .view, .background:not(sheet):not(tooltip) {
+      &, &:backdrop { background-color: transparent; }
+    }
+  }
+}
+
+@if $clear {
+  // Translucent tinted liquid-glass accent helpers (works with any GNOME accent color).
+  $accent_glass_bg: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 52%, 44%), transparent);
+  $accent_glass_hover: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 64%, 56%), transparent);
+  $accent_glass_active: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 74%, 66%), transparent);
+  $accent_glass_sheen: linear-gradient(
+    to bottom,
+    rgba(white, if($variant == 'light', 0.42, 0.28)),
+    rgba(white, 0.06) 52%,
+    rgba(black, 0.06)
+  );
+  $accent_glass_sheen_hover: linear-gradient(
+    to bottom,
+    rgba(white, if($variant == 'light', 0.54, 0.36)),
+    rgba(white, 0.10) 52%,
+    rgba(black, 0.04)
+  );
+  $accent_glass_rim: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.72, 0.48)),
+    inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) 48%, rgba(white, if($variant == 'light', 0.45, 0.26))),
+    0 2px 10px color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 24%, 30%), transparent);
+  $accent_glass_rim_hover: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.85, 0.6)),
+    inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) 54%, rgba(white, if($variant == 'light', 0.55, 0.34))),
+    0 4px 14px color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 30%, 38%), transparent);
+
+  $danger_glass_bg: color-mix(in srgb, #{$destructive_color} if($variant == 'light', 54%, 46%), transparent);
+  $danger_glass_hover: color-mix(in srgb, #{$destructive_color} if($variant == 'light', 66%, 58%), transparent);
+  $danger_glass_active: color-mix(in srgb, #{$destructive_color} if($variant == 'light', 76%, 68%), transparent);
+  $danger_glass_rim: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.68, 0.44)),
+    inset 0 0 0 1px color-mix(in srgb, #{$destructive_color} 50%, rgba(white, if($variant == 'light', 0.40, 0.24))),
+    0 2px 10px color-mix(in srgb, #{$destructive_color} if($variant == 'light', 22%, 30%), transparent);
+
+  window.csd.background:not(.popup) {
+    // Remove redundant outer glass containers around grouped headerbar controls so each pill breathes cleanly.
+    #NautilusPathBar,
+    .nautilus-pathbar,
+    headerbar splitbutton,
+    .mc-toggle-group,
+    headerbar > windowhandle > box viewswitcher,
+    &.nautilus-window headerbar > windowhandle > box > widget > box.start > stack > widget > box,
+    &.nautilus-window headerbar > windowhandle > box > widget > box.start > box > stack > widget > box {
+      &, &:backdrop {
+        background-color: transparent;
+        background-image: none;
+        box-shadow: none;
+        border: none;
+        padding: 0;
+      }
+    }
+
+    headerbar splitbutton > separator {
+      background-color: transparent;
+      min-width: 4px;
+      margin: 0;
+    }
+
+    #NautilusPathBar #NautilusPathButton,
+    .nautilus-pathbar .nautilus-path-button,
+    #NautilusPathBar > menubutton,
+    .nautilus-pathbar > menubutton,
+    .mc-toggle-group > button {
+      margin: 0 2px;
+    }
+
+    headerbar > windowhandle > box viewswitcher,
+    &.nautilus-window headerbar > windowhandle > box > widget > box.start > stack > widget > box,
+    &.nautilus-window headerbar > windowhandle > box > widget > box.start > box > stack > widget > box {
+      border-spacing: 4px;
+    }
+
+    // Keep buttons tactile liquid glass on both clear and macOS Adaptive surfaces.
+    button:not(.flat):not(.close):not(.maximize):not(.minimize):not(.suggested-action):not(.destructive-action):not(:checked) {
+      background-color: rgba(white, if($variant == 'light', 0.65, 0.09));
+      background-image: $glass_sheen;
+      box-shadow: $glass_edge, $glass_lift;
+      border: none;
+
+      &:hover {
+        background-color: rgba(white, if($variant == 'light', 0.85, 0.15));
+        background-image: $glass_sheen_hover;
+        box-shadow: $glass_edge, 0 4px if($variant == 'light', 12px rgba(black, 0.10), 14px rgba(black, 0.28));
+      }
+
+      &:active {
+        background-color: rgba(if($variant == 'light', black, white), if($variant == 'light', 0.08, 0.18));
+        background-image: linear-gradient(to bottom, rgba(black, if($variant == 'light', 0.06, 0.10)), rgba(white, if($variant == 'light', 0.18, 0.04)));
+        box-shadow: inset 0 1px 2px rgba(black, if($variant == 'light', 0.10, 0.24)), $glass_edge;
+      }
+
+      &:disabled {
+        background-color: rgba(if($variant == 'light', black, white), 0.04);
+        background-image: none;
+        box-shadow: none;
+      }
+    }
+
+    // Frosted glass entries and spinbuttons with soft tinted glass focus ring.
+    entry:not(.flat), spinbutton:not(.vertical) {
+      background-color: if($variant == 'light', rgba(white, 0.68), rgba(white, 0.07));
+      background-image: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.45, 0.09)), rgba(white, 0.02));
+      box-shadow: $glass_edge, 0 1px 4px rgba(black, if($variant == 'light', 0.05, 0.18));
+
+      &:focus-within {
+        box-shadow: inset 0 0 0 1.5px color-mix(in srgb, gtkcolor(accent_bg_color) 58%, rgba(white, 0.25)),
+          0 0 0 3px color-mix(in srgb, gtkcolor(accent_bg_color) 16%, transparent);
+      }
+
+      &:disabled {
+        background-image: none;
+        box-shadow: none;
+      }
+    }
+
+    // Suggested, checked and toggle buttons in translucent tinted liquid glass.
+    button.suggested-action:not(.flat),
+    button:not(.flat):checked,
+    togglebutton:not(.flat):checked,
+    viewswitcher > button.toggle:checked {
+      color: white;
+      background-color: $accent_glass_bg;
+      background-image: $accent_glass_sheen;
+      box-shadow: $accent_glass_rim;
+      border: none;
+
+      &:hover {
+        color: white;
+        background-color: $accent_glass_hover;
+        background-image: $accent_glass_sheen_hover;
+        box-shadow: $accent_glass_rim_hover;
+      }
+
+      &:active {
+        color: white;
+        background-color: $accent_glass_active;
+        background-image: linear-gradient(to bottom, rgba(black, 0.08), rgba(white, 0.10));
+        box-shadow: inset 0 1px 2px rgba(black, 0.2), inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) 52%, rgba(white, 0.2));
+      }
+
+      &:disabled {
+        color: rgba(white, 0.55);
+        background-color: color-mix(in srgb, gtkcolor(accent_bg_color) 24%, transparent);
+        background-image: none;
+        box-shadow: none;
+      }
+    }
+
+    button.destructive-action:not(.flat) {
+      color: white;
+      background-color: $danger_glass_bg;
+      background-image: $accent_glass_sheen;
+      box-shadow: $danger_glass_rim;
+      border: none;
+
+      &:hover {
+        color: white;
+        background-color: $danger_glass_hover;
+        background-image: $accent_glass_sheen_hover;
+      }
+
+      &:active {
+        color: white;
+        background-color: $danger_glass_active;
+        box-shadow: inset 0 1px 2px rgba(black, 0.2);
+      }
+
+      &:disabled {
+        color: rgba(white, 0.55);
+        background-color: color-mix(in srgb, #{$destructive_color} 24%, transparent);
+        background-image: none;
+        box-shadow: none;
+      }
+    }
+
+    // Sidebar selected row (Settings, Files, etc.) as a soft frosted tinted glass pill.
+    list.navigation-sidebar > row:selected,
+    .sidebar-pane list.navigation-sidebar:not(.view) > row:selected,
+    placessidebar .navigation-sidebar:not(.view) > row:selected {
+      color: if($variant == 'light', color-mix(in srgb, gtkcolor(accent_bg_color) 58%, black), #ffffff);
+      background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 24%, 34%), transparent);
+      background-image: linear-gradient(
+        to bottom,
+        rgba(white, if($variant == 'light', 0.55, 0.22)),
+        rgba(white, if($variant == 'light', 0.18, 0.04))
+      );
+      box-shadow: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.82, 0.36)),
+        inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 36%, 45%), rgba(white, 0.25)),
+        0 2px 10px color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 16%, 24%), transparent);
+
+      image, label { color: inherit; }
+
+      &:hover {
+        background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 30%, 40%), transparent);
+        background-image: linear-gradient(
+          to bottom,
+          rgba(white, if($variant == 'light', 0.65, 0.28)),
+          rgba(white, if($variant == 'light', 0.22, 0.07))
+        );
+      }
+
+      &:backdrop {
+        background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 16%, 22%), transparent);
+        box-shadow: inset 0 1px 0 0 rgba(white, if($variant == 'light', 0.55, 0.20)),
+          inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) 24%, rgba(white, 0.15));
+      }
+    }
+
+    // Switches: frosted glass track and glossy white glass thumb.
+    switch {
+      background-color: if($variant == 'light', rgba(black, 0.08), rgba(white, 0.10));
+      box-shadow: $glass_edge;
+
+      &:hover {
+        background-color: if($variant == 'light', rgba(black, 0.12), rgba(white, 0.15));
+      }
+
+      &:checked {
+        background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 54%, 46%), transparent);
+        background-image: $accent_glass_sheen;
+        box-shadow: $accent_glass_rim;
+
+        &:hover {
+          background-color: $accent_glass_hover;
+          background-image: $accent_glass_sheen_hover;
+        }
+
+        &:active {
+          background-color: $accent_glass_active;
+        }
+
+        &:backdrop {
+          background-color: color-mix(in srgb, gtkcolor(accent_bg_color) 28%, transparent);
+          background-image: none;
+          box-shadow: $glass_edge;
+        }
+      }
+
+      > slider {
+        background-color: white;
+        background-image: linear-gradient(to bottom, white, rgba(240, 244, 250, 0.92));
+        box-shadow: 0 2px 6px rgba(black, 0.22), inset 0 1px 0 white;
+      }
+    }
+
+    // Checkboxes and radio buttons in translucent tinted glass.
+    check:checked, check:indeterminate, radio:checked {
+      background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 60%, 50%), transparent);
+      background-image: $accent_glass_sheen;
+      border-color: color-mix(in srgb, gtkcolor(accent_bg_color) 52%, rgba(white, 0.28));
+      box-shadow: inset 0 1px 0 rgba(white, 0.55),
+        inset 0 0 0 1px color-mix(in srgb, gtkcolor(accent_bg_color) 48%, rgba(white, 0.3)),
+        0 1px 6px color-mix(in srgb, gtkcolor(accent_bg_color) 24%, transparent);
+    }
+
+    // Sliders, progressbars and levelbars in translucent tinted glass.
+    scale > trough > highlight,
+    progressbar > trough > progress,
+    levelbar > trough > block.filled {
+      background-color: color-mix(in srgb, gtkcolor(accent_bg_color) if($variant == 'light', 58%, 50%), transparent);
+      background-image: linear-gradient(to bottom, rgba(white, if($variant == 'light', 0.45, 0.30)), rgba(white, 0.04));
+      box-shadow: inset 0 1px 0 rgba(white, if($variant == 'light', 0.65, 0.42)),
+        0 1px 6px color-mix(in srgb, gtkcolor(accent_bg_color) 24%, transparent);
+    }
+  }
+
+  .floating-bar {
+    background-color: color-mix(in srgb, gtkcolor(accent_bg_color) 52%, gtkcolor(window_bg_color));
+    background-image: $accent_glass_sheen;
+    box-shadow: $accent_glass_rim;
+  }
+}
 
 // A lit rim is no outline.
 @media (prefers-contrast: more) {

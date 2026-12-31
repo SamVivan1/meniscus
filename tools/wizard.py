@@ -459,7 +459,8 @@ class Wizard:
                 ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None),
                 ('switch', 'spotlight', 'Spotlight', 'Liquid glass launcher, calc & clipboard', None),
                 ('switch', 'screenshot', 'Screenshot HUD', 'Floating drag-out preview & Pin to Screen', None),
-                ('switch', 'tiling', 'Tiling Assistant', 'Liquid glass snap layouts, gaps & popup', None)]
+                ('switch', 'tiling', 'Tiling Assistant', 'Liquid glass snap layouts, gaps & popup', None),
+                ('switch', 'link', 'Meniscus Link', 'Phone sync, files, clipboard & Nautilus', None)]
         return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
             ('Back', self.back), ('Continue', lambda: self.open('options'))]
 
@@ -495,7 +496,7 @@ class Wizard:
         names = {'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
                  'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
                  'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight',
-                 'screenshot': 'Screenshot HUD', 'tiling': 'Tiling'}
+                 'screenshot': 'Screenshot HUD', 'tiling': 'Tiling', 'link': 'Meniscus Link'}
         chosen = self.parts()
         parts_summary = (f'All {len(settings.PARTS)} modules (Glass + top bar & Quick Settings)'
                          if len(chosen) == len(settings.PARTS)
@@ -704,9 +705,22 @@ class Wizard:
         canvas.write(inner + shift, top + 5, short(subtitle, room), faint, False, fade)
 
         first, bottom = top + 8, top + height - 5
-        tall = 1 if self.page == 'run' or len(rows) * 2 > bottom - first else 2
-        gap = 1 if len(rows) * (tall + 1) - 1 <= bottom - first else 0
-        places = [(inner - 2, first + i * (tall + gap), room + 4, tall) for i in range(len(rows))]
+        avail = max(1, bottom - first)
+        if self.page == 'parts' and len(rows) > avail:
+            # Two-column switch grid keeps all 14+ toggles readable inside 78x24.
+            cols = 2
+            per_col = (len(rows) + cols - 1) // cols
+            col_w = (room + 2) // cols
+            tall = 1
+            gap = 1 if per_col * 2 - 1 <= avail else 0
+            places = [
+                (inner - 2 + (i // per_col) * (col_w + 2), first + (i % per_col) * (tall + gap), col_w, tall)
+                for i in range(len(rows))
+            ]
+        else:
+            tall = 1 if self.page == 'run' or len(rows) * 2 > avail else 2
+            gap = 1 if len(rows) * (tall + 1) - 1 <= avail else 0
+            places = [(inner - 2, first + i * (tall + gap), room + 4, tall) for i in range(len(rows))]
         x = left + width - 5
         for title_, _ in reversed(buttons):
             x -= len(title_) + 6
@@ -784,15 +798,21 @@ class Wizard:
             at = x + width - 9
             if height == 1:
                 on = knob >= 0.5
-                pill_text = '━━●' if on else '○━━'
-                canvas.write(at + 2, y, pill_text, ACCENT if on else faint, True, fade)
-                canvas.write(at + 6, y, 'ON' if on else 'OFF', ink if on else faint, on, fade)
+                if width < 40:
+                    canvas.write(x + width - 5, y, '●' if on else '○', ACCENT if on else faint, True, fade)
+                    canvas.write(x + width - 4, y, 'ON' if on else 'OF', ink if on else faint, on, fade)
+                    width -= 5
+                else:
+                    pill_text = '━━●' if on else '○━━'
+                    canvas.write(at + 2, y, pill_text, ACCENT if on else faint, True, fade)
+                    canvas.write(at + 6, y, 'ON' if on else 'OFF', ink if on else faint, on, fade)
+                    width -= 10
             else:
                 canvas.glass(at, y * 2 + 1, 7, 2, 1, mix((128, 134, 148), ACCENT, clamp(knob, 0, 1)), 0.9)
                 canvas.glass(at + 4 * knob, y * 2 + 1, 3, 2, 1, (255, 255, 255), 0.97)
-            width -= 10
+                width -= 10
         canvas.write(text, y, short(title, width - (text - x) - 2), faint if name == 'waiting' else ink, True, fade)
-        if detail:
+        if detail and not (kind == 'switch' and width < 36):
             if height == 1:
                 # Too tight for a line of its own.
                 y, text = y - 1, text + len(title) + 2

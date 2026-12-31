@@ -3472,6 +3472,11 @@ async function run() {
 		return;
 	}
 
+	if (GLib.getenv('GLASS_TEST_MAC')) {
+		await checkMac();
+		return;
+	}
+
 	await checkDock();
 
 	const settled = (actor, name) => check(actor.scale_x === 1 && actor.scale_y === 1, `${name}: still at ${actor.scale_x},${actor.scale_y}`);
@@ -4493,6 +4498,169 @@ async function checkPowerSaver() {
 		appActor.meta_window.kill();
 		await sleep(300);
 	}
+}
+
+async function checkMac() {
+	const ext = () => Main.extensionManager.lookup(GLASS).stateObj;
+	const glass = () => ext()._windows;
+	const settings = ext()._settings;
+	const iface = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
+	const variant = GLib.getenv('VARIANT') || 'Dark';
+	const scheme = `prefer-${variant.toLowerCase()}`;
+	const root = GLib.getenv('GLASS_TEST_ROOT');
+	const configGtk = `${GLib.get_user_config_dir()}/gtk-4.0/gtk.css`;
+	const appsDir = `${GLib.get_user_data_dir()}/samvivan-glass`;
+	const cssMatches = name => {
+		const a = Gio.File.new_for_path(configGtk).load_bytes(null)[0];
+		const b = Gio.File.new_for_path(`${appsDir}/${name}.css`).load_bytes(null)[0];
+
+		return a.equal(b);
+	};
+
+	const windows = () => global.get_window_actors().filter(({ meta_window: window }) =>
+		[Meta.WindowType.NORMAL, Meta.WindowType.DIALOG].includes(window.window_type));
+	const rest = async actor => {
+		const window = actor.meta_window;
+		let last = '';
+		let still = 0;
+
+		for (let i = 0; i < 60; i++) {
+			const rect = window.get_frame_rect();
+			const now = `${rect.x},${rect.y},${rect.width}x${rect.height},${actor.scale_x},${actor.scale_y}`;
+
+			still = now === last ? still + 1 : 0;
+			last = now;
+
+			if (still === 6) {
+				return;
+			}
+
+			await sleep(50);
+		}
+	};
+	const start = async command => {
+		const before = windows();
+
+		GLib.spawn_command_line_async(
+			`env WAYLAND_DISPLAY=glass-test GDK_BACKEND=wayland ADW_DEBUG_COLOR_SCHEME=${scheme} ${command}`);
+
+		for (let i = 0; i < 300; i++) {
+			await sleep(100);
+			const actor = windows().find(candidate => !before.includes(candidate));
+
+			if (actor) {
+				await rest(actor);
+				await sleep(1200);
+				return actor;
+			}
+		}
+
+		throw new Error(`mac: ${command} did not open a window`);
+	};
+	const place = async (actor, x, y, width, height) => {
+		const { meta_window: window } = actor;
+		const there = () => window.get_frame_rect().x === x && window.get_frame_rect().y === y;
+
+		window.move_resize_frame(true, x, y, width, height);
+		await sleep(400);
+
+		for (let i = 0; i < 100 && !there(); i++) {
+			await sleep(100);
+		}
+
+		await rest(actor);
+		return window.get_frame_rect();
+	};
+	const checkGlass = (actor, name) => {
+		const pane = glass()._panes.get(actor);
+		const frame = actor.meta_window.get_frame_rect();
+
+		check(pane?.visible, `mac: ${name}: no glass pane`);
+
+		const [x, y] = pane.get_transformed_position();
+
+		check(Math.abs(x - frame.x) < 1 && Math.abs(y - frame.y) < 1,
+			`mac: ${name}: glass at ${x},${y}, window at ${frame.x},${frame.y}`);
+		check(pane.width === frame.width && pane.height === frame.height,
+			`mac: ${name}: glass has another size`);
+		return pane;
+	};
+
+	// 1. Default clear state -> live switch to mac.
+	check(settings.get_string('glass-style') === 'clear', 'mac: expected default clear style');
+	check(iface.get_string('gtk-theme') === `Meniscus-${variant}-Clear`,
+		`mac: expected Clear theme, got ${iface.get_string('gtk-theme')}`);
+	check(cssMatches('glass'), 'mac: expected glass.css in default clear state');
+	check(!Main.uiGroup.has_style_class_name('glass-style-mac'), 'mac: unexpected glass-style-mac class');
+
+	settings.set_string('glass-style', 'mac');
+	await sleep(800);
+	check(iface.get_string('gtk-theme') === `Meniscus-${variant}-Mac`,
+		`mac: expected Mac theme, got ${iface.get_string('gtk-theme')}`);
+	check(cssMatches('mac'), 'mac: expected mac.css after switching to mac');
+	check(Main.uiGroup.has_style_class_name('glass-style-mac'), 'mac: missing glass-style-mac class');
+
+	settings.set_boolean('show-spotlight', true);
+	await sleep(600);
+	Main.overview.hide();
+
+	// 2. Files + Spotlight shot (matching reference screenshot composition).
+	const files = await start('nautilus --new-window /usr/share');
+	await place(files, 52, 230, 820, 560);
+	checkGlass(files, 'files');
+
+	const spotlight = ext()._modules.get('show-spotlight');
+	check(spotlight, 'mac: spotlight module did not start');
+	spotlight.open('');
+	await sleep(700);
+	await shoot('mac-finder-spotlight');
+	spotlight.close(true);
+	await sleep(300);
+
+	// 3. Quick Settings over Files.
+	const { quickSettings } = Main.panel.statusArea;
+	quickSettings.menu.open();
+	await sleep(900);
+	await shoot('mac-quick-settings');
+	quickSettings.menu.close();
+	await sleep(500);
+
+	// 4. All windows shot: Files + Settings + GTK 3 + Adwaita (captured before Adwaita's 4s dialog dims it).
+	const settingsApp = await start('gnome-control-center background');
+	await place(settingsApp, 190, 120, 860, 620);
+	checkGlass(settingsApp, 'settings');
+
+	const gtk3App = await start(`python3 ${root}/tests/gtk3-app.py`);
+	await place(gtk3App, 1100, 120, 420, 460);
+	checkGlass(gtk3App, 'gtk3');
+
+	const adwApp = await start(`python3 ${root}/tests/adw-app.py`);
+	await place(adwApp, 500, 180, 560, 620);
+	checkGlass(adwApp, 'adwaita');
+
+	await sleep(250);
+	await shoot('mac-windows');
+
+	// Clean up apps before testing switch back.
+	for (const actor of windows()) {
+		actor.meta_window.delete(global.get_current_time());
+	}
+
+	await sleep(1000);
+
+	for (const actor of windows()) {
+		actor.meta_window.kill();
+	}
+
+	await sleep(500);
+
+	// 5. Switch back to clear.
+	settings.set_string('glass-style', 'clear');
+	await sleep(800);
+	check(iface.get_string('gtk-theme') === `Meniscus-${variant}-Clear`,
+		`mac: expected Clear theme after restore, got ${iface.get_string('gtk-theme')}`);
+	check(cssMatches('glass'), 'mac: expected glass.css after restore');
+	check(!Main.uiGroup.has_style_class_name('glass-style-mac'), 'mac: glass-style-mac lingered after restore');
 }
 
 export default class ShellTest extends Extension {

@@ -48,6 +48,10 @@ const LIVE_KEYS = [
 	'screenshot-position', 'screenshot-duration', 'screenshot-suppress-notification', 'screenshot-pin-max',
 	'tiling-window-gap', 'tiling-screen-gap', 'tiling-layout-picker', 'tiling-popup',
 	'tiling-raise-group', 'tiling-maximize-with-gap', 'tiling-overridden-settings',
+	'link-device-name', 'link-panel-pill', 'link-clipboard-send', 'link-clipboard-receive',
+	'link-notifications', 'link-send-notifications', 'link-remote-input', 'link-media-remote',
+	'link-system-volume', 'link-telephony-pause', 'link-sftp-automount', 'link-receive-dir',
+	'link-auto-open-urls', 'link-island-alerts', 'link-commands',
 ];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
@@ -102,7 +106,7 @@ export default class GlassSurfacesExtension extends Extension {
 		}
 
 		// Last: if anything above fails, apps stay solid.
-		this._apps = new AppStyle();
+		this._apps = new AppStyle(this._settings);
 	}
 
 	_start() {
@@ -257,6 +261,13 @@ export default class GlassSurfacesExtension extends Extension {
 
 					island?._watchers?.get('island-live-activities')?.stopTimer?.();
 				},
+				showIslandEvent: event => {
+					const island = this._modules?.get('show-island');
+
+					island?.showExternalEvent?.(event);
+				},
+				getConnectedPhone: () => this._modules?.get('show-link')?.primaryConnectedDevice?.() ?? null,
+				sendShelfToPhone: (deviceId, items) => this._modules?.get('show-link')?.sendShelfItems?.(deviceId, items) ?? false,
 				openPrefs: () => Main.extensionManager.openExtensionPrefs(this.uuid, '', {}),
 			});
 
@@ -564,6 +575,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._frugalBackdrop = null;
 		safe(() => Main.uiGroup.remove_style_class_name('blurred-workspaces'));
 		safe(() => Main.uiGroup.remove_style_class_name('glass-menus'));
+		safe(() => Main.uiGroup.remove_style_class_name('glass-style-mac'));
 		safe(() => this._windows?.destroy());
 		this._windows = null;
 		safe(() => this._style?.destroy());
@@ -625,6 +637,9 @@ export default class GlassSurfacesExtension extends Extension {
 			this._attach(target, pane => target.insert_child_at_index(pane, 0), options);
 
 		Main.uiGroup.add_style_class_name('glass-menus');
+		if (this._settings.get_string('glass-style') === 'mac') {
+			Main.uiGroup.add_style_class_name('glass-style-mac');
+		}
 
 		const { quickSettings, dateMenu } = Main.panel.statusArea;
 		const dateContent = dateMenu?.menu.box.get_children().find(child => !(child instanceof GlassPane));

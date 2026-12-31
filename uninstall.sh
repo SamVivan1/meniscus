@@ -17,7 +17,7 @@ gnome-extensions disable "$uuid" 2>/dev/null || true
 
 # The backup folder marks our install: without it, the files here are not ours to delete.
 if [[ -d "$backup" ]]; then
-  if cmp -s "$gtk4/gtk.css" "$apps/solid.css" || cmp -s "$gtk4/gtk.css" "$apps/glass.css"; then rm "$gtk4/gtk.css"; fi
+  if cmp -s "$gtk4/gtk.css" "$apps/solid.css" || cmp -s "$gtk4/gtk.css" "$apps/glass.css" || cmp -s "$gtk4/gtk.css" "$apps/mac.css"; then rm "$gtk4/gtk.css"; fi
   # What came after us is not ours either, but makes way for what was here before.
   for item in gtk.css assets windows-assets; do
     if [[ -e "$gtk4/$item" || -L "$gtk4/$item" ]]; then
@@ -28,7 +28,8 @@ if [[ -d "$backup" ]]; then
   rmdir "$backup"
 fi
 
-rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/"{Meniscus,SamvivanGlass}-{Dark,Light}{,-Clear} "$data/icons/Meniscus-Icons"{,-Light,-Dark} "$apps"
+rm -rf "$data/gnome-shell/extensions/$uuid" "$HOME/.themes/"{Meniscus,SamvivanGlass}-{Dark,Light}{,-Clear,-Mac} "$data/icons/Meniscus-Icons"{,-Light,-Dark} "$apps"
+rm -f "$data/nautilus-python/extensions/nautilus-meniscus-link.py"
 rm -f "$units/$unit" "$units/graphical-session-pre.target.wants/$unit"
 systemctl --user daemon-reload 2>/dev/null || true
 

@@ -1087,6 +1087,13 @@ const UnifiedIsland = GObject.registerClass({
 
 			const footer = new St.BoxLayout({ style_class: 'glass-chips glass-island-shelf-footer', x_expand: true });
 
+			if (actions.connectedPhone) {
+				const phone = actions.connectedPhone;
+
+				footer.add_child(this._makeChip(`Send to ${phone.name}`, 'document-send-symbolic',
+					() => actions.sendShelfToPhone?.(phone.id, shelf.items)));
+			}
+
 			footer.add_child(this._makeChip('Paste', 'edit-paste-symbolic', () => actions.pasteShelf?.()));
 			footer.add_child(this._makeChip('Copy All', 'edit-copy-symbolic', () => actions.copyAllShelf?.()));
 			footer.add_child(this._makeChip('Clear', 'user-trash-symbolic', () => actions.clearShelf?.()));
@@ -1586,6 +1593,8 @@ export class Island {
 	}
 
 	_hubActions() {
+		const connectedPhone = this._hooks?.getConnectedPhone?.() ?? null;
+
 		return {
 			toggleMic: () => this._watchers.get('island-privacy')?.toggleMicMute(),
 			stopScreen: () => this._watchers.get('island-privacy')?.stopScreen(),
@@ -1596,7 +1605,25 @@ export class Island {
 			openShelfItem: item => this._watchers.get('island-shelf')?.openItem(item),
 			removeShelfItem: id => this._watchers.get('island-shelf')?.removeItem(id),
 			clearShelf: () => this._watchers.get('island-shelf')?.clear(),
+			connectedPhone,
+			sendShelfToPhone: (deviceId, items) => {
+				if (this._hooks?.sendShelfToPhone?.(deviceId, items)) {
+					this._watchers.get('island-shelf')?.clear();
+					this._dismissAll(true);
+				}
+			},
 		};
+	}
+
+	showExternalEvent(event) {
+		if (!event || !event.key) {
+			return;
+		}
+
+		this._handleEvent({
+			...event,
+			bypassGrace: true,
+		});
 	}
 
 	_canOpenHub() {

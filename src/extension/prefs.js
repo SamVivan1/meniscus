@@ -8,6 +8,7 @@ import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/
 
 import { MAX_PRESET_BYTES, parsePreset, serializePreset } from './presetData.js';
 import { canonicalizeAccelerator, findShortcutConflict, normalizeAccelerator } from './spotlightData.js';
+import { batteryIconName, deviceIconName, parseCommandsJson, serializeCommandsJson } from './linkData.js';
 
 function collectSystemKeybindings() {
 	const entries = [];
@@ -576,6 +577,9 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 
 		const general = new Adw.PreferencesGroup({ title: 'General' });
 
+		addChoice(general, 'glass-style', 'Appearance style',
+			'Full clear glass everywhere, or clear chrome and sidebars with solid dark/light app content (reopen GTK 4 apps to apply)',
+			{ clear: 'Glass Clear (Full)', mac: 'macOS Adaptive (Selective Glass)' });
 		addSwitch(general, 'follow-style', 'Follow Dark Style', 'Switches the Shell and older apps along');
 		addChoice(general, 'save-power', 'Save power', 'Uses pre-blurred glass and snappy animations to stay fast while saving battery',
 			{ never: 'Never', battery: 'On battery', always: 'Always' });
@@ -693,12 +697,14 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 
 		const spotlightGroups = this._buildSpotlightGroups(window, settings, { addSwitch, addNumber, addChoice });
 		const workspaceGroups = this._buildWorkspaceGroups(window, settings, { addSwitch, addNumber, addChoice }, toast);
+		const linkGroups = this._buildLinkGroups(window, settings, { addSwitch, addText, toast });
 
 		for (const [name, title, icon_name, groups] of [
 			['glass', 'Glass', 'preferences-desktop-appearance-symbolic', [general, ...(AMBIENT_WALLPAPER_ENABLED ? [wallpaper] : []), blur, motion, presets]],
 			['dock', 'Dock', 'view-app-grid-symbolic', [dock, items, stacks]],
 			['top-bar', 'Top bar', 'focus-top-bar-symbolic', [look, bar]],
 			['spotlight', 'Spotlight', 'system-search-symbolic', spotlightGroups],
+			['link', 'Meniscus Link', 'phone-symbolic', linkGroups],
 			['workspace', 'Tiling & Shot', 'view-grid-symbolic', workspaceGroups],
 		]) {
 			const page = new Adw.PreferencesPage({ name, title, icon_name });
@@ -1151,6 +1157,381 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		shot.add(closePinsRow);
 
 		return [tiling, shot];
+	}
+
+	/** Dedicated top-level Meniscus Link page: devices, sync toggles, custom commands & Nautilus setup. */
+	_buildLinkGroups(window, settings, { addSwitch, addText, toast }) {
+		const callLink = (method, params = null) => new Promise((resolve, reject) => {
+			Gio.DBus.session.call(
+				'org.meniscus.Link',
+				'/org/meniscus/Link',
+				'org.meniscus.Link',
+				method,
+				params,
+				null,
+				Gio.DBusCallFlags.NO_AUTO_START,
+				4000,
+				null,
+				(conn, res) => {
+					try {
+						resolve(conn.call_finish(res)?.deepUnpack?.() ?? null);
+					} catch (err) {
+						reject(err);
+					}
+				}
+			);
+		});
+
+		const general = new Adw.PreferencesGroup({
+			title: 'Meniscus Link',
+			description: 'Built-in lightweight KDE Connect v7/v8 phone sync — zero extra daemon, zero GTK3',
+		});
+
+		// Conflict banner when standalone GSConnect is enabled (both share port 1716).
+		try {
+			const shellSettings = new Gio.Settings({ schema_id: 'org.gnome.shell' });
+			const conflictId = 'gsconnect@andyholmes.github.io';
+			const conflictRow = new Adw.ActionRow({
+				title: 'GSConnect extension is enabled',
+				subtitle: 'Disable GSConnect so Meniscus Link can bind discovery port 1716',
+			});
+			const disableBtn = new Gtk.Button({
+				label: 'Disable GSConnect',
+				valign: Gtk.Align.CENTER,
+				css_classes: ['destructive-action'],
+			});
+			const syncConflict = () => {
+				conflictRow.visible = shellSettings.get_strv('enabled-extensions').includes(conflictId);
+			};
+
+			disableBtn.connect('clicked', () => {
+				const enabled = shellSettings.get_strv('enabled-extensions').filter(id => id !== conflictId);
+				const disabled = shellSettings.get_strv('disabled-extensions');
+
+				shellSettings.set_strv('enabled-extensions', enabled);
+				if (!disabled.includes(conflictId)) {
+					shellSettings.set_strv('disabled-extensions', [...disabled, conflictId]);
+				}
+
+				syncConflict();
+				toast('Disabled GSConnect (log out/in if port 1716 is still busy)');
+			});
+			conflictRow.add_suffix(disableBtn);
+			shellSettings.connect('changed::enabled-extensions', syncConflict);
+			syncConflict();
+			general.add(conflictRow);
+		} catch {}
+
+		addSwitch(general, 'show-link', 'Enable Meniscus Link', 'Run built-in phone integration inside GNOME Shell');
+		addText(general, 'link-device-name', 'Desktop name (blank = hostname)');
+		addSwitch(general, 'link-panel-pill', 'Show phone battery pill in top bar', 'Appears only while a paired phone is connected');
+
+		const dirRow = new Adw.ActionRow({ title: 'Downloads folder', activatable: true });
+		const refreshDir = () => {
+			const val = settings.get_string('link-receive-dir');
+
+			dirRow.subtitle = GLib.markup_escape_text(val || 'System Downloads folder', -1);
+		};
+
+		dirRow.add_suffix(new Gtk.Image({ icon_name: 'folder-open-symbolic' }));
+		dirRow.connect('activated', () => {
+			new Gtk.FileDialog({ title: 'Choose Receive Folder' }).select_folder(window, null, (dialog, result) => {
+				try {
+					const path = dialog.select_folder_finish(result)?.get_path();
+
+					if (path) {
+						settings.set_string('link-receive-dir', path);
+					}
+				} catch {}
+			});
+		});
+		settings.connect('changed::link-receive-dir', refreshDir);
+		refreshDir();
+		general.add(dirRow);
+
+		// Live Devices group.
+		const devicesGroup = new Adw.PreferencesGroup({
+			title: 'Devices',
+			description: 'Open KDE Connect on Android/iOS on the same Wi-Fi network',
+		});
+		const scanRow = new Adw.ActionRow({
+			title: 'Scan nearby devices',
+			subtitle: 'Broadcast discovery & reconnect paired devices',
+			activatable: true,
+		});
+
+		scanRow.add_suffix(new Gtk.Image({ icon_name: 'view-refresh-symbolic' }));
+		devicesGroup.add(scanRow);
+
+		const ipRow = new Adw.EntryRow({
+			title: 'Connect by IP (e.g. 192.168.1.42)',
+			show_apply_button: true,
+		});
+
+		ipRow.connect('apply', () => {
+			const addr = ipRow.text.trim();
+
+			if (!addr) {
+				return;
+			}
+
+			callLink('ConnectHost', new GLib.Variant('(s)', [addr]))
+				.then(([ok]) => toast(ok ? `Connecting to ${addr}…` : 'Invalid address or Meniscus Link is off'))
+				.catch(() => toast('Enable Meniscus Link first'));
+		});
+		devicesGroup.add(ipRow);
+
+		const deviceRows = [];
+		const rebuildDevices = async () => {
+			for (const r of deviceRows) {
+				devicesGroup.remove(r);
+			}
+
+			deviceRows.length = 0;
+
+			let devices = [];
+
+			try {
+				const res = await callLink('ListDevices');
+
+				devices = res ? JSON.parse(res[0]) : [];
+			} catch {
+				const offlineRow = new Adw.ActionRow({
+					title: 'Meniscus Link service is inactive',
+					subtitle: 'Turn on Meniscus Link above (or log out & back in after installing)',
+				});
+
+				devicesGroup.add(offlineRow);
+				deviceRows.push(offlineRow);
+				return;
+			}
+
+			if (devices.length === 0) {
+				const emptyRow = new Adw.ActionRow({
+					title: 'No devices found yet',
+					subtitle: 'Click Scan above or enter your phone IP address',
+				});
+
+				devicesGroup.add(emptyRow);
+				deviceRows.push(emptyRow);
+				return;
+			}
+
+			for (const dev of devices) {
+				const parts = [];
+
+				parts.push(dev.connected ? 'Connected' : 'Offline');
+				parts.push(dev.paired ? 'Paired' : 'Not paired');
+				if (dev.battery >= 0) {
+					parts.push(`${dev.battery}%${dev.charging ? ' charging' : ''}`);
+				}
+				if (dev.pairState === 'incoming' && dev.verificationKey) {
+					parts.push(`Code: ${dev.verificationKey}`);
+				}
+
+				const row = new Adw.ActionRow({
+					title: GLib.markup_escape_text(dev.name || 'Phone', -1),
+					subtitle: GLib.markup_escape_text(parts.join(' · '), -1),
+				});
+
+				row.add_prefix(new Gtk.Image({
+					icon_name: dev.battery >= 0
+						? batteryIconName(dev.battery, dev.charging)
+						: deviceIconName(dev.type),
+				}));
+
+				const addBtn = (label, onClick, styleClass = '') => {
+					const btn = new Gtk.Button({ label, valign: Gtk.Align.CENTER });
+
+					if (styleClass) {
+						btn.add_css_class(styleClass);
+					}
+					btn.connect('clicked', onClick);
+					row.add_suffix(btn);
+				};
+
+				if (dev.pairState === 'incoming') {
+					addBtn('Accept', () => callLink('AcceptPair', new GLib.Variant('(s)', [dev.id])).then(rebuildDevices), 'suggested-action');
+					addBtn('Reject', () => callLink('RejectPair', new GLib.Variant('(s)', [dev.id])).then(rebuildDevices));
+				} else if (!dev.paired && dev.connected) {
+					addBtn('Pair', () => callLink('Pair', new GLib.Variant('(s)', [dev.id])).then(rebuildDevices), 'suggested-action');
+				} else if (dev.paired) {
+					if (dev.connected) {
+						addBtn('Ring', () => callLink('Ring', new GLib.Variant('(s)', [dev.id])));
+						addBtn('Files', () => callLink('MountSftp', new GLib.Variant('(sb)', [dev.id, true])));
+					}
+					addBtn('Unpair', () => callLink('Unpair', new GLib.Variant('(s)', [dev.id])).then(rebuildDevices), 'destructive-action');
+				}
+
+				devicesGroup.add(row);
+				deviceRows.push(row);
+			}
+		};
+
+		scanRow.connect('activated', () => {
+			callLink('Scan')
+				.then(() => GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 900, () => rebuildDevices()))
+				.catch(() => toast('Enable Meniscus Link first'));
+		});
+		rebuildDevices();
+
+		// Features group.
+		const features = new Adw.PreferencesGroup({ title: 'Sync &amp; Features' });
+
+		addSwitch(features, 'link-clipboard-send', 'Send clipboard to phone', 'Automatically sync copied text from this computer');
+		addSwitch(features, 'link-clipboard-receive', 'Receive clipboard from phone', 'Automatically apply text copied on your phone');
+		addSwitch(features, 'link-notifications', 'Show phone notifications', 'Includes inline Quick Reply and two-way dismiss');
+		addSwitch(features, 'link-send-notifications', 'Forward desktop notifications to phone');
+		addSwitch(features, 'link-remote-input', 'Remote touchpad &amp; keyboard', 'Control mouse, scroll, keyboard &amp; presenter via Wayland virtual input');
+		addSwitch(features, 'link-media-remote', 'Media remote (MPRIS)', 'Control desktop media playback from your phone');
+		addSwitch(features, 'link-system-volume', 'System volume control', 'Adjust desktop audio output volume from your phone');
+		addSwitch(features, 'link-telephony-pause', 'Pause media on phone calls', 'Mutes output while ringing and restores afterwards');
+		addSwitch(features, 'link-auto-open-urls', 'Auto-open shared URLs', 'Opens single links shared from your phone in your browser');
+		addSwitch(features, 'link-sftp-automount', 'Auto-mount phone storage (SFTP)', 'Mounts device storage automatically on connect');
+		addSwitch(features, 'link-island-alerts', 'Dynamic Island alerts', 'Shows pairing, transfer progress, calls &amp; notifications in Island');
+
+		// Custom Commands group.
+		const commandsGroup = new Adw.PreferencesGroup({
+			title: 'Run Commands',
+			description: 'Allowlisted commands your phone can trigger on this computer',
+		});
+		const cmdNameEntry = new Adw.EntryRow({ title: 'Command label' });
+		const cmdShellEntry = new Adw.EntryRow({ title: 'Shell command', show_apply_button: true });
+		const cmdRows = [];
+		const rebuildCommands = () => {
+			for (const r of cmdRows) {
+				commandsGroup.remove(r);
+			}
+
+			cmdRows.length = 0;
+
+			const map = parseCommandsJson(settings.get_string('link-commands'));
+
+			for (const [id, info] of Object.entries(map)) {
+				const row = new Adw.ActionRow({
+					title: GLib.markup_escape_text(info.name, -1),
+					subtitle: GLib.markup_escape_text(info.command, -1),
+				});
+				const rmBtn = new Gtk.Button({
+					icon_name: 'user-trash-symbolic',
+					valign: Gtk.Align.CENTER,
+					css_classes: ['flat'],
+				});
+
+				rmBtn.connect('clicked', () => {
+					const next = parseCommandsJson(settings.get_string('link-commands'));
+
+					delete next[id];
+					settings.set_string('link-commands', serializeCommandsJson(next));
+				});
+				row.add_suffix(rmBtn);
+				commandsGroup.add(row);
+				cmdRows.push(row);
+			}
+		};
+
+		const addCommand = (name, command) => {
+			const n = name.trim();
+			const c = command.trim();
+
+			if (!n || !c) {
+				return;
+			}
+
+			const map = parseCommandsJson(settings.get_string('link-commands'));
+
+			map[GLib.uuid_string_random()] = { name: n, command: c };
+			settings.set_string('link-commands', serializeCommandsJson(map));
+		};
+
+		cmdShellEntry.connect('apply', () => {
+			addCommand(cmdNameEntry.text || 'Command', cmdShellEntry.text);
+			cmdNameEntry.text = '';
+			cmdShellEntry.text = '';
+		});
+		commandsGroup.add(cmdNameEntry);
+		commandsGroup.add(cmdShellEntry);
+
+		const presetsRow = new Adw.ActionRow({ title: 'Quick presets', subtitle: 'Add common desktop commands' });
+
+		for (const [label, cmd] of [
+			['Lock', 'loginctl lock-session'],
+			['Suspend', 'systemctl suspend'],
+			['Screenshot', 'gnome-screenshot'],
+		]) {
+			const btn = new Gtk.Button({ label, valign: Gtk.Align.CENTER });
+
+			btn.connect('clicked', () => {
+				addCommand(label, cmd);
+				toast(`Added command: ${label}`);
+			});
+			presetsRow.add_suffix(btn);
+		}
+		commandsGroup.add(presetsRow);
+		settings.connect('changed::link-commands', rebuildCommands);
+		rebuildCommands();
+
+		// Nautilus integration group.
+		const nautilusGroup = new Adw.PreferencesGroup({
+			title: 'Files (Nautilus) Integration',
+			description: 'Right-click files or folders to Send to Phone, or right-click inside a folder to Browse Storage',
+		});
+		const extDir = GLib.build_filenamev([GLib.get_user_data_dir(), 'nautilus-python', 'extensions']);
+		const targetPath = GLib.build_filenamev([extDir, 'nautilus-meniscus-link.py']);
+		const sourcePath = GLib.build_filenamev([this.path, 'nautilus-meniscus-link.py']);
+
+		const nautilusRow = new Adw.ActionRow({ title: 'Nautilus extension' });
+		const nautilusBtn = new Gtk.Button({ valign: Gtk.Align.CENTER });
+
+		const syncNautilus = () => {
+			const installed = GLib.file_test(targetPath, GLib.FileTest.EXISTS);
+
+			nautilusRow.subtitle = installed
+				? 'Installed in ~/.local/share/nautilus-python/extensions/'
+				: 'Not installed — click Install to enable right-click actions';
+			nautilusBtn.label = installed ? 'Remove' : 'Install';
+			nautilusBtn.remove_css_class('destructive-action');
+			nautilusBtn.remove_css_class('suggested-action');
+			nautilusBtn.add_css_class(installed ? 'destructive-action' : 'suggested-action');
+		};
+
+		nautilusBtn.connect('clicked', () => {
+			try {
+				if (GLib.file_test(targetPath, GLib.FileTest.EXISTS)) {
+					Gio.File.new_for_path(targetPath).delete(null);
+					toast('Removed Nautilus extension');
+				} else {
+					GLib.mkdir_with_parents(extDir, 0o755);
+					Gio.File.new_for_path(targetPath).make_symbolic_link(sourcePath, null);
+					toast('Installed Nautilus extension (click Restart Files below)');
+				}
+			} catch (err) {
+				toast(`Failed: ${err.message}`);
+			}
+			syncNautilus();
+		});
+		nautilusRow.add_suffix(nautilusBtn);
+		syncNautilus();
+		nautilusGroup.add(nautilusRow);
+
+		const restartRow = new Adw.ActionRow({
+			title: 'Restart Files (Nautilus)',
+			subtitle: 'Reloads Nautilus so context menu changes appear immediately',
+			activatable: true,
+		});
+
+		restartRow.add_suffix(new Gtk.Image({ icon_name: 'view-refresh-symbolic' }));
+		restartRow.connect('activated', () => {
+			try {
+				GLib.spawn_command_line_async('nautilus -q');
+				toast('Restarted Files');
+			} catch (err) {
+				toast(`Could not restart Files: ${err.message}`);
+			}
+		});
+		nautilusGroup.add(restartRow);
+
+		return [general, devicesGroup, features, commandsGroup, nautilusGroup];
 	}
 
 	/** Batteries of the computer, and the one that was chosen even if it is gone. */

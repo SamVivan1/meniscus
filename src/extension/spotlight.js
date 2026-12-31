@@ -576,7 +576,9 @@ export class Spotlight {
 			return;
 		}
 
-		const isLight = this._interfaceSettings.get_string('color-scheme') !== 'prefer-dark';
+		// macOS Adaptive keeps Spotlight in sleek dark clear glass regardless of light/dark theme.
+		const macStyle = this._settings.get_string('glass-style') === 'mac';
+		const isLight = !macStyle && this._interfaceSettings.get_string('color-scheme') !== 'prefer-dark';
 
 		if (isLight) {
 			this._card.add_style_class_name('light');

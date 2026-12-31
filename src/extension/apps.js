@@ -4,16 +4,47 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 const THEME = 'gtk-theme';
-const CLEAR = '-Clear';
+const SUFFIXES = ['-Clear', '-Mac'];
+
+function stripSuffix(theme) {
+	for (const suffix of SUFFIXES) {
+		if (theme.endsWith(suffix)) {
+			return theme.slice(0, -suffix.length);
+		}
+	}
+
+	return theme;
+}
 
 /** libadwaita reads one file, and only when an app starts. Anything but our own is left alone. */
 function swapStylesheet(from, to) {
+	const sources = Array.isArray(from) ? from : [from];
 	const ours = name => Gio.File.new_for_path(`${GLib.get_user_data_dir()}/samvivan-glass/${name}.css`).load_bytes(null)[0];
 	const file = Gio.File.new_for_path(`${GLib.get_user_config_dir()}/gtk-4.0/gtk.css`);
 
 	try {
-		if (file.load_bytes(null)[0].equal(ours(from))) {
-			file.replace_contents(ours(to).get_data(), null, false, Gio.FileCreateFlags.NONE, null);
+		const current = file.load_bytes(null)[0];
+		const target = ours(to);
+
+		if (current.equal(target)) {
+			return;
+		}
+
+		for (const name of sources) {
+			if (name === to) {
+				continue;
+			}
+
+			try {
+				if (current.equal(ours(name))) {
+					file.replace_contents(target.get_data(), null, false, Gio.FileCreateFlags.NONE, null);
+					return;
+				}
+			} catch (error) {
+				if (!error.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
+					throw error;
+				}
+			}
 		}
 	} catch (error) {
 		// Without the files the theme was never turned on, or is being removed.
@@ -28,24 +59,27 @@ export function makeSolid() {
 	const settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 	const theme = settings.get_string(THEME);
 
-	if (theme.startsWith('Meniscus-') && theme.endsWith(CLEAR)) {
-		settings.set_string(THEME, theme.slice(0, -CLEAR.length));
+	if (theme.startsWith('Meniscus-') && SUFFIXES.some(suffix => theme.endsWith(suffix))) {
+		settings.set_string(THEME, stripSuffix(theme));
 	}
 
-	swapStylesheet('glass', 'solid');
+	swapStylesheet(['glass', 'mac'], 'solid');
 }
 
 export class AppStyle {
-	constructor() {
+	constructor(extensionSettings = null) {
+		this._extensionSettings = extensionSettings;
 		this._settings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 		// Also when the other style is picked later on.
-		this._settings.connectObject(`changed::${THEME}`, () => this._clearTheme(), this);
-		this._clearTheme();
-		swapStylesheet('solid', 'glass');
+		this._settings.connectObject(`changed::${THEME}`, () => this._applyTheme(), this);
+		this._extensionSettings?.connectObject('changed::glass-style', () => this._apply(), this);
+		this._apply();
 	}
 
 	/** @param {boolean} solid whether apps have to do without glass from now on */
 	destroy(solid) {
+		this._extensionSettings?.disconnectObject(this);
+		this._extensionSettings = null;
 		this._settings.disconnectObject(this);
 		this._settings = null;
 
@@ -54,11 +88,25 @@ export class AppStyle {
 		}
 	}
 
-	_clearTheme() {
-		const theme = this._settings.get_string(THEME);
+	_style() {
+		return this._extensionSettings?.get_string('glass-style') === 'mac' ? 'mac' : 'clear';
+	}
 
-		if (['Meniscus-Dark', 'Meniscus-Light'].includes(theme)) {
-			this._settings.set_string(THEME, theme + CLEAR);
+	_apply() {
+		this._applyTheme();
+		swapStylesheet(['solid', 'glass', 'mac'], this._style() === 'mac' ? 'mac' : 'glass');
+	}
+
+	_applyTheme() {
+		const theme = this._settings.get_string(THEME);
+		const base = stripSuffix(theme);
+
+		if (['Meniscus-Dark', 'Meniscus-Light'].includes(base)) {
+			const next = base + (this._style() === 'mac' ? '-Mac' : '-Clear');
+
+			if (theme !== next) {
+				this._settings.set_string(THEME, next);
+			}
 		}
 	}
 }

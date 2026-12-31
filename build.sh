@@ -12,8 +12,8 @@ done
 
 rm -rf "$out"
 
-# GTK 3 or 4, light or dark, and whether windows are see-through.
-gtk_css() { { echo "\$clear: $3;"; cat "$src/gtk$1-$2.scss"; } | sassc -s -I "$src" -M -t expanded; }
+# GTK 3 or 4, light or dark, whether windows are see-through, and glass style ('clear' or 'mac').
+gtk_css() { { echo "\$clear: $3; \$glass_style: '${4:-clear}';"; cat "$src/gtk$1-$2.scss"; } | sassc -s -I "$src" -M -t expanded; }
 
 for variant in Light Dark; do
   theme="$out/themes/Meniscus-$variant"
@@ -57,24 +57,34 @@ INDEX
   cp -r "$theme/gtk-"* "$theme-Clear/"
   sed "s/Meniscus-$variant/&-Clear/" "$theme/index.theme" > "$theme-Clear/index.theme"
   for gtk in 3 4; do
-    gtk_css "$gtk" "$variant" true > "$theme-Clear/gtk-$gtk.0/gtk.css"
-    gtk_css "$gtk" Dark true > "$theme-Clear/gtk-$gtk.0/gtk-dark.css"
+    gtk_css "$gtk" "$variant" true clear > "$theme-Clear/gtk-$gtk.0/gtk.css"
+    gtk_css "$gtk" Dark true clear > "$theme-Clear/gtk-$gtk.0/gtk-dark.css"
+  done
+
+  # Selective macOS-style glass: clear floating chrome and sidebars, solid dark/light app content.
+  mkdir "$theme-Mac"
+  cp -r "$theme/gtk-"* "$theme-Mac/"
+  sed "s/Meniscus-$variant/&-Mac/" "$theme/index.theme" > "$theme-Mac/index.theme"
+  for gtk in 3 4; do
+    gtk_css "$gtk" "$variant" true mac > "$theme-Mac/gtk-$gtk.0/gtk.css"
+    gtk_css "$gtk" Dark true mac > "$theme-Mac/gtk-$gtk.0/gtk-dark.css"
   done
 done
 
 # What libadwaita reads: one file per preferred variant that follows the system to the other one.
 gtk4_css() { echo "$out/themes/Meniscus-$1/gtk-4.0/gtk.css"; }
 mkdir -p "$out/libadwaita"
-for clear in '' -Clear; do
+for clear in '' -Clear -Mac; do
   dark="$(gtk4_css "Dark$clear")" light="$(gtk4_css "Light$clear")"
   python3 "$root/tools/universal-gtk4.py" "$dark" "$light" light > "$out/libadwaita/gtk-Dark$clear.css"
   python3 "$root/tools/universal-gtk4.py" "$light" "$dark" dark > "$out/libadwaita/gtk-Light$clear.css"
 done
 
 # After that, because these are not for libadwaita, which has its own.
-for theme in {Light,Dark}{,-Clear}; do
+for theme in {Light,Dark}{,-Clear,-Mac}; do
   dir="$out/themes/Meniscus-$theme/gtk-4.0"
   variant="${theme%-Clear}"
+  variant="${variant%-Mac}"
   gtk_css 4 plain "false; \$variant: '${variant,,}'" >> "$dir/gtk.css"
   gtk_css 4 plain "false; \$variant: 'dark'" >> "$dir/gtk-dark.css"
 done

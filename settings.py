@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Turns the installed theme on, and puts the settings from before back.
 
-Usage: settings.py on dark|light [--parts LIST] [--keep-others] [--font]
+Usage: settings.py on dark|light [--parts LIST] [--glass-style clear|mac] [--keep-others] [--font]
        settings.py off
 
 --parts takes glass, essentials, everything, or a list of dock, media, island, tray, vitals, logo, awake, mixer, focus, bartender and spotlight, such as dock,media.
@@ -27,9 +27,9 @@ GLASS = '/org/gnome/shell/extensions/glass-surfaces/'
 PARTS = {
     'dock': True, 'media': False, 'island': False, 'tray': False, 'vitals': False, 'logo': False,
     'awake': False, 'mixer': False, 'focus': False, 'bartender': False, 'spotlight': False,
-    'screenshot': False, 'tiling': False,
+    'screenshot': False, 'tiling': False, 'link': False,
 }
-PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray'], 'everything': [*PARTS]}
+PRESETS = {'glass': [], 'essentials': ['dock', 'media', 'tray', 'link'], 'everything': [*PARTS]}
 # Whatever does the same would show up twice. The glass itself replaces the blur.
 REPLACES = {
     'glass': {'blur-my-shell@aunetx': 'Blur my Shell'},
@@ -43,6 +43,7 @@ REPLACES = {
     'logo': {'logomenu@aryan_k': 'Logo Menu'},
     'tiling': {'tiling-assistant@ubuntu.com': 'Ubuntu Tiling Assistant',
                'tilingshell@ferrarodomenico.com': 'Tiling Shell'},
+    'link': {'gsconnect@andyholmes.github.io': 'GSConnect'},
 }
 # What Vitals calls the sensors that every computer has. Those of its chips have other names here.
 SENSORS = {
@@ -183,7 +184,7 @@ def is_our_icons(theme):
     return ICON_PREFIX in (theme or '')
 
 
-def turn_on(variant, parts, keep_others, font):
+def turn_on(variant, parts, keep_others, font, glass_style=None):
     if not os.path.exists(f'{DATA}/samvivan-glass/apps.sh'):
         sys.exit('The theme is not installed yet. Run ./install.sh first.')
 
@@ -249,6 +250,9 @@ def turn_on(variant, parts, keep_others, font):
             if not is_our_icons(before_val):
                 remember(key, before_val)
             restore(key, f"'{icon_variant}'")
+
+    if glass_style is not None:
+        change(f'{GLASS}glass-style', f"'{glass_style}'")
 
     if font and has_font():
         set_font()
@@ -320,15 +324,21 @@ if __name__ == '__main__':
         if args == ['off']:
             turn_off()
         elif args[:1] == ['on'] and args[1:2] in (['dark'], ['light']):
-            parts, rest = None, args[2:]
+            parts, glass_style, rest = None, None, args[2:]
             if '--parts' in rest:
                 at = rest.index('--parts')
                 named = rest[at + 1] if at + 1 < len(rest) else ''
                 parts = PRESETS.get(named, named.split(','))
                 del rest[at:at + 2]
+            if '--glass-style' in rest:
+                at = rest.index('--glass-style')
+                glass_style = rest[at + 1] if at + 1 < len(rest) else ''
+                if glass_style not in ('clear', 'mac'):
+                    sys.exit(__doc__.strip())
+                del rest[at:at + 2]
             if not {*rest} <= {'--keep-others', '--font'} or not {*(parts or [])} <= {*PARTS}:
                 sys.exit(__doc__.strip())
-            turn_on(args[1], parts, '--keep-others' in rest, '--font' in rest)
+            turn_on(args[1], parts, '--keep-others' in rest, '--font' in rest, glass_style)
         else:
             sys.exit(__doc__.strip())
     except subprocess.CalledProcessError as error:

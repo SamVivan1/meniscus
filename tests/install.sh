@@ -62,6 +62,7 @@ done
 cmp "$gtk4/gtk.css" "$css/gtk-Dark.css"
 "$root/install.sh" light >/dev/null
 [[ -f "$home/.themes/Meniscus-Dark/gnome-shell/gnome-shell.css" ]]
+[[ -d "$home/.themes/Meniscus-Dark-Mac/gtk-4.0" && -d "$home/.themes/Meniscus-Light-Mac/gtk-4.0" ]]
 [[ -f "$home/.local/share/gnome-shell/extensions/glass-surfaces@samvivan/pane.js" ]]
 [[ -f "$home/.themes/Meniscus-Dark/gtk-2.0/gtkrc" ]]
 cmp "$gtk4/gtk.css" "$css/gtk-Light.css"
@@ -80,6 +81,12 @@ cp "$css/gtk-Light-Clear.css" "$gtk4/gtk.css"
 cmp "$gtk4/gtk.css" "$css/gtk-Dark-Clear.css"
 bash -c "$login"
 cmp "$gtk4/gtk.css" "$css/gtk-Dark.css"
+# Same for macOS Adaptive mode.
+cp "$css/gtk-Dark-Mac.css" "$gtk4/gtk.css"
+"$root/install.sh" light >/dev/null
+cmp "$gtk4/gtk.css" "$css/gtk-Light-Mac.css"
+bash -c "$login"
+cmp "$gtk4/gtk.css" "$css/gtk-Light.css"
 # What someone wrote there in the meantime is theirs.
 echo '/* mine */' > "$gtk4/gtk.css"
 bash -c "$login"

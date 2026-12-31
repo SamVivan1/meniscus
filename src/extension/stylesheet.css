@@ -111,7 +111,8 @@
 }
 
 .switcher-list .glass-glide:selected {
-  background-color: -st-accent-color;
+  background-color: st-transparentize(-st-accent-color, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
 }
 
 .switcher-list.glass-gliding .item-box:selected,
@@ -1301,6 +1302,15 @@
   box-shadow: 0 22px 60px rgba(15, 23, 42, 0.24);
 }
 
+/* macOS Adaptive: dark smoked clear glass Spotlight pill floating above light or dark apps. */
+.glass-style-mac .glass-spotlight-card {
+  border-radius: 26px;
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  background-color: rgba(14, 18, 28, 0.58);
+  color: rgba(246, 248, 252, 0.96);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 24px 64px rgba(0, 0, 0, 0.45);
+}
+
 .glass-spotlight-header {
   padding: 14px 16px;
   spacing: 10px;
@@ -1874,4 +1884,150 @@
 .glass-tile-popup-item-label {
   font-size: 8.4pt;
   font-weight: 600;
+}
+
+/* Meniscus Link: Quick Settings cards, action chips, top bar pill, and inline Quick Reply dialog. */
+.glass-link-pill-box {
+  spacing: 4px;
+}
+
+.glass-link-pill-label {
+  font-size: 9pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+}
+
+.glass-link-devices-card,
+.glass-link-toggles-card {
+  padding: 4px;
+  spacing: 4px;
+}
+
+.glass-link-device-item {
+  padding: 2px 4px !important;
+  background-color: transparent !important;
+}
+
+.glass-link-device-card {
+  padding: 9px 10px;
+  spacing: 8px;
+  border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.light .glass-link-device-card {
+  background-color: rgba(255, 255, 255, 0.56);
+  border: 1px solid rgba(20, 30, 50, 0.12);
+}
+
+.glass-link-device-header {
+  spacing: 8px;
+}
+
+.glass-link-device-icon {
+  opacity: 0.9;
+}
+
+.glass-link-device-name {
+  font-size: 10pt;
+  font-weight: 700;
+}
+
+.glass-link-device-status {
+  font-size: 8.5pt;
+  opacity: 0.72;
+}
+
+.glass-link-badges {
+  spacing: 4px;
+}
+
+.glass-link-badge {
+  spacing: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 8pt;
+  font-weight: 700;
+  font-feature-settings: "tnum";
+  background-color: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.light .glass-link-badge {
+  background-color: rgba(20, 30, 50, 0.08);
+  border: 1px solid rgba(20, 30, 50, 0.12);
+}
+
+.glass-link-actions {
+  spacing: 5px;
+}
+
+.glass-link-chip {
+  padding: 5px 10px;
+  border-radius: 10px;
+  font-size: 8.5pt;
+  font-weight: 600;
+  background-color: rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.glass-link-chip:hover,
+.glass-link-chip:focus {
+  background-color: rgba(255, 255, 255, 0.22);
+}
+
+.light .glass-link-chip {
+  background-color: rgba(20, 30, 50, 0.07);
+  border: 1px solid rgba(20, 30, 50, 0.13);
+}
+
+.light .glass-link-chip:hover,
+.light .glass-link-chip:focus {
+  background-color: rgba(20, 30, 50, 0.14);
+}
+
+.glass-link-chip-accent {
+  background-color: rgba(52, 132, 244, 0.72);
+  border-color: rgba(120, 178, 255, 0.65);
+  color: #ffffff;
+}
+
+.glass-link-chip-accent:hover,
+.glass-link-chip-accent:focus {
+  background-color: rgba(66, 146, 255, 0.9);
+}
+
+.glass-link-chip-box {
+  spacing: 4px;
+}
+
+.glass-link-empty {
+  font-size: 9pt;
+  opacity: 0.68;
+  padding: 8px 10px !important;
+}
+
+.glass-link-reply-dialog {
+  min-width: 340px;
+}
+
+.glass-link-reply-body {
+  spacing: 8px;
+  padding: 6px 4px;
+}
+
+.glass-link-reply-subtitle {
+  font-size: 8.5pt;
+  opacity: 0.72;
+}
+
+.glass-link-reply-title {
+  font-size: 11pt;
+  font-weight: 700;
+}
+
+.glass-link-reply-entry {
+  border-radius: 12px;
+  padding: 8px 12px;
 }

@@ -400,6 +400,14 @@
       <default>true</default>
       <summary>Eases secondary effects under heavy load so motion stays smooth</summary>
     </key>
+    <key name="glass-style" type="s">
+      <choices>
+        <choice value="clear"/>
+        <choice value="mac"/>
+      </choices>
+      <default>'clear'</default>
+      <summary>Window and surface glass style: full clear glass or macOS-style selective glass</summary>
+    </key>
     <key name="follow-style" type="b">
       <default>true</default>
       <summary>Switch the theme along with Dark Style</summary>
@@ -540,6 +548,70 @@
     <key name="tiling-bottom-half" type="as">
       <default>['&lt;Super&gt;KP_2']</default>
       <summary>Tile window to bottom half</summary>
+    </key>
+    <key name="show-link" type="b">
+      <default>false</default>
+      <summary>Enable built-in Meniscus Link phone sync (KDE Connect v7/v8 compatible)</summary>
+    </key>
+    <key name="link-device-name" type="s">
+      <default>''</default>
+      <summary>Custom desktop name advertised by Meniscus Link (defaults to hostname)</summary>
+    </key>
+    <key name="link-panel-pill" type="b">
+      <default>true</default>
+      <summary>Show compact phone pill with battery percentage in the top bar while connected</summary>
+    </key>
+    <key name="link-clipboard-send" type="b">
+      <default>true</default>
+      <summary>Automatically send desktop clipboard text to connected paired phones</summary>
+    </key>
+    <key name="link-clipboard-receive" type="b">
+      <default>true</default>
+      <summary>Automatically apply clipboard text received from paired phones</summary>
+    </key>
+    <key name="link-notifications" type="b">
+      <default>true</default>
+      <summary>Show phone notifications with inline quick reply and two-way dismiss</summary>
+    </key>
+    <key name="link-send-notifications" type="b">
+      <default>false</default>
+      <summary>Forward desktop notifications to connected paired phones</summary>
+    </key>
+    <key name="link-remote-input" type="b">
+      <default>true</default>
+      <summary>Allow paired phones to control the mouse, keyboard, and presenter pointer</summary>
+    </key>
+    <key name="link-media-remote" type="b">
+      <default>true</default>
+      <summary>Expose local MPRIS media players to paired phones</summary>
+    </key>
+    <key name="link-system-volume" type="b">
+      <default>true</default>
+      <summary>Allow paired phones to view and adjust desktop audio output volume</summary>
+    </key>
+    <key name="link-telephony-pause" type="b">
+      <default>true</default>
+      <summary>Pause media and mute output during incoming phone calls</summary>
+    </key>
+    <key name="link-sftp-automount" type="b">
+      <default>false</default>
+      <summary>Automatically mount paired phone storage over SFTP when connected</summary>
+    </key>
+    <key name="link-receive-dir" type="s">
+      <default>''</default>
+      <summary>Directory for files received via Meniscus Link (defaults to Downloads)</summary>
+    </key>
+    <key name="link-auto-open-urls" type="b">
+      <default>true</default>
+      <summary>Automatically open single URLs shared from paired phones</summary>
+    </key>
+    <key name="link-island-alerts" type="b">
+      <default>true</default>
+      <summary>Display Meniscus Link pairing, call, transfer, and notification alerts in Dynamic Island</summary>
+    </key>
+    <key name="link-commands" type="s">
+      <default>'{}'</default>
+      <summary>JSON map of custom commands allowed to be triggered from paired phones</summary>
     </key>
   </schema>
 </schemalist>

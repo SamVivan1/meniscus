@@ -20,9 +20,14 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
 @mixin pane_hover { @include pane(if($variant == 'light', rgba(black, 0.05), rgba(white, 0.34)), if($variant == 'light', rgba(black, 0.14), rgba(white, 0.16))); }
 @mixin pane_active { @include pane(if($variant == 'light', rgba(black, 0.18), rgba(white, 0.14)), if($variant == 'light', rgba(black, 0.08), rgba(white, 0.3))); }
 
-// Accent-colored glass, dense enough for white text.
+// Accent-colored translucent liquid glass, luminous rim and specular top sheen.
 @mixin pane_checked($clear: 0) {
-  @include pane(st-transparentize($primary_color, 0.14 + $clear), st-transparentize($primary_color, 0.38 + $clear));
+  @include pane(
+    st-transparentize($primary_color, if($variant == 'light', 0.34, 0.44) + $clear),
+    st-transparentize($primary_color, if($variant == 'light', 0.54, 0.68) + $clear)
+  );
+  border: 1px solid st-transparentize(st-lighten($primary_color, 26%), if($variant == 'light', 0.32, 0.42)) !important;
+  box-shadow: inset 0 1px 1px 0 rgba(white, if($variant == 'light', 0.72, 0.52)) !important;
   color: white !important;
 }
 
@@ -103,12 +108,22 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
     .icon-button, .button { @include pane_states; }
     .button:checked { @include pane_checked; }
   }
+
+  .toggle-switch:checked {
+    background-color: st-transparentize($primary_color, 0.42) !important;
+    border: 1px solid st-transparentize(st-lighten($primary_color, 24%), 0.4) !important;
+    box-shadow: inset 0 1px 0 rgba(white, 0.45) !important;
+  }
 }
 
 // The panel of the clock: notifications, events, clocks and weather are panes too.
 .datemenu-popover.glass-surface {
   .message, .events-button, .world-clocks-button, .weather-button, .message-list-clear-button,
   .notification-button { @include pane_states; }
+
+  .calendar .calendar-today {
+    @include pane_checked;
+  }
 
   .message:second-in-stack, .message:lower-in-stack { @include pane_normal; }
 
@@ -124,7 +139,7 @@ $pane_light: rgba(white, if($variant == 'light', 1, 0.42));
 @if $variant == 'light' {
   .quick-slider .slider {
     -barlevel-background-color: rgba(black, 0.12);
-    -barlevel-active-background-color: $primary_color;
+    -barlevel-active-background-color: st-transparentize($primary_color, 0.28);
   }
 }
 

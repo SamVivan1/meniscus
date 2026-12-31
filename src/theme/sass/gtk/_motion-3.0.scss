@@ -1,6 +1,10 @@
 // Liquid motion inside windows. GTK 3 cannot scale widgets, so the icons in them do it.
-button image, expander { transition: $button_transition; }
+button, button image, expander, switch, switch > slider, check, radio, scale > trough > slider,
+entry, .sidebar row, placessidebar row, notebook > header tab {
+  transition: $button_transition;
+}
 
+button:hover image { -gtk-icon-transform: scale(1.08); }
 button:active image, check:active, radio:active { -gtk-icon-transform: scale(0.8); }
 
 // Whatever gets switched on swings into place.

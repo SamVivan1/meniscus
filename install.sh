@@ -60,6 +60,13 @@ rm -rf "$data/gnome-shell/extensions/$uuid"
 mkdir -p "$data/gnome-shell/extensions"
 cp -r "$root/build/extension" "$data/gnome-shell/extensions/$uuid"
 
+# Meniscus Link Nautilus integration (degrades silently when Meniscus Link is off).
+if [[ -f "$data/gnome-shell/extensions/$uuid/nautilus-meniscus-link.py" ]]; then
+  mkdir -p "$data/nautilus-python/extensions"
+  ln -sf "$data/gnome-shell/extensions/$uuid/nautilus-meniscus-link.py" \
+    "$data/nautilus-python/extensions/nautilus-meniscus-link.py"
+fi
+
 # Complete Meniscus Light & Dark icon and cursor themes (bundled MacTahoe base + Meniscus identity).
 rm -rf "$data/icons/Meniscus-Icons"
 for icon_theme in Meniscus-Icons-Light Meniscus-Icons-Dark; do
@@ -77,7 +84,11 @@ done
 
 # What styles the apps once the theme is turned on. The glass is for the extension: see tools/apps.sh.
 look=solid
-if cmp -s "$gtk4/gtk.css" "$apps/glass.css"; then look=glass; fi
+if cmp -s "$gtk4/gtk.css" "$apps/glass.css"; then
+  look=glass
+elif cmp -s "$gtk4/gtk.css" "$apps/mac.css"; then
+  look=mac
+fi
 # Someone else's by now, so an update may not throw it away. Version 0.11 left nothing to tell by.
 if [[ -d "$backup" && -f "$gtk4/gtk.css" ]] && ! cmp -s "$gtk4/gtk.css" "$apps/$look.css"; then
   mv -T --backup=numbered "$gtk4/gtk.css" "$gtk4/gtk.css.changed"
@@ -86,6 +97,7 @@ rm -rf "$apps"
 mkdir -p "$apps" "$units/graphical-session-pre.target.wants"
 cp "$root/build/libadwaita/gtk-$variant.css" "$apps/solid.css"
 cp "$root/build/libadwaita/gtk-$variant-Clear.css" "$apps/glass.css"
+cp "$root/build/libadwaita/gtk-$variant-Mac.css" "$apps/mac.css"
 cp "$root/tools/apps.sh" "$apps/"
 
 # An update: it is on already, so apps get the new files at once.

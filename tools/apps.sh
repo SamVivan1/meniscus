@@ -40,7 +40,7 @@ on() {
 
 solid() {
   # Only our own glass: the file may have been changed by hand since.
-  if cmp -s "$gtk4/gtk.css" "$here/glass.css"; then
+  if cmp -s "$gtk4/gtk.css" "$here/glass.css" || cmp -s "$gtk4/gtk.css" "$here/mac.css"; then
     cp "$here/solid.css" "$gtk4/gtk.css.new"
     mv "$gtk4/gtk.css.new" "$gtk4/gtk.css"
   fi
@@ -48,6 +48,8 @@ solid() {
   theme="$(gsettings get org.gnome.desktop.interface gtk-theme)"
   if [[ "$theme" == *Meniscus-*-Clear* ]]; then
     gsettings set org.gnome.desktop.interface gtk-theme "${theme/-Clear/}"
+  elif [[ "$theme" == *Meniscus-*-Mac* ]]; then
+    gsettings set org.gnome.desktop.interface gtk-theme "${theme/-Mac/}"
   fi
 }
 

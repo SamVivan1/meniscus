@@ -4,6 +4,7 @@ import { Bartender } from './bartender.js';
 import { FocusMode } from './focus.js';
 import { PanelGestures } from './gestures.js';
 import { Island } from './island.js';
+import { MeniscusLink } from './link.js';
 import { Logo } from './logo.js';
 import { Media } from './media.js';
 import { AppMixer } from './mixer.js';
@@ -23,6 +24,7 @@ const MODULES = {
 	'show-awake': KeepAwake,
 	'show-mixer': AppMixer,
 	'show-focus': FocusMode,
+	'show-link': MeniscusLink,
 	'show-vitals': Vitals,
 	'show-spotlight': Spotlight,
 	'show-screenshot': ScreenshotTools,
@@ -31,7 +33,7 @@ const MODULES = {
 };
 
 const NOT_IN_BAR = new Set([
-	'show-awake', 'show-island', 'show-mixer', 'show-focus',
+	'show-awake', 'show-island', 'show-mixer', 'show-focus', 'show-link',
 	'show-spotlight', 'show-screenshot', 'show-tiling', 'panel-gestures',
 ]);
 

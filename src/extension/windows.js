@@ -236,7 +236,7 @@ async function readTint(actor) {
 		}
 	}
 
-	return clear > strip.width * 0.1 ? light / clear < 0.5 : null;
+	return clear > Math.min(strip.width * 0.1, 80 * strip.scale) ? light / clear < 0.5 : null;
 }
 
 /** GTK counts the room for a popover's arrow as part of it, on whichever side that is. */

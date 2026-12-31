@@ -18,15 +18,16 @@ $glide_way: 40px; // about as high as a row
   @return $list;
 }
 
-@mixin glide($parent, $row, $lit, $color) {
+@mixin glide($parent, $row, $lit, $color, $alpha: 1) {
+  $lit_color: if($alpha == 1, $color, gtkalpha($color, $alpha));
   #{$parent} > #{$row} {
-    background-image: linear-gradient(to bottom, gtkalpha($color, 0), gtkalpha($color, 0));
+    background-image: linear-gradient(to bottom, transparent, transparent);
     background-repeat: no-repeat;
     transition: glide(320ms);
   }
 
   #{$parent} > #{$row}#{$lit} {
-    background-image: linear-gradient(to bottom, $color, $color);
+    background-image: linear-gradient(to bottom, $lit_color, $lit_color);
     transition: glide(120ms);
   }
 
@@ -50,13 +51,42 @@ popover.menu modelbutton {
   &:hover, &:hover:focus { background-color: transparent; }
 }
 
-@include glide('popover.menu box', 'modelbutton', ':hover', $selected_bg_color);
+@include glide('popover.menu box', 'modelbutton', ':hover', $selected_bg_color, if($variant == 'light', 0.32, 0.44));
+
+// Smooth liquid transitions on rows, split-view controls, dropdowns and popovers.
+list.boxed-list > row.activatable,
+list.boxed-list-separate > row.activatable,
+listview.view > row.activatable,
+.navigation-sidebar > row,
+placessidebar row,
+spinbutton > button,
+dropdown > button,
+menubutton > button,
+popover:not(.osd) > contents {
+  @include liquid;
+}
 
 @media (prefers-reduced-motion: no-preference) {
+  // Subtle hover micro-lift across interactive GNOME/GTK4 controls.
+  button:not(.flat):not(:disabled):hover { transform: translateY(-1px) scale(1.015); }
+  button.circular:not(:disabled):hover,
+  button.image-button:not(:disabled):hover,
+  headerbar button:not(:disabled):hover { transform: scale(1.06); }
+  .nautilus-pathbar button:not(:disabled):hover,
+  viewswitcher > button:not(:disabled):hover { transform: scale(1.03); }
+  tabbar tab:hover, notebook > header tab:hover { transform: translateY(-1px); }
+  switch:not(:disabled):hover > slider { transform: scale(1.06); }
+  check:not(:disabled):hover, radio:not(:disabled):hover { transform: scale(1.08); }
+  .nautilus-grid-view child.activatable:hover { transform: translateY(-2px) scale(1.02); }
+
   button:active, modelbutton:active, tabbar tab:active, notebook > header tab:active { transform: scale(0.96); }
-  button.image-button:active, button.circular:active, button.toggle:active { transform: scale(0.88); }
-  .card.activatable:active, button.card:active, flowboxchild:active { transform: scale(0.985); }
-  gridview > child:active { transform: scale(0.95); }
+  button:not(.flat):not(:disabled):active { transform: translateY(0.5px) scale(0.95); }
+  button.image-button:active, button.circular:active, button.toggle:active, headerbar button:active { transform: scale(0.88); }
+  .card.activatable:active, button.card:active, flowboxchild:active,
+  list.boxed-list > row.activatable:active, list.boxed-list-separate > row.activatable:active,
+  listview.view > row.activatable:active { transform: scale(0.985); }
+  .navigation-sidebar > row:active, placessidebar row:active { transform: scale(0.97); }
+  gridview > child:active, .nautilus-grid-view child.activatable:active { transform: scale(0.94); }
   check:active, radio:active, checkbutton:active > check, checkbutton:active > radio { transform: scale(0.75); }
 
   // They are small, so they come towards the pointer first.
@@ -82,6 +112,11 @@ popover.menu modelbutton {
 @keyframes liquid-focus { @each $at, $off in $swing { #{$at} { transform: scale(1 - 0.02 * $off, 1 + 0.06 * $off); } } }
 @keyframes liquid-pour { @each $at, $off in $swing { #{$at} { transform: translateY(-14px * $off); opacity: if($off == 1, 0, 1); } } }
 @keyframes liquid-rise { @each $at, $off in $swing { #{$at} { transform: translateY(18px * $off) scale(1 - 0.06 * $off); } } }
+@keyframes liquid-dialog-in {
+  0% { opacity: 0; transform: scale(0.92); }
+  65% { opacity: 1; transform: scale(1.015); }
+  100% { opacity: 1; transform: scale(1); }
+}
 
 // One after the other, like a waterfall.
 @mixin pour($name, $count: 12) {
@@ -109,6 +144,11 @@ popover.menu modelbutton {
   list > row { @include pour(liquid-pour); }
 
   toast { animation: liquid-rise 380ms ease-in-out; }
+  .navigation-sidebar > row:selected, placessidebar row:selected { animation: liquid-give 360ms ease-in-out; }
+  // Popovers animate their items via liquid-pour so the outer popup surface stays aligned
+  // on frame 1 when WindowGlass measures its tint and arrow insets.
+  floating-sheet > sheet.background { animation: liquid-dialog-in 300ms ease-out; }
+  bottom-sheet > sheet.background { animation: liquid-rise 340ms ease-in-out; }
 
   // What is pressed shoves the next one along.
   button:active + button, tabbar tab:active + tab, notebook > header tab:active + tab, gridview > child:active + child,

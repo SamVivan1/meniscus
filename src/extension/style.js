@@ -5,7 +5,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 const THEME = 'Meniscus-';
 const ICONS = 'Meniscus-Icons-';
-const CLEAR = '-Clear';
+const SUFFIXES = ['-Clear', '-Mac'];
 const USER_THEMES = 'user-theme@gnome-shell-extensions.gcampax.github.com';
 
 export class StyleFollower {
@@ -29,8 +29,9 @@ export class StyleFollower {
 		// Someone who picked another theme keeps it.
 		for (const [settings, key] of [[this._interface, 'gtk-theme'], [shell, 'name']]) {
 			const now = settings?.get_string(key);
-			// Apps stay see-through (apps.js), without turning solid in between.
-			const next = now?.endsWith(CLEAR) ? theme + CLEAR : theme;
+			// Apps stay see-through (apps.js), preserving -Clear or -Mac without turning solid in between.
+			const suffix = SUFFIXES.find(s => now?.endsWith(s)) ?? '';
+			const next = theme + suffix;
 
 			if (now?.startsWith(THEME) && now !== next) {
 				settings.set_string(key, next);

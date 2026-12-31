@@ -31,8 +31,10 @@ slots:
       read:
       - \$SNAP/share/themes/Meniscus-Dark
       - \$SNAP/share/themes/Meniscus-Dark-Clear
+      - \$SNAP/share/themes/Meniscus-Dark-Mac
       - \$SNAP/share/themes/Meniscus-Light
       - \$SNAP/share/themes/Meniscus-Light-Clear
+      - \$SNAP/share/themes/Meniscus-Light-Mac
 YAML
   chmod -R a+rX "$dir"
   snap pack --filename="$name.snap" "$dir" "$root/build" >/dev/null
