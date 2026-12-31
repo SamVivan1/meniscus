@@ -186,65 +186,256 @@ export function scoreEntry(query, fields = {}) {
 	return best;
 }
 
-/** Parses user input into mode, stripped text, and optional web bang. */
-export function parseQuery(raw) {
+export const PREFIX_MODES = [
+	{ id: 'clipboard', label: 'Clipboard History', hint: 'Copied text, images & files' },
+	{ id: 'files', label: 'Search Files', hint: 'Home & XDG folders' },
+	{ id: 'windows', label: 'Open Windows', hint: 'Switch or manage active windows' },
+	{ id: 'commands', label: 'Commands', hint: 'System, tiling & Meniscus actions' },
+	{ id: 'calc', label: 'Calculator', hint: 'Math, units, colors & date/time' },
+	{ id: 'emoji', label: 'Emoji & Symbols', hint: 'Quick search emojis & symbols' },
+	{ id: 'snippets', label: 'Snippets', hint: 'Expand dynamic text snippets' },
+	{ id: 'shell', label: 'Shell Runner', hint: 'Run commands in terminal or background' },
+	{ id: 'web', label: 'Web Search', hint: 'Search with default engine' },
+];
+
+export const PREFIX_PRESETS = {
+	single: {
+		label: 'Single-Letter (Raycast)',
+		description: '1 letter + Space (e.g. c file, f pdf, w code, e fire)',
+		prefixes: {
+			clipboard: 'c',
+			files: 'f',
+			windows: 'w',
+			commands: '>',
+			calc: '=',
+			emoji: 'e',
+			snippets: 's',
+			shell: '$',
+			web: 'g',
+		},
+	},
+	classic: {
+		label: 'Classic Symbols',
+		description: 'Traditional Meniscus symbol & keyword prefixes',
+		prefixes: {
+			clipboard: 'cb',
+			files: 'f',
+			windows: 'w',
+			commands: '>',
+			calc: '=',
+			emoji: ':',
+			snippets: ';',
+			shell: '$',
+			web: '?',
+		},
+	},
+};
+
+const VALID_PREFIX_MODES = new Set(PREFIX_MODES.map(m => m.id));
+
+/** Parses "mode::prefix" GSettings entries into a normalized mode → prefix map. */
+export function parsePrefixEntries(entries = []) {
+	const map = {};
+
+	if (!Array.isArray(entries)) {
+		return map;
+	}
+
+	for (const raw of entries) {
+		if (typeof raw !== 'string') {
+			continue;
+		}
+
+		const sep = raw.indexOf('::');
+
+		if (sep <= 0) {
+			continue;
+		}
+
+		const mode = raw.slice(0, sep).trim().toLowerCase();
+		const prefix = raw.slice(sep + 2).trim().toLowerCase();
+
+		if (VALID_PREFIX_MODES.has(mode) && prefix) {
+			map[mode] = prefix;
+		}
+	}
+
+	return map;
+}
+
+/** Serializes a mode → prefix map into "mode::prefix" GSettings strings. */
+export function serializePrefixEntries(prefixMap = {}) {
+	const entries = [];
+
+	for (const { id } of PREFIX_MODES) {
+		const raw = typeof prefixMap[id] === 'string' ? prefixMap[id].trim().toLowerCase() : '';
+
+		if (raw) {
+			entries.push(`${id}::${raw}`);
+		}
+	}
+
+	return entries;
+}
+
+/** Resolves the effective mode → prefix map for a preset and optional custom entries. */
+export function resolvePrefixes(preset = 'single', customEntries = []) {
+	const base = PREFIX_PRESETS[preset]?.prefixes ?? PREFIX_PRESETS.single.prefixes;
+
+	if (preset !== 'custom') {
+		return { ...base };
+	}
+
+	return {
+		...base,
+		...parsePrefixEntries(customEntries),
+	};
+}
+
+/** Formats a prefix for inserting into the Spotlight entry (adds trailing space when needed). */
+export function formatPrefixInput(prefix) {
+	const p = String(prefix ?? '').trim();
+
+	if (!p) {
+		return '';
+	}
+
+	return /^[a-z0-9]/i.test(p) ? `${p} ` : `${p} `;
+}
+
+/** Detects duplicate prefixes across modes; returns `{ prefix, modes }` conflict list. */
+export function findPrefixConflicts(prefixMap = {}) {
+	const byPrefix = new Map();
+
+	for (const { id } of PREFIX_MODES) {
+		const p = typeof prefixMap[id] === 'string' ? prefixMap[id].trim().toLowerCase() : '';
+
+		if (!p) {
+			continue;
+		}
+
+		if (!byPrefix.has(p)) {
+			byPrefix.set(p, []);
+		}
+
+		byPrefix.get(p).push(id);
+	}
+
+	const conflicts = [];
+
+	for (const [prefix, modes] of byPrefix) {
+		if (modes.length > 1) {
+			conflicts.push({ prefix, modes });
+		}
+	}
+
+	return conflicts;
+}
+
+function escapeRegExp(str) {
+	return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchPrefixRule(trimmed, prefix) {
+	if (!prefix) {
+		return null;
+	}
+
+	const p = prefix.trim().toLowerCase();
+
+	if (!p) {
+		return null;
+	}
+
+	const isAlnum = /^[a-z0-9]+$/i.test(p);
+
+	if (isAlnum) {
+		// Raycast best practice:
+		// - Single-letter aliases ALWAYS require trailing space so normal typing (e.g. "chrome") is never hijacked.
+		// - Multi-letter aliases match exact or followed by whitespace.
+		const pattern = p.length === 1
+			? new RegExp(`^${escapeRegExp(p)}\\s+(.*)$`, 'i')
+			: new RegExp(`^${escapeRegExp(p)}(?:\\s+(.*))?$`, 'i');
+		const m = trimmed.match(pattern);
+
+		return m ? (m[1] ?? '').trim() : null;
+	}
+
+	// Symbol prefixes (e.g. =, >, $, :, ;, ?) match with or without space.
+	if (trimmed.toLowerCase().startsWith(p)) {
+		return trimmed.slice(p.length).trim();
+	}
+
+	return null;
+}
+
+/**
+ * Parses user input into mode, stripped text, and optional web bang.
+ * Custom `prefixMap` entries take highest priority; non-colliding built-in shortcuts remain as fallbacks.
+ */
+export function parseQuery(raw, prefixMap = null) {
 	const input = typeof raw === 'string' ? raw : '';
+	const leadingTrimmed = input.trimStart();
 	const trimmed = input.trim();
 
 	if (!trimmed) {
 		return { mode: 'home', text: '', bang: null };
 	}
 
-	if (trimmed.startsWith('=')) {
-		return { mode: 'calc', text: trimmed.slice(1).trim(), bang: null };
-	}
-
-	if (trimmed.startsWith('>')) {
-		return { mode: 'commands', text: trimmed.slice(1).trim(), bang: null };
-	}
-
-	if (trimmed.startsWith('$')) {
-		return { mode: 'shell', text: trimmed.slice(1).trim(), bang: null };
-	}
-
-	if (/^!run(?:\s+|$)/i.test(trimmed)) {
-		return { mode: 'shell', text: trimmed.replace(/^!run\s*/i, ''), bang: null };
-	}
-
+	// Path navigation is always universal.
 	if (trimmed.startsWith('/') || trimmed.startsWith('~')) {
 		return { mode: 'path', text: trimmed, bang: null };
 	}
 
-	if (trimmed.startsWith('?')) {
-		return { mode: 'web', text: trimmed.slice(1).trim(), bang: null };
+	const activePrefixes = prefixMap && typeof prefixMap === 'object' ? prefixMap : null;
+
+	// 1. Check user/preset-configured prefixes first (longest prefix wins).
+	// Use leadingTrimmed so "c " (with trailing space) immediately enters the mode
+	// while bare "c" keeps normal unified search (Raycast Alias + Space behavior).
+	if (activePrefixes) {
+		const rules = Object.entries(activePrefixes)
+			.filter(([mode, prefix]) => VALID_PREFIX_MODES.has(mode) && typeof prefix === 'string' && prefix.trim())
+			.sort(([, a], [, b]) => b.trim().length - a.trim().length);
+
+		for (const [mode, prefix] of rules) {
+			const matchedText = matchPrefixRule(leadingTrimmed, prefix);
+
+			if (matchedText !== null) {
+				return { mode, text: matchedText, bang: null };
+			}
+		}
 	}
 
-	if (trimmed.startsWith(':')) {
-		return { mode: 'emoji', text: trimmed.slice(1).trim(), bang: null };
-	}
+	// 2. Built-in fallback shortcuts (ignored only if already claimed by a custom prefix rule above).
+	const fallbackRules = [
+		['calc', '='],
+		['commands', '>'],
+		['shell', '$'],
+		['shell', '!run'],
+		['web', '?'],
+		['emoji', ':'],
+		['snippets', ';'],
+		['emoji', 'emoji'],
+		['clipboard', 'cb'],
+		['clipboard', 'c'],
+		['windows', 'w'],
+		['files', 'f'],
+		['snippets', 's'],
+	];
+	const claimedPrefixes = activePrefixes
+		? new Set(Object.values(activePrefixes).map(v => String(v ?? '').trim().toLowerCase()).filter(Boolean))
+		: new Set();
 
-	if (trimmed.startsWith(';')) {
-		return { mode: 'snippets', text: trimmed.slice(1).trim(), bang: null };
-	}
+	for (const [mode, prefix] of fallbackRules) {
+		if (claimedPrefixes.has(prefix)) {
+			continue;
+		}
 
-	if (/^emoji(?:\s+|$)/i.test(trimmed)) {
-		return { mode: 'emoji', text: trimmed.replace(/^emoji\s*/i, ''), bang: null };
-	}
+		const matchedText = matchPrefixRule(leadingTrimmed, prefix);
 
-	if (/^cb(?:\s+|$)/i.test(trimmed)) {
-		return { mode: 'clipboard', text: trimmed.replace(/^cb\s*/i, ''), bang: null };
-	}
-
-	if (/^w(?:\s+|$)/i.test(trimmed)) {
-		return { mode: 'windows', text: trimmed.replace(/^w\s*/i, ''), bang: null };
-	}
-
-	if (/^f\s+/i.test(trimmed)) {
-		return { mode: 'files', text: trimmed.replace(/^f\s+/i, ''), bang: null };
-	}
-
-	if (/^s\s+/i.test(trimmed)) {
-		return { mode: 'snippets', text: trimmed.replace(/^s\s+/i, ''), bang: null };
+		if (matchedText !== null) {
+			return { mode, text: matchedText, bang: null };
+		}
 	}
 
 	const bangMatch = trimmed.match(/^!([a-z]{1,8})(?:\s+(.*))?$/i);
@@ -1417,10 +1608,114 @@ export function buildWebSearch(query, defaultEngine = 'google', bang = null) {
 // Clipboard Ring Buffer
 // ---------------------------------------------------------------------------
 
-/** Bounded clipboard history ring buffer with dedupe, pinning, and fuzzy search. */
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg']);
+
+const MIME_EXT_MAP = {
+	'image/png': 'png',
+	'image/jpeg': 'jpg',
+	'image/webp': 'webp',
+	'image/gif': 'gif',
+	'image/bmp': 'bmp',
+	'image/svg+xml': 'svg',
+};
+
+/** Maps a supported image MIME type to a file extension. */
+export function imageExtForMime(mime) {
+	return MIME_EXT_MAP[String(mime ?? '').toLowerCase()] ?? 'png';
+}
+
+/** Returns true when a path or filename has a previewable image extension. */
+export function isImagePath(path) {
+	const name = String(path ?? '');
+	const dot = name.lastIndexOf('.');
+
+	if (dot < 0) {
+		return false;
+	}
+
+	return IMAGE_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+}
+
+function decodeUriPath(uri) {
+	if (!uri.startsWith('file://')) {
+		return '';
+	}
+
+	let rawPath = uri.slice('file://'.length);
+	const slash = rawPath.indexOf('/');
+
+	if (slash > 0) {
+		rawPath = rawPath.slice(slash);
+	}
+
+	try {
+		return decodeURIComponent(rawPath);
+	} catch {
+		return rawPath;
+	}
+}
+
+function basenameOf(path) {
+	const cleaned = String(path ?? '').replace(/\/+$/, '');
+	const idx = cleaned.lastIndexOf('/');
+
+	return idx >= 0 ? cleaned.slice(idx + 1) : cleaned;
+}
+
+/**
+ * Parses `x-special/gnome-copied-files` or `text/uri-list` clipboard payloads
+ * into `{ operation, uris, paths, names }`.
+ */
+export function parseClipboardUriList(raw) {
+	if (typeof raw !== 'string' || !raw.trim()) {
+		return { operation: 'copy', uris: [], paths: [], names: [] };
+	}
+
+	const lines = raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+	let operation = 'copy';
+	let startIdx = 0;
+
+	if (lines[0] === 'copy' || lines[0] === 'cut') {
+		operation = lines[0];
+		startIdx = 1;
+	}
+
+	const seen = new Set();
+	const uris = [];
+	const paths = [];
+	const names = [];
+
+	for (let i = startIdx; i < lines.length; i++) {
+		const line = lines[i];
+
+		if (line.startsWith('#')) {
+			continue;
+		}
+
+		if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(line) || seen.has(line)) {
+			continue;
+		}
+
+		seen.add(line);
+		uris.push(line);
+
+		const decodedPath = decodeUriPath(line);
+
+		paths.push(decodedPath);
+		names.push(decodedPath ? basenameOf(decodedPath) : line);
+	}
+
+	return { operation, uris, paths, names };
+}
+
+/**
+ * Bounded multi-type clipboard history ring buffer (text, files, images)
+ * with deduplication, pinning, eviction callback, and fuzzy search.
+ */
 export class ClipboardStore {
-	constructor(maxItems = 50) {
+	constructor(maxItems = 50, { onRemove } = {}) {
 		this._maxItems = Math.max(10, Math.min(200, Math.round(maxItems) || 50));
+		this._onRemove = typeof onRemove === 'function' ? onRemove : null;
 		this._nextId = 1;
 		this._items = [];
 	}
@@ -1434,26 +1729,121 @@ export class ClipboardStore {
 		this._evict();
 	}
 
+	setOnRemove(fn) {
+		this._onRemove = typeof fn === 'function' ? fn : null;
+	}
+
 	get items() {
 		return this._items;
 	}
 
-	add(text, timestampMs = Date.now()) {
-		if (typeof text !== 'string' || !text.trim()) {
+	/** Adds a plain text entry (or delegates object payloads to addEntry). */
+	add(textOrEntry, timestampMs = Date.now()) {
+		if (textOrEntry && typeof textOrEntry === 'object') {
+			return this.addEntry(textOrEntry, timestampMs);
+		}
+
+		if (typeof textOrEntry !== 'string' || !textOrEntry.trim()) {
 			return null;
 		}
 
-		const clipped = text.length > MAX_CLIPBOARD_CHARS ? text.slice(0, MAX_CLIPBOARD_CHARS) : text;
-		const existingIndex = this._items.findIndex(item => item.text === clipped);
+		const clipped = textOrEntry.length > MAX_CLIPBOARD_CHARS
+			? textOrEntry.slice(0, MAX_CLIPBOARD_CHARS)
+			: textOrEntry;
+
+		return this.addEntry({
+			kind: 'text',
+			key: `text:${clipped}`,
+			text: clipped,
+		}, timestampMs);
+	}
+
+	/** Adds a typed clipboard entry: `text`, `files`, or `image`. */
+	addEntry(payload, timestampMs = Date.now()) {
+		if (!payload || typeof payload !== 'object') {
+			return null;
+		}
+
+		const kind = payload.kind === 'files' || payload.kind === 'image' ? payload.kind : 'text';
+		let normalized;
+
+		if (kind === 'files') {
+			const uris = Array.isArray(payload.uris) ? payload.uris.filter(Boolean) : [];
+
+			if (uris.length === 0) {
+				return null;
+			}
+
+			const paths = Array.isArray(payload.paths) && payload.paths.length === uris.length
+				? payload.paths
+				: uris.map(decodeUriPath);
+			const names = Array.isArray(payload.names) && payload.names.length === uris.length
+				? payload.names
+				: paths.map((p, idx) => (p ? basenameOf(p) : uris[idx]));
+			const key = payload.key || `files:${uris.join('\n')}`;
+
+			normalized = {
+				kind: 'files',
+				key,
+				uris,
+				paths,
+				names,
+				operation: payload.operation === 'cut' ? 'cut' : 'copy',
+				size: Number.isFinite(payload.size) ? payload.size : 0,
+				isDir: Boolean(payload.isDir),
+				gicon: payload.gicon ?? null,
+				text: names.join(', '),
+			};
+		} else if (kind === 'image') {
+			const mime = typeof payload.mime === 'string' && payload.mime ? payload.mime : 'image/png';
+			const ext = imageExtForMime(mime).toUpperCase();
+			const name = payload.name || `Image (${ext})`;
+			const key = payload.key || `image:${mime}:${payload.filePath || ''}:${payload.byteLength || 0}`;
+
+			normalized = {
+				kind: 'image',
+				key,
+				mime,
+				filePath: payload.filePath || '',
+				byteLength: Number.isFinite(payload.byteLength) ? payload.byteLength : 0,
+				width: Number.isFinite(payload.width) ? payload.width : 0,
+				height: Number.isFinite(payload.height) ? payload.height : 0,
+				name,
+				text: name,
+			};
+		} else {
+			if (typeof payload.text !== 'string' || !payload.text.trim()) {
+				return null;
+			}
+
+			const clipped = payload.text.length > MAX_CLIPBOARD_CHARS
+				? payload.text.slice(0, MAX_CLIPBOARD_CHARS)
+				: payload.text;
+
+			normalized = {
+				kind: 'text',
+				key: payload.key || `text:${clipped}`,
+				text: clipped,
+			};
+		}
+
+		const existingIndex = this._items.findIndex(item => item.key === normalized.key);
 		let entry;
 
 		if (existingIndex >= 0) {
 			[entry] = this._items.splice(existingIndex, 1);
-			entry.timestamp = timestampMs;
+			const prevPath = entry.filePath;
+
+			Object.assign(entry, normalized, { timestamp: timestampMs });
+
+			// Preserve existing cached file path if caller didn't supply a new one.
+			if (!entry.filePath && prevPath) {
+				entry.filePath = prevPath;
+			}
 		} else {
 			entry = {
 				id: `cb-${this._nextId++}`,
-				text: clipped,
+				...normalized,
 				timestamp: timestampMs,
 				pinned: false,
 			};
@@ -1482,12 +1872,35 @@ export class ClipboardStore {
 			return false;
 		}
 
-		this._items.splice(idx, 1);
+		const [removed] = this._items.splice(idx, 1);
+
+		this._notifyRemoved(removed);
 		return true;
 	}
 
 	clearUnpinned() {
-		this._items = this._items.filter(item => item.pinned);
+		const kept = [];
+
+		for (const item of this._items) {
+			if (item.pinned) {
+				kept.push(item);
+			} else {
+				this._notifyRemoved(item);
+			}
+		}
+
+		this._items = kept;
+	}
+
+	/** Removes all entries (including pinned) and invokes onRemove for each. */
+	clearAll() {
+		const removed = this._items;
+
+		this._items = [];
+
+		for (const item of removed) {
+			this._notifyRemoved(item);
+		}
 	}
 
 	search(query = '') {
@@ -1504,15 +1917,46 @@ export class ClipboardStore {
 		const hits = [];
 
 		for (const item of ordered) {
-			const hit = fuzzyMatch(q, item.text);
+			let score = 0;
 
-			if (hit) {
-				hits.push({ ...item, score: hit.score + (item.pinned ? 30 : 0) });
+			if (item.kind === 'files') {
+				score = scoreEntry(q, {
+					title: item.names.join(' '),
+					subtitle: item.paths.join(' '),
+					keywords: ['file', 'files', item.isDir ? 'folder' : 'document', ...item.names],
+				});
+			} else if (item.kind === 'image') {
+				const ext = imageExtForMime(item.mime);
+				const dims = item.width && item.height ? `${item.width}x${item.height}` : '';
+
+				score = scoreEntry(q, {
+					title: item.name,
+					subtitle: `${item.mime} ${dims}`.trim(),
+					keywords: ['image', 'img', 'photo', 'picture', 'screenshot', ext, item.mime],
+				});
+			} else {
+				const hit = fuzzyMatch(q, item.text);
+
+				score = hit ? hit.score : 0;
+			}
+
+			if (score > 0) {
+				hits.push({ ...item, score: score + (item.pinned ? 30 : 0) });
 			}
 		}
 
 		hits.sort((a, b) => b.score - a.score);
 		return hits;
+	}
+
+	_notifyRemoved(entry) {
+		if (this._onRemove && entry) {
+			try {
+				this._onRemove(entry);
+			} catch {
+				// Best-effort cleanup hook.
+			}
+		}
 	}
 
 	_evict() {
@@ -1526,11 +1970,11 @@ export class ClipboardStore {
 				}
 			}
 
-			if (idx < 0) {
-				this._items.pop();
-			} else {
-				this._items.splice(idx, 1);
-			}
+			const removed = idx < 0
+				? this._items.pop()
+				: this._items.splice(idx, 1)[0];
+
+			this._notifyRemoved(removed);
 		}
 	}
 }

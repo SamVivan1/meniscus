@@ -7,7 +7,16 @@ import Gtk from 'gi://Gtk';
 import { ExtensionPreferences } from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 import { MAX_PRESET_BYTES, parsePreset, serializePreset } from './presetData.js';
-import { canonicalizeAccelerator, findShortcutConflict, normalizeAccelerator } from './spotlightData.js';
+import {
+	PREFIX_MODES,
+	PREFIX_PRESETS,
+	canonicalizeAccelerator,
+	findPrefixConflicts,
+	findShortcutConflict,
+	normalizeAccelerator,
+	resolvePrefixes,
+	serializePrefixEntries,
+} from './spotlightData.js';
 import { batteryIconName, deviceIconName, parseCommandsJson, serializeCommandsJson } from './linkData.js';
 
 function collectSystemKeybindings() {
@@ -881,11 +890,21 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 				settings.set_strv('spotlight-shortcut', [val]);
 			}
 		});
+		const spotlightSignalIds = [];
+
 		window.connect('close-request', () => {
 			stopRecording();
+
+			for (const id of spotlightSignalIds) {
+				try {
+					settings.disconnect(id);
+				} catch {}
+			}
+
+			spotlightSignalIds.length = 0;
 			return false;
 		});
-		settings.connect('changed::spotlight-shortcut', syncShortcutUi);
+		spotlightSignalIds.push(settings.connect('changed::spotlight-shortcut', syncShortcutUi));
 		syncShortcutUi();
 
 		general.add(shortcutRow);
@@ -912,7 +931,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		addSwitch(providers, 'spotlight-calc', 'Calculator, unit &amp; color converter', 'Inline math, base conversion, units, HEX/RGB/HSL and date/time');
 		addSwitch(providers, 'spotlight-commands', 'System &amp; window tiling commands', 'Power, Dark/Light mode, Night Light, DND, tiling and Meniscus actions');
 		addSwitch(providers, 'spotlight-files', 'Local &amp; recent files', 'Index recently used files and search home folders asynchronously');
-		addSwitch(providers, 'spotlight-clipboard', 'Clipboard history', 'Keep a searchable ring buffer of copied text (zero polling)');
+		addSwitch(providers, 'spotlight-clipboard', 'Clipboard history', 'Keep a searchable history of copied text, images, and files (c / cb)');
 		addNumber(providers, 'spotlight-clipboard-max', 'Clipboard history limit', 'Maximum retained entries', 10, 200, 10);
 		addSwitch(providers, 'spotlight-emoji', 'Emoji &amp; developer symbols', 'Quick search and copy emojis, arrows and math symbols');
 		addSwitch(providers, 'spotlight-shell', 'Shell command runner ($)', 'Run commands in terminal or silently in the background');
@@ -988,14 +1007,124 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		});
 		snippetsGroup.add(nameEntry);
 		snippetsGroup.add(contentEntry);
-		settings.connect('changed::spotlight-snippets', rebuildSnippets);
+		spotlightSignalIds.push(settings.connect('changed::spotlight-snippets', rebuildSnippets));
 		rebuildSnippets();
 
-		const quickRef = new Adw.PreferencesGroup({ title: 'Quick Reference &amp; Test' });
+		const prefixGroup = new Adw.PreferencesGroup({
+			title: 'Mode Prefixes &amp; Presets',
+			description: 'Single-letter aliases use Raycast-style "letter + Space" so normal search is never hijacked.',
+		});
+
+		addChoice(prefixGroup, 'spotlight-prefix-preset', 'Prefix preset', 'Switch between Single-Letter, Classic Symbols, or Custom', {
+			single: PREFIX_PRESETS.single.label,
+			classic: PREFIX_PRESETS.classic.label,
+			custom: 'Custom',
+		});
+
+		const conflictRow = new Adw.ActionRow({
+			title: 'Prefix conflict detected',
+			visible: false,
+		});
+
+		conflictRow.add_css_class('error');
+		prefixGroup.add(conflictRow);
+
+		const prefixEntries = new Map();
+		let syncingPrefixUi = false;
+
 		const refRow = new Adw.ActionRow({
 			title: 'Prefix shortcuts',
-			subtitle: '= calc   &gt; commands   cb clipboard   w windows   f files   / or ~ browse   : emoji   ; snippets   $ shell   ? web   !gh !yt !w !mdn',
+			subtitle: '',
 		});
+
+		const buildPrefixSummary = map => {
+			const parts = PREFIX_MODES
+				.map(({ id }) => {
+					const p = map[id] ?? '';
+
+					return p ? `${p} ${id}` : null;
+				})
+				.filter(Boolean);
+
+			parts.push('/ or ~ browse', '!gh !yt !w !mdn');
+			return GLib.markup_escape_text(parts.join('   '), -1);
+		};
+
+		const syncPrefixUi = () => {
+			const preset = settings.get_string('spotlight-prefix-preset');
+			const activeMap = resolvePrefixes(preset, settings.get_strv('spotlight-prefixes'));
+			const conflicts = findPrefixConflicts(activeMap);
+
+			syncingPrefixUi = true;
+
+			for (const { id } of PREFIX_MODES) {
+				const entry = prefixEntries.get(id);
+
+				if (entry && entry.text !== (activeMap[id] ?? '')) {
+					entry.text = activeMap[id] ?? '';
+				}
+			}
+
+			syncingPrefixUi = false;
+			refRow.subtitle = buildPrefixSummary(activeMap);
+
+			if (conflicts.length > 0) {
+				const desc = conflicts.map(c => `"${c.prefix}" (${c.modes.join(', ')})`).join('; ');
+
+				conflictRow.subtitle = GLib.markup_escape_text(`Duplicate prefix: ${desc}`, -1);
+				conflictRow.visible = true;
+			} else {
+				conflictRow.visible = false;
+			}
+		};
+
+		const commitCustomPrefixes = () => {
+			if (syncingPrefixUi) {
+				return;
+			}
+
+			const map = {};
+
+			for (const { id } of PREFIX_MODES) {
+				const val = prefixEntries.get(id)?.text.trim().toLowerCase() ?? '';
+
+				if (val) {
+					map[id] = val;
+				}
+			}
+
+			settings.set_strv('spotlight-prefixes', serializePrefixEntries(map));
+
+			if (settings.get_string('spotlight-prefix-preset') !== 'custom') {
+				settings.set_string('spotlight-prefix-preset', 'custom');
+			} else {
+				syncPrefixUi();
+			}
+		};
+
+		for (const { id, label, hint } of PREFIX_MODES) {
+			const row = new Adw.ActionRow({
+				title: GLib.markup_escape_text(label, -1),
+				subtitle: GLib.markup_escape_text(hint, -1),
+			});
+			const entry = new Gtk.Entry({
+				valign: Gtk.Align.CENTER,
+				width_chars: 8,
+				max_length: 12,
+				placeholder_text: PREFIX_PRESETS.single.prefixes[id] ?? '',
+			});
+
+			entry.connect('changed', commitCustomPrefixes);
+			row.add_suffix(entry);
+			prefixGroup.add(row);
+			prefixEntries.set(id, entry);
+		}
+
+		spotlightSignalIds.push(settings.connect('changed::spotlight-prefix-preset', syncPrefixUi));
+		spotlightSignalIds.push(settings.connect('changed::spotlight-prefixes', syncPrefixUi));
+		syncPrefixUi();
+
+		const quickRef = new Adw.PreferencesGroup({ title: 'Quick Reference &amp; Test' });
 		const openRow = new Adw.ActionRow({
 			title: 'Open Spotlight',
 			subtitle: 'Toggles the launcher immediately via D-Bus',
@@ -1020,7 +1149,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		quickRef.add(refRow);
 		quickRef.add(openRow);
 
-		return [general, appearance, providers, snippetsGroup, quickRef];
+		return [general, appearance, providers, prefixGroup, snippetsGroup, quickRef];
 	}
 
 	/** Built-in Liquid Glass Tiling Assistant and Floating Screenshot HUD + Pin to Screen preferences. */

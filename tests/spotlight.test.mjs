@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
 	ClipboardStore,
 	FrecencyStore,
+	PREFIX_PRESETS,
 	buildWebSearch,
 	canonicalizeAccelerator,
 	detectDirectUrl,
@@ -12,15 +13,22 @@ import {
 	evaluateMath,
 	evaluateUnitConversion,
 	expandSnippet,
+	findPrefixConflicts,
 	findShortcutConflict,
 	fuzzyMatch,
+	imageExtForMime,
+	isImagePath,
 	normalizeAccelerator,
+	parseClipboardUriList,
+	parsePrefixEntries,
 	parseQuery,
 	parseSnippets,
 	previewStats,
 	rankAndGroup,
+	resolvePrefixes,
 	scoreEntry,
 	searchEmojis,
+	serializePrefixEntries,
 } from '../src/extension/spotlightData.js';
 
 test('fuzzyMatch rewards exact, prefix, boundary, and rejects non-matches', () => {
@@ -49,8 +57,13 @@ test('parseQuery detects all prefixes and web bangs', () => {
 	assert.deepEqual(parseQuery('f report'), { mode: 'files', text: 'report', bang: null });
 	assert.deepEqual(parseQuery('cb token'), { mode: 'clipboard', text: 'token', bang: null });
 	assert.deepEqual(parseQuery('cb'), { mode: 'clipboard', text: '', bang: null });
+	assert.deepEqual(parseQuery('c report.pdf'), { mode: 'clipboard', text: 'report.pdf', bang: null });
+	assert.deepEqual(parseQuery('c  my file.png'), { mode: 'clipboard', text: 'my file.png', bang: null });
+	assert.deepEqual(parseQuery('c'), { mode: 'all', text: 'c', bang: null });
 	assert.deepEqual(parseQuery('w code'), { mode: 'windows', text: 'code', bang: null });
-	assert.deepEqual(parseQuery('w'), { mode: 'windows', text: '', bang: null });
+	assert.deepEqual(parseQuery('w '), { mode: 'windows', text: '', bang: null });
+	assert.deepEqual(parseQuery('w'), { mode: 'all', text: 'w', bang: null });
+	assert.deepEqual(parseQuery('c '), { mode: 'clipboard', text: '', bang: null });
 	assert.deepEqual(parseQuery(':fire'), { mode: 'emoji', text: 'fire', bang: null });
 	assert.deepEqual(parseQuery('emoji rocket'), { mode: 'emoji', text: 'rocket', bang: null });
 	assert.deepEqual(parseQuery('$ htop'), { mode: 'shell', text: 'htop', bang: null });
@@ -178,6 +191,67 @@ test('ClipboardStore deduplicates, preserves pins, evicts unpinned, and searches
 	assert.deepEqual(previewStats('hello\nworld'), { chars: 11, lines: 2, summary: 'hello world' });
 });
 
+test('parseClipboardUriList and ClipboardStore support files and images with onRemove', () => {
+	const gnomeCopied = parseClipboardUriList(
+		'cut\nfile:///home/user/Documents/My%20Report.pdf\nfile:///home/user/Pictures/cat.png\n'
+	);
+
+	assert.equal(gnomeCopied.operation, 'cut');
+	assert.deepEqual(gnomeCopied.names, ['My Report.pdf', 'cat.png']);
+	assert.deepEqual(gnomeCopied.paths, ['/home/user/Documents/My Report.pdf', '/home/user/Pictures/cat.png']);
+
+	const uriList = parseClipboardUriList('# comment\nfile:///tmp/notes.txt\nfile:///tmp/notes.txt\n');
+
+	assert.equal(uriList.operation, 'copy');
+	assert.deepEqual(uriList.names, ['notes.txt']);
+	assert.equal(imageExtForMime('image/jpeg'), 'jpg');
+	assert.equal(isImagePath('/tmp/photo.WEBP'), true);
+	assert.equal(isImagePath('/tmp/archive.zip'), false);
+
+	const removed = [];
+	const store = new ClipboardStore(10, { onRemove: entry => removed.push(entry.id) });
+
+	store.add('plain note', 100);
+	const fileEntry = store.addEntry({
+		kind: 'files',
+		uris: gnomeCopied.uris,
+		paths: gnomeCopied.paths,
+		names: gnomeCopied.names,
+		operation: gnomeCopied.operation,
+	}, 200);
+	const imgEntry = store.addEntry({
+		kind: 'image',
+		key: 'image:abc123',
+		mime: 'image/png',
+		filePath: '/tmp/cache/abc123.png',
+		byteLength: 2048,
+		name: 'Image PNG · 01:30:00',
+	}, 300);
+
+	assert.equal(store.search('Report')[0].id, fileEntry.id);
+	assert.equal(store.search('cat.png')[0].id, fileEntry.id);
+	assert.equal(store.search('png')[0].id, imgEntry.id);
+	assert.equal(store.search('image')[0].id, imgEntry.id);
+
+	// Deduplicating same image key refreshes timestamp instead of adding duplicate.
+	assert.equal(store.addEntry({
+		kind: 'image',
+		key: 'image:abc123',
+		mime: 'image/png',
+		filePath: '/tmp/cache/abc123.png',
+		byteLength: 2048,
+	}, 400).id, imgEntry.id);
+	assert.equal(store.items.length, 3);
+
+	store.remove(imgEntry.id);
+	assert.deepEqual(removed, [imgEntry.id]);
+
+	store.togglePin(fileEntry.id);
+	store.clearAll();
+	assert.equal(store.items.length, 0);
+	assert.equal(removed.length, 3);
+});
+
 test('parseSnippets, expandSnippet, FrecencyStore, and rankAndGroup behave cleanly', () => {
 	const parsed = parseSnippets(['hi::Hello {clipboard}', 'bad-entry', 'iso::{iso}']);
 
@@ -228,4 +302,36 @@ test('accelerator normalization, canonicalization, and conflict detection work',
 	assert.equal(findShortcutConflict('<alt>Space', systemBindings), 'Vicinae');
 	assert.equal(findShortcutConflict('<Super>space', systemBindings), 'switch-input-source');
 	assert.equal(findShortcutConflict('<Control>space', systemBindings), null);
+});
+
+test('prefix presets, custom prefix parsing, conflict detection, and Alias + Space behavior work', () => {
+	const single = resolvePrefixes('single');
+
+	assert.equal(single.clipboard, 'c');
+	assert.equal(single.files, 'f');
+	assert.equal(single.emoji, 'e');
+	assert.equal(single.web, 'g');
+	assert.deepEqual(parseQuery('e fire', single), { mode: 'emoji', text: 'fire', bang: null });
+	assert.deepEqual(parseQuery('e ', single), { mode: 'emoji', text: '', bang: null });
+	assert.deepEqual(parseQuery('e', single), { mode: 'all', text: 'e', bang: null });
+	assert.deepEqual(parseQuery('g meniscus', single), { mode: 'web', text: 'meniscus', bang: null });
+	assert.deepEqual(parseQuery('c  report.pdf', single), { mode: 'clipboard', text: 'report.pdf', bang: null });
+
+	const customEntries = serializePrefixEntries({
+		...PREFIX_PRESETS.classic.prefixes,
+		clipboard: 'x',
+		files: 'x',
+	});
+	const custom = resolvePrefixes('custom', customEntries);
+
+	assert.equal(custom.clipboard, 'x');
+	assert.equal(custom.files, 'x');
+	assert.equal(parsePrefixEntries(customEntries).clipboard, 'x');
+	assert.deepEqual(parseQuery('x foto.png', custom), { mode: 'clipboard', text: 'foto.png', bang: null });
+
+	const conflicts = findPrefixConflicts(custom);
+
+	assert.equal(conflicts.length, 1);
+	assert.equal(conflicts[0].prefix, 'x');
+	assert.deepEqual(conflicts[0].modes, ['clipboard', 'files']);
 });

@@ -1265,7 +1265,7 @@
   padding-bottom: 4px !important;
 }
 
-/* Top bar Bartender auto-collapse pill. */
+/* Top bar Bartender unified expanding pill. */
 .glass-bartender-box {
   spacing: 3px;
 }
@@ -1274,6 +1274,37 @@
   font-size: 8.5pt;
   font-weight: 700;
   font-feature-settings: "tnum";
+}
+
+.glass-bartender-btn.glass-bartender-merged-start {
+  -natural-hpadding: 10px;
+  -minimum-hpadding: 8px;
+}
+
+.glass-bartender-btn.glass-bartender-merged-end {
+  -natural-hpadding: 10px;
+  -minimum-hpadding: 8px;
+}
+
+.glass-bartender-item {
+  -natural-hpadding: 8px;
+  -minimum-hpadding: 6px;
+}
+
+.glass-panel-ultra .glass-bartender-merged-start {
+  border-radius: 999px 0 0 999px !important;
+  border-right-width: 0 !important;
+}
+
+.glass-panel-ultra .glass-bartender-merged-mid {
+  border-radius: 0 !important;
+  border-left-width: 0 !important;
+  border-right-width: 0 !important;
+}
+
+.glass-panel-ultra .glass-bartender-merged-end {
+  border-radius: 0 999px 999px 0 !important;
+  border-left-width: 0 !important;
 }
 
 /* Liquid Glass Spotlight / Raycast command launcher. */
@@ -1422,6 +1453,17 @@
   icon-size: 22px;
 }
 
+.glass-spotlight-row-thumb {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+}
+
+.glass-spotlight-card.light .glass-spotlight-row-thumb {
+  border: 1px solid rgba(20, 30, 50, 0.16);
+}
+
 .glass-spotlight-emoji {
   font-size: 16pt;
   min-width: 24px;
@@ -1487,6 +1529,19 @@
   icon-size: 48px;
   margin-top: 6px;
   margin-bottom: 4px;
+}
+
+.glass-spotlight-preview-image {
+  height: 150px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(0, 0, 0, 0.24);
+  margin-bottom: 6px;
+}
+
+.glass-spotlight-card.light .glass-spotlight-preview-image {
+  border: 1px solid rgba(20, 30, 50, 0.14);
+  background-color: rgba(20, 30, 50, 0.06);
 }
 
 .glass-spotlight-swatch {

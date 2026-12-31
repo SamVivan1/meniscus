@@ -22,8 +22,13 @@ import {
 	evaluateMath,
 	evaluateUnitConversion,
 	expandSnippet,
+	formatPrefixInput,
+	imageExtForMime,
+	isImagePath,
+	parseClipboardUriList,
 	parseSnippets,
 	previewStats,
+	resolvePrefixes,
 	scoreEntry,
 	searchEmojis,
 } from './spotlightData.js';
@@ -41,6 +46,16 @@ try {
 const MAX_RECENT_FILES = 30;
 const MAX_SEARCH_FILES = 25;
 const MAX_PATH_ENTRIES = 35;
+const MAX_CLIPBOARD_URI_BYTES = 256 * 1024;
+const MAX_CLIPBOARD_IMAGE_BYTES = 20 * 1024 * 1024;
+const IMAGE_MIME_PRIORITY = [
+	'image/png',
+	'image/jpeg',
+	'image/webp',
+	'image/gif',
+	'image/bmp',
+	'image/svg+xml',
+];
 const SKIP_DIRS = new Set([
 	'node_modules', '.git', '.hg', '.svn', 'build', 'dist', 'target', '__pycache__', '.cache',
 ]);
@@ -270,10 +285,16 @@ export class SpotlightProviders {
 
 		this.lastFocusedWindow = null;
 		this.frecency = new FrecencyStore();
-		this.clipboard = new ClipboardStore(settings.get_int('spotlight-clipboard-max'));
+		this._clipboardCacheDir = GLib.build_filenamev([GLib.get_user_cache_dir(), 'meniscus-spotlight-clipboard']);
+		this.clipboard = new ClipboardStore(settings.get_int('spotlight-clipboard-max'), {
+			onRemove: entry => this._cleanupClipboardFile(entry),
+		});
 		this._selection = null;
+		this._clipboardTransferCancel = null;
 		this._lastClipboardText = '';
-		this._ignoreNextClipboard = false;
+		this._lastClipboardKey = '';
+		this._ignoreNextClipboardKey = '';
+		this._clipboardReadSeq = 0;
 
 		this._interfaceSettings = new Gio.Settings({ schema_id: 'org.gnome.desktop.interface' });
 		this._colorSettings = new Gio.Settings({ schema_id: 'org.gnome.settings-daemon.plugins.color' });
@@ -295,6 +316,11 @@ export class SpotlightProviders {
 		const win = global.display.focus_window;
 
 		this.lastFocusedWindow = isRealWindow(win) ? win : null;
+	}
+
+	/** Drops the cached Meta.Window reference so closed windows can be GC'd immediately. */
+	clearFocusedWindow() {
+		this.lastFocusedWindow = null;
 	}
 
 	/** Ensures lazy caches (recent files) are populated when Spotlight opens. */
@@ -342,10 +368,23 @@ export class SpotlightProviders {
 			this._recentTimer = 0;
 		}
 
+		this._recentMonitor?.disconnectObject(this);
 		this._recentMonitor?.cancel();
 		this._recentMonitor = null;
 		this._teardownClipboardWatcher();
+		this.clipboard?.clearAll();
+		this._purgeClipboardCacheDir();
+		this._recentFiles = [];
 		this.lastFocusedWindow = null;
+		this._clipboardTransferCancel = null;
+		this._interfaceSettings = null;
+		this._colorSettings = null;
+		this._notifSettings = null;
+		this._settings = null;
+		this._hooks = null;
+		this._onToast = null;
+		this._onConfirm = null;
+		this._onInvalidate = null;
 	}
 
 	// -----------------------------------------------------------------------
@@ -357,6 +396,10 @@ export class SpotlightProviders {
 
 		if (!this._settings.get_boolean('spotlight-clipboard')) {
 			return;
+		}
+
+		if (this.clipboard.items.length === 0) {
+			this._purgeClipboardCacheDir();
 		}
 
 		try {
@@ -374,38 +417,369 @@ export class SpotlightProviders {
 	}
 
 	_teardownClipboardWatcher() {
+		this._clipboardTransferCancel?.cancel();
+		this._clipboardTransferCancel = null;
 		try {
 			this._selection?.disconnectObject(this);
 		} catch {}
 		this._selection = null;
 	}
 
+	async _purgeClipboardCacheDir() {
+		const keep = new Set(
+			(this.clipboard?.items ?? [])
+				.filter(item => item.kind === 'image' && item.filePath)
+				.map(item => GLib.path_get_basename(item.filePath))
+		);
+
+		try {
+			const dir = Gio.File.new_for_path(this._clipboardCacheDir);
+			const enumerator = await dir.enumerate_children_async(
+				'standard::name',
+				Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+				GLib.PRIORITY_LOW,
+				null
+			);
+
+			try {
+				while (true) {
+					const infos = await enumerator.next_files_async(50, GLib.PRIORITY_LOW, null);
+
+					if (!infos || infos.length === 0) {
+						break;
+					}
+
+					for (const info of infos) {
+						const name = info.get_name();
+
+						if (!keep.has(name)) {
+							try {
+								dir.get_child(name).delete_async(GLib.PRIORITY_LOW, null, () => {});
+							} catch {}
+						}
+					}
+				}
+			} finally {
+				try {
+					enumerator.close(null);
+				} catch {}
+			}
+		} catch {
+			// Cache dir doesn't exist yet or is unreadable.
+		}
+	}
+
 	_readClipboard() {
+		if (this._cancellable.is_cancelled()) {
+			return;
+		}
+
+		const seq = ++this._clipboardReadSeq;
+		const mimes = this._selection?.get_mimetypes?.(Meta.SelectionType.SELECTION_CLIPBOARD) ?? [];
+
+		// Priority 1: Copied / cut files (Nautilus, file managers, drag-and-drop).
+		const uriMime = mimes.includes('x-special/gnome-copied-files')
+			? 'x-special/gnome-copied-files'
+			: (mimes.includes('text/uri-list') ? 'text/uri-list' : null);
+
+		if (this._selection && uriMime) {
+			this._transferSelection(uriMime, MAX_CLIPBOARD_URI_BYTES, bytes => {
+				if (this._cancellable.is_cancelled() || seq !== this._clipboardReadSeq || !bytes) {
+					return;
+				}
+
+				const raw = UTF8_DECODER.decode(bytes.get_data() ?? []);
+				const parsed = parseClipboardUriList(raw);
+
+				if (parsed.uris.length === 0) {
+					this._readClipboardText(seq);
+					return;
+				}
+
+				const key = `files:${parsed.uris.join('\n')}`;
+
+				if (this._shouldSkipClipboardKey(key)) {
+					return;
+				}
+
+				this._lastClipboardKey = key;
+				this._ingestClipboardFiles(parsed, key);
+			});
+			return;
+		}
+
+		// Priority 2: Images (screenshots, browser copy image, editors).
+		const imageMime = IMAGE_MIME_PRIORITY.find(m => mimes.includes(m)) ?? null;
+
+		if (this._selection && imageMime) {
+			this._transferSelection(imageMime, MAX_CLIPBOARD_IMAGE_BYTES, bytes => {
+				if (this._cancellable.is_cancelled() || seq !== this._clipboardReadSeq || !bytes) {
+					return;
+				}
+
+				const byteLength = bytes.get_size?.() ?? bytes.get_data()?.length ?? 0;
+
+				if (byteLength <= 0) {
+					return;
+				}
+
+				const hash = GLib.compute_checksum_for_bytes(GLib.ChecksumType.SHA256, bytes);
+				const key = `image:${hash}`;
+
+				if (this._shouldSkipClipboardKey(key)) {
+					return;
+				}
+
+				this._lastClipboardKey = key;
+				this._ingestClipboardImage(imageMime, bytes, hash, key, byteLength);
+			});
+			return;
+		}
+
+		// Priority 3: Plain text fallback.
+		this._readClipboardText(seq);
+	}
+
+	_shouldSkipClipboardKey(key) {
+		if (this._ignoreNextClipboardKey && this._ignoreNextClipboardKey === key) {
+			this._ignoreNextClipboardKey = '';
+			this._lastClipboardKey = key;
+			return true;
+		}
+
+		if (this._ignoreNextClipboardKey) {
+			this._ignoreNextClipboardKey = '';
+		}
+
+		return key === this._lastClipboardKey;
+	}
+
+	_transferSelection(mime, maxBytes, onDone) {
+		this._clipboardTransferCancel?.cancel();
+		const cancellable = new Gio.Cancellable();
+
+		this._clipboardTransferCancel = cancellable;
+		const stream = Gio.MemoryOutputStream.new_resizable();
+
+		this._selection.transfer_async(
+			Meta.SelectionType.SELECTION_CLIPBOARD,
+			mime,
+			maxBytes,
+			stream,
+			cancellable,
+			(source, result) => {
+				if (this._clipboardTransferCancel === cancellable) {
+					this._clipboardTransferCancel = null;
+				}
+
+				let bytes = null;
+
+				try {
+					source.transfer_finish(result);
+					bytes = stream.steal_as_bytes();
+				} catch {
+					bytes = null;
+				} finally {
+					try {
+						stream.close(null);
+					} catch {}
+				}
+
+				if (!cancellable.is_cancelled()) {
+					onDone(bytes);
+				}
+			}
+		);
+	}
+
+	_readClipboardText(seq) {
 		St.Clipboard.get_default().get_text(St.ClipboardType.CLIPBOARD, (_cb, text) => {
-			if (this._cancellable.is_cancelled() || !text || !text.trim()) {
+			if (this._cancellable.is_cancelled() || seq !== this._clipboardReadSeq || !text || !text.trim()) {
 				return;
 			}
 
-			if (this._ignoreNextClipboard) {
-				this._ignoreNextClipboard = false;
+			const key = `text:${text}`;
+
+			if (this._shouldSkipClipboardKey(key)) {
 				this._lastClipboardText = text;
 				return;
 			}
 
-			if (text === this._lastClipboardText) {
-				return;
-			}
-
+			this._lastClipboardKey = key;
 			this._lastClipboardText = text;
 			this.clipboard.add(text);
+			this._onInvalidate?.();
 		});
 	}
 
+	async _ingestClipboardFiles(parsed, key) {
+		let size = 0;
+		let isDir = false;
+		let gicon = null;
+
+		try {
+			if (parsed.uris.length === 1) {
+				const file = Gio.File.new_for_uri(parsed.uris[0]);
+				const info = await file.query_info_async(
+					'standard::display-name,standard::type,standard::icon,standard::size',
+					Gio.FileQueryInfoFlags.NONE,
+					GLib.PRIORITY_DEFAULT,
+					this._cancellable
+				);
+
+				isDir = info.get_file_type() === Gio.FileType.DIRECTORY;
+				size = isDir ? 0 : info.get_size();
+				gicon = info.get_icon();
+				const displayName = info.get_display_name();
+
+				if (displayName) {
+					parsed.names[0] = displayName;
+				}
+			} else {
+				const sizes = await Promise.all(parsed.uris.slice(0, 12).map(async uri => {
+					try {
+						const info = await Gio.File.new_for_uri(uri).query_info_async(
+							'standard::type,standard::size',
+							Gio.FileQueryInfoFlags.NONE,
+							GLib.PRIORITY_LOW,
+							this._cancellable
+						);
+
+						return info.get_file_type() === Gio.FileType.DIRECTORY ? 0 : info.get_size();
+					} catch {
+						return 0;
+					}
+				}));
+
+				size = sizes.reduce((sum, n) => sum + n, 0);
+			}
+		} catch {
+			// Best-effort metadata enrichment; keep URI entry even if file info fails.
+		}
+
+		if (this._cancellable.is_cancelled()) {
+			return;
+		}
+
+		this.clipboard.addEntry({
+			kind: 'files',
+			key,
+			uris: parsed.uris,
+			paths: parsed.paths,
+			names: parsed.names,
+			operation: parsed.operation,
+			size,
+			isDir,
+			gicon,
+		});
+		this._onInvalidate?.();
+	}
+
+	async _ingestClipboardImage(mime, bytes, hash, key, byteLength) {
+		const ext = imageExtForMime(mime);
+		const filePath = GLib.build_filenamev([this._clipboardCacheDir, `${hash.slice(0, 20)}.${ext}`]);
+
+		try {
+			GLib.mkdir_with_parents(this._clipboardCacheDir, 0o700);
+			const file = Gio.File.new_for_path(filePath);
+			const data = bytes.get_data();
+
+			await file.replace_contents_async(
+				data,
+				null,
+				false,
+				Gio.FileCreateFlags.REPLACE_DESTINATION | Gio.FileCreateFlags.PRIVATE,
+				this._cancellable
+			);
+		} catch {
+			// Failed to persist image preview; still ignore to avoid crash.
+			return;
+		}
+
+		if (this._cancellable.is_cancelled()) {
+			return;
+		}
+
+		const nowLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+		this.clipboard.addEntry({
+			kind: 'image',
+			key,
+			mime,
+			filePath,
+			byteLength,
+			name: `Image ${ext.toUpperCase()} · ${nowLabel}`,
+		});
+		this._onInvalidate?.();
+	}
+
+	_cleanupClipboardFile(entry) {
+		if (entry?.kind !== 'image' || !entry.filePath) {
+			return;
+		}
+
+		// Keep the file if another entry still references it.
+		if (this.clipboard.items.some(item => item.filePath === entry.filePath)) {
+			return;
+		}
+
+		try {
+			Gio.File.new_for_path(entry.filePath).delete_async(GLib.PRIORITY_LOW, null, () => {});
+		} catch {}
+	}
+
 	_copyViaSpotlight(text) {
-		this._ignoreNextClipboard = true;
-		this._lastClipboardText = String(text ?? '');
-		this.clipboard.add(this._lastClipboardText);
-		copyText(this._lastClipboardText, this._onToast);
+		const str = String(text ?? '');
+
+		this._ignoreNextClipboardKey = `text:${str}`;
+		this._lastClipboardKey = `text:${str}`;
+		this._lastClipboardText = str;
+		this.clipboard.add(str);
+		copyText(str, this._onToast);
+	}
+
+	_copyFilesViaSpotlight(entry) {
+		const uriList = entry.uris.join('\r\n') + '\r\n';
+		const key = entry.key || `files:${entry.uris.join('\n')}`;
+
+		this._ignoreNextClipboardKey = key;
+		this._lastClipboardKey = key;
+		this.clipboard.addEntry(entry);
+		St.Clipboard.get_default().set_content(
+			St.ClipboardType.CLIPBOARD,
+			'text/uri-list',
+			GLib.Bytes.new(uriList)
+		);
+		this._onToast?.(entry.uris.length === 1 ? `Copied ${entry.names[0]}` : `Copied ${entry.uris.length} files`);
+	}
+
+	async _copyImageViaSpotlight(entry) {
+		if (!entry?.filePath) {
+			this._onToast?.('Image cache file is missing');
+			return;
+		}
+
+		try {
+			const [contents] = await Gio.File.new_for_path(entry.filePath).load_contents_async(this._cancellable);
+
+			if (this._cancellable.is_cancelled()) {
+				return;
+			}
+
+			const key = entry.key;
+
+			this._ignoreNextClipboardKey = key;
+			this._lastClipboardKey = key;
+			this.clipboard.addEntry(entry);
+			St.Clipboard.get_default().set_content(
+				St.ClipboardType.CLIPBOARD,
+				entry.mime || 'image/png',
+				GLib.Bytes.new(contents)
+			);
+			this._onToast?.('Copied image to clipboard');
+		} catch (error) {
+			this._onToast?.(`Failed to copy image: ${error.message}`);
+		}
 	}
 
 	// -----------------------------------------------------------------------
@@ -454,7 +828,7 @@ export class SpotlightProviders {
 	_watchRecent() {
 		try {
 			this._recentMonitor = this._recentFile.monitor_file(Gio.FileMonitorFlags.NONE, this._cancellable);
-			this._recentMonitor.connect('changed', () => {
+			this._recentMonitor.connectObject('changed', () => {
 				if (this._recentTimer) {
 					GLib.source_remove(this._recentTimer);
 				}
@@ -463,7 +837,7 @@ export class SpotlightProviders {
 					this._recentTimer = 0;
 					this._loadRecent();
 				});
-			});
+			}, this);
 		} catch {
 			// Fall back to existing snapshot.
 		}
@@ -734,30 +1108,46 @@ export class SpotlightProviders {
 				.sort((a, b) => this.frecency.bonus(b.id) - this.frecency.bonus(a.id))
 				.slice(0, 5)
 			: [];
+		const prefixes = resolvePrefixes(
+			this._settings.get_string('spotlight-prefix-preset'),
+			this._settings.get_strv('spotlight-prefixes')
+		);
 		const hints = [];
 
 		if (this._settings.get_boolean('spotlight-commands')) {
-			hints.push(this._makeHintItem('hint-cmd', '>', 'Commands', 'System, power, window tiling & Meniscus controls', 'preferences-system-symbolic', '> '));
+			const p = prefixes.commands || '>';
+
+			hints.push(this._makeHintItem('hint-cmd', p, 'Commands', 'System, power, window tiling & Meniscus controls', 'preferences-system-symbolic', formatPrefixInput(p)));
 		}
 
 		if (this._settings.get_boolean('spotlight-clipboard')) {
-			hints.push(this._makeHintItem('hint-cb', 'cb', 'Clipboard History', 'Browse & paste copied text snippets', 'edit-paste-symbolic', 'cb '));
+			const p = prefixes.clipboard || 'c';
+
+			hints.push(this._makeHintItem('hint-cb', p, 'Clipboard History', 'Browse & paste copied text, images, and files', 'edit-paste-symbolic', formatPrefixInput(p)));
 		}
 
 		if (this._settings.get_boolean('spotlight-windows')) {
-			hints.push(this._makeHintItem('hint-win', 'w', 'Open Windows', 'Jump to or manage active windows', 'focus-windows-symbolic', 'w '));
+			const p = prefixes.windows || 'w';
+
+			hints.push(this._makeHintItem('hint-win', p, 'Open Windows', 'Jump to or manage active windows', 'focus-windows-symbolic', formatPrefixInput(p)));
 		}
 
 		if (this._settings.get_boolean('spotlight-files')) {
-			hints.push(this._makeHintItem('hint-files', 'f', 'Search Files', 'Find files & folders in your home directories', 'system-file-manager-symbolic', 'f '));
+			const p = prefixes.files || 'f';
+
+			hints.push(this._makeHintItem('hint-files', p, 'Search Files', 'Find files & folders in your home directories', 'system-file-manager-symbolic', formatPrefixInput(p)));
 		}
 
 		if (this._settings.get_boolean('spotlight-emoji')) {
-			hints.push(this._makeHintItem('hint-emoji', ':', 'Emoji & Symbols', 'Quick insert emojis and developer symbols', 'face-smile-symbolic', ':'));
+			const p = prefixes.emoji || 'e';
+
+			hints.push(this._makeHintItem('hint-emoji', p, 'Emoji & Symbols', 'Quick insert emojis and developer symbols', 'face-smile-symbolic', formatPrefixInput(p)));
 		}
 
 		if (this._settings.get_boolean('spotlight-shell')) {
-			hints.push(this._makeHintItem('hint-shell', '$', 'Run Shell Command', 'Execute commands in terminal or background', 'utilities-terminal-symbolic', '$ '));
+			const p = prefixes.shell || '$';
+
+			hints.push(this._makeHintItem('hint-shell', p, 'Run Shell Command', 'Execute commands in terminal or background', 'utilities-terminal-symbolic', formatPrefixInput(p)));
 		}
 
 		return [...apps, ...hints];
@@ -1431,6 +1821,182 @@ export class SpotlightProviders {
 		}
 
 		return this.clipboard.search(query).map(entry => {
+			const manageActions = [
+				{
+					id: 'pin',
+					label: entry.pinned ? 'Unpin Entry' : 'Pin Entry',
+					iconName: 'view-pin-symbolic',
+					keepOpen: true,
+					run: () => {
+						this.clipboard.togglePin(entry.id);
+						this._onToast?.(entry.pinned ? 'Unpinned entry' : 'Pinned entry');
+						this._onInvalidate?.();
+					},
+				},
+				{
+					id: 'delete',
+					label: 'Delete Entry',
+					iconName: 'user-trash-symbolic',
+					keepOpen: true,
+					run: () => {
+						this.clipboard.remove(entry.id);
+						this._onInvalidate?.();
+					},
+				},
+				{
+					id: 'clear',
+					label: 'Clear Unpinned History',
+					iconName: 'edit-clear-all-symbolic',
+					keepOpen: true,
+					run: () => {
+						this.clipboard.clearUnpinned();
+						this._onToast?.('Cleared unpinned history');
+						this._onInvalidate?.();
+					},
+				},
+			];
+
+			if (entry.kind === 'files') {
+				const count = entry.uris.length;
+				const primaryUri = entry.uris[0];
+				const primaryPath = entry.paths[0] || '';
+				const primaryName = entry.names[0] || 'File';
+				const shortPath = primaryPath ? compactPath(primaryPath) : primaryUri;
+				const title = count === 1
+					? primaryName
+					: `${count} files: ${entry.names.slice(0, 3).join(', ')}${count > 3 ? '…' : ''}`;
+				const sizeStr = entry.size > 0 ? formatBytes(entry.size) : '';
+				const subtitleParts = [];
+
+				if (entry.pinned) {
+					subtitleParts.push('Pinned');
+				}
+
+				if (entry.operation === 'cut') {
+					subtitleParts.push('Cut');
+				}
+
+				subtitleParts.push(count === 1 ? shortPath : `${count} items${sizeStr ? ` · ${sizeStr}` : ''}`);
+
+				const singleImage = count === 1 && primaryPath && isImagePath(primaryPath);
+				const meta = [
+					['Items', String(count)],
+					...(sizeStr ? [['Size', sizeStr]] : []),
+					['Copied', new Date(entry.timestamp).toLocaleTimeString()],
+					...(count === 1 ? [['Path', shortPath]] : []),
+				];
+				const preview = singleImage
+					? {
+						kind: 'image',
+						imagePath: primaryPath,
+						title: primaryName,
+						category: 'Copied Image File',
+						meta,
+					}
+					: {
+						kind: 'info',
+						title: count === 1 ? primaryName : `${count} Copied Files`,
+						category: entry.isDir ? 'Copied Folder' : 'Copied File',
+						gicon: entry.gicon ?? null,
+						iconName: entry.gicon ? null : (entry.isDir ? 'folder-symbolic' : 'text-x-generic-symbolic'),
+						body: count === 1 ? shortPath : entry.names.slice(0, 12).join('\n') + (count > 12 ? `\n… and ${count - 12} more` : ''),
+						meta,
+					};
+				const parentPath = primaryPath ? GLib.path_get_dirname(primaryPath) : '';
+				const parentUri = parentPath ? GLib.filename_to_uri(parentPath, null) : null;
+
+				return {
+					id: entry.id,
+					section: 'Clipboard',
+					score: entry.score,
+					title,
+					subtitle: subtitleParts.join(' · '),
+					badge: entry.pinned ? 'Pinned' : (count > 1 ? `${count} Files` : (entry.isDir ? 'Folder' : 'File')),
+					gicon: singleImage ? null : (entry.gicon ?? null),
+					iconName: entry.isDir ? 'folder-symbolic' : 'text-x-generic-symbolic',
+					thumbnailPath: singleImage ? primaryPath : null,
+					preview,
+					actions: [
+						{
+							id: 'copy-files',
+							label: count === 1 ? 'Copy File to Clipboard' : `Copy ${count} Files`,
+							iconName: 'edit-copy-symbolic',
+							run: () => this._copyFilesViaSpotlight(entry),
+						},
+						{
+							id: 'open',
+							label: entry.isDir ? 'Open Folder' : 'Open File',
+							iconName: entry.isDir ? 'folder-open-symbolic' : 'document-open-symbolic',
+							run: () => launchUri(primaryUri, primaryName),
+						},
+						...(parentUri ? [{
+							id: 'open-parent',
+							label: 'Open Containing Folder',
+							iconName: 'folder-open-symbolic',
+							run: () => launchUri(parentUri, 'Folder'),
+						}] : []),
+						...(primaryPath ? [{
+							id: 'copy-path',
+							label: count === 1 ? 'Copy Full Path' : 'Copy All Paths',
+							iconName: 'edit-copy-symbolic',
+							run: () => copyText(entry.paths.filter(Boolean).join('\n'), this._onToast),
+						}] : []),
+						...manageActions,
+					],
+				};
+			}
+
+			if (entry.kind === 'image') {
+				const extLabel = imageExtForMime(entry.mime).toUpperCase();
+				const sizeStr = formatBytes(entry.byteLength);
+				const subtitle = `${entry.pinned ? 'Pinned · ' : ''}${entry.mime}${sizeStr ? ` · ${sizeStr}` : ''}`;
+				const fileUri = entry.filePath ? GLib.filename_to_uri(entry.filePath, null) : null;
+
+				return {
+					id: entry.id,
+					section: 'Clipboard',
+					score: entry.score,
+					title: entry.name || `Image (${extLabel})`,
+					subtitle,
+					badge: entry.pinned ? 'Pinned' : extLabel,
+					iconName: 'image-x-generic-symbolic',
+					thumbnailPath: entry.filePath || null,
+					preview: {
+						kind: 'image',
+						imagePath: entry.filePath || null,
+						title: entry.name || `Image (${extLabel})`,
+						category: 'Copied Image',
+						meta: [
+							['Format', extLabel],
+							['MIME', entry.mime],
+							...(sizeStr ? [['Size', sizeStr]] : []),
+							['Copied', new Date(entry.timestamp).toLocaleTimeString()],
+						],
+					},
+					actions: [
+						{
+							id: 'copy-image',
+							label: 'Copy Image to Clipboard',
+							iconName: 'edit-copy-symbolic',
+							run: () => this._copyImageViaSpotlight(entry),
+						},
+						...(fileUri ? [{
+							id: 'open-image',
+							label: 'Open Image',
+							iconName: 'image-x-generic-symbolic',
+							run: () => launchUri(fileUri, entry.name || 'Image'),
+						}] : []),
+						...(entry.filePath ? [{
+							id: 'copy-path',
+							label: 'Copy Cached Path',
+							iconName: 'edit-copy-symbolic',
+							run: () => copyText(entry.filePath, this._onToast),
+						}] : []),
+						...manageActions,
+					],
+				};
+			}
+
 			const stats = previewStats(entry.text);
 
 			return {
@@ -1439,7 +2005,7 @@ export class SpotlightProviders {
 				score: entry.score,
 				title: stats.summary || '(empty)',
 				subtitle: `${entry.pinned ? 'Pinned · ' : ''}${stats.chars} chars · ${stats.lines} line${stats.lines === 1 ? '' : 's'}`,
-				badge: entry.pinned ? 'Pinned' : 'Clip',
+				badge: entry.pinned ? 'Pinned' : 'Text',
 				iconName: entry.pinned ? 'view-pin-symbolic' : 'edit-paste-symbolic',
 				preview: {
 					kind: 'text',
@@ -1459,38 +2025,7 @@ export class SpotlightProviders {
 						iconName: 'edit-copy-symbolic',
 						run: () => this._copyViaSpotlight(entry.text),
 					},
-					{
-						id: 'pin',
-						label: entry.pinned ? 'Unpin Entry' : 'Pin Entry',
-						iconName: 'view-pin-symbolic',
-						keepOpen: true,
-						run: () => {
-							this.clipboard.togglePin(entry.id);
-							this._onToast?.(entry.pinned ? 'Unpinned entry' : 'Pinned entry');
-							this._onInvalidate?.();
-						},
-					},
-					{
-						id: 'delete',
-						label: 'Delete Entry',
-						iconName: 'user-trash-symbolic',
-						keepOpen: true,
-						run: () => {
-							this.clipboard.remove(entry.id);
-							this._onInvalidate?.();
-						},
-					},
-					{
-						id: 'clear',
-						label: 'Clear Unpinned History',
-						iconName: 'edit-clear-all-symbolic',
-						keepOpen: true,
-						run: () => {
-							this.clipboard.clearUnpinned();
-							this._onToast?.('Cleared unpinned history');
-							this._onInvalidate?.();
-						},
-					},
+					...manageActions,
 				],
 			};
 		});

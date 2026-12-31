@@ -15,7 +15,7 @@ import * as PanelMenu from 'resource:///org/gnome/shell/ui/panelMenu.js';
 
 import { motion, motionAllowed } from './motion.js';
 import { GlassPane } from './pane.js';
-import { MODE_LABELS, parseQuery, rankAndGroup } from './spotlightData.js';
+import { MODE_LABELS, formatPrefixInput, parseQuery, rankAndGroup, resolvePrefixes } from './spotlightData.js';
 import { SpotlightProviders } from './spotlightProviders.js';
 
 const DBUS_PATH = '/org/gnome/shell/extensions/GlassSurfaces/Spotlight';
@@ -32,7 +32,7 @@ const DBUS_IFACE = `<node>
   </interface>
 </node>`;
 
-const MODE_CYCLE = ['', '> ', 'cb ', 'w ', 'f ', ':'];
+const MODE_CYCLE_ORDER = ['commands', 'clipboard', 'windows', 'files', 'emoji', 'snippets', 'shell', 'web'];
 const CARD_WIDTHS = {
 	compact: 600,
 	normal: 720,
@@ -80,6 +80,10 @@ export class Spotlight {
 			},
 		});
 
+		this._prefixes = resolvePrefixes(
+			settings.get_string('spotlight-prefix-preset'),
+			settings.get_strv('spotlight-prefixes')
+		);
 		this._bindShortcut();
 		this._syncPanelButton();
 		this._exportDbus();
@@ -88,6 +92,13 @@ export class Spotlight {
 			if (this._open) {
 				this._refresh(false);
 			}
+		};
+		const syncPrefixes = () => {
+			this._prefixes = resolvePrefixes(
+				settings.get_string('spotlight-prefix-preset'),
+				settings.get_strv('spotlight-prefixes')
+			);
+			refreshIfOpen();
 		};
 
 		settings.connectObject(
@@ -119,6 +130,8 @@ export class Spotlight {
 			'changed::spotlight-search-engine', refreshIfOpen,
 			'changed::spotlight-max-results', refreshIfOpen,
 			'changed::spotlight-snippets', refreshIfOpen,
+			'changed::spotlight-prefix-preset', syncPrefixes,
+			'changed::spotlight-prefixes', syncPrefixes,
 			this
 		);
 	}
@@ -181,9 +194,17 @@ export class Spotlight {
 		this._card = null;
 		this._overlay?.destroy();
 		this._overlay = null;
+		this._listBox = null;
+		this._previewPane = null;
+		this._actionDrawer = null;
 		this._rowActors = [];
 		this._actionActors = [];
 		this._items = [];
+		this._syncResults = [];
+		this._asyncResults = [];
+		this._interfaceSettings = null;
+		this._settings = null;
+		this._hooks = null;
 		Main.panel.statusArea.dateMenu?._glassPillsRedraw?.();
 	}
 
@@ -304,6 +325,18 @@ export class Spotlight {
 				this._card.scale_x = 1;
 				this._card.scale_y = 1;
 				this._card.translation_y = 0;
+			}
+
+			if (!this._open) {
+				this._listBox?.destroy_all_children();
+				this._previewPane?.destroy_all_children();
+				this._actionDrawer?.destroy_all_children();
+				this._rowActors = [];
+				this._actionActors = [];
+				this._items = [];
+				this._syncResults = [];
+				this._asyncResults = [];
+				this._providers?.clearFocusedWindow?.();
 			}
 		};
 
@@ -632,7 +665,7 @@ export class Spotlight {
 
 	_refresh(resetSelection = true) {
 		const raw = this._entry.get_text();
-		const parsed = parseQuery(raw);
+		const parsed = parseQuery(raw, this._prefixes);
 
 		this._currentParsed = parsed;
 		this._clearBtn.visible = raw.length > 0;
@@ -741,12 +774,33 @@ export class Spotlight {
 			y_align: Clutter.ActorAlign.CENTER,
 		});
 
-		// Leading icon, emoji, or color swatch dot
+		// Leading icon, emoji, image thumbnail, or color swatch dot
+		let thumbActor = null;
+
+		if (item.thumbnailPath) {
+			try {
+				const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+				const file = Gio.File.new_for_path(item.thumbnailPath);
+
+				thumbActor = St.TextureCache.get_default().load_file_async(file, 24, 24, scale, 1);
+			} catch {
+				thumbActor = null;
+			}
+		}
+
 		if (item.swatchColor) {
 			row.add_child(new St.Widget({
 				style_class: 'glass-spotlight-swatch-dot',
 				style: `background-color: ${item.swatchColor};`,
 				y_align: Clutter.ActorAlign.CENTER,
+			}));
+		} else if (thumbActor) {
+			row.add_child(new St.Bin({
+				style_class: 'glass-spotlight-row-thumb',
+				clip_to_allocation: true,
+				x_align: Clutter.ActorAlign.CENTER,
+				y_align: Clutter.ActorAlign.CENTER,
+				child: thumbActor,
 			}));
 		} else if (item.emoji) {
 			row.add_child(new St.Label({
@@ -906,6 +960,35 @@ export class Spotlight {
 				style_class: 'glass-spotlight-swatch',
 				style: `background-color: ${p.swatchColor};`,
 			}));
+		} else if (p.kind === 'image' && p.imagePath) {
+			let imageActor = null;
+
+			try {
+				const scale = St.ThemeContext.get_for_stage(global.stage).scale_factor;
+				const file = Gio.File.new_for_path(p.imagePath);
+
+				imageActor = St.TextureCache.get_default().load_file_async(file, 228, 150, scale, 1);
+			} catch {
+				imageActor = null;
+			}
+
+			if (imageActor) {
+				this._previewPane.add_child(new St.Bin({
+					style_class: 'glass-spotlight-preview-image',
+					clip_to_allocation: true,
+					x_expand: true,
+					x_align: Clutter.ActorAlign.CENTER,
+					y_align: Clutter.ActorAlign.CENTER,
+					child: imageActor,
+				}));
+			} else {
+				this._previewPane.add_child(new St.Icon({
+					style_class: 'glass-spotlight-preview-icon',
+					icon_name: 'image-x-generic-symbolic',
+					icon_size: 48,
+					x_align: Clutter.ActorAlign.CENTER,
+				}));
+			}
 		} else if (p.kind === 'hero') {
 			const hero = new St.Label({
 				style_class: 'glass-spotlight-calc-hero',
@@ -1235,16 +1318,17 @@ export class Spotlight {
 			return;
 		}
 
-		// Otherwise cycle quick mode prefixes.
+		// Otherwise cycle quick mode prefixes using active user preset.
+		const cycle = ['', ...MODE_CYCLE_ORDER.map(mode => formatPrefixInput(this._prefixes?.[mode])).filter(Boolean)];
 		const current = this._entry.get_text();
-		let idx = MODE_CYCLE.findIndex(prefix => prefix && current.startsWith(prefix));
+		let idx = cycle.findIndex(prefix => prefix && current.startsWith(prefix));
 
 		if (idx < 0) {
 			idx = 0;
 		}
 
-		idx = (idx + direction + MODE_CYCLE.length) % MODE_CYCLE.length;
-		this._setQueryText(MODE_CYCLE[idx]);
+		idx = (idx + direction + cycle.length) % cycle.length;
+		this._setQueryText(cycle[idx]);
 		this._refresh(true);
 	}
 

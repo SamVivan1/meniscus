@@ -106,7 +106,20 @@
     </key>
     <key name="spotlight-clipboard" type="b">
       <default>true</default>
-      <summary>Record copied text entries in Spotlight clipboard history</summary>
+      <summary>Record copied text, images, and files in Spotlight clipboard history</summary>
+    </key>
+    <key name="spotlight-prefix-preset" type="s">
+      <choices>
+        <choice value="single"/>
+        <choice value="classic"/>
+        <choice value="custom"/>
+      </choices>
+      <default>'single'</default>
+      <summary>Prefix preset for Spotlight search modes</summary>
+    </key>
+    <key name="spotlight-prefixes" type="as">
+      <default>[]</default>
+      <summary>Custom mode prefixes in "mode::prefix" format</summary>
     </key>
     <key name="spotlight-clipboard-max" type="i">
       <range min="10" max="200"/>

@@ -45,6 +45,7 @@ const LIVE_KEYS = [
 	'spotlight-commands', 'spotlight-emoji', 'spotlight-shell', 'spotlight-preview',
 	'spotlight-clipboard', 'spotlight-clipboard-max', 'spotlight-files', 'spotlight-web',
 	'spotlight-search-engine', 'spotlight-max-results', 'spotlight-snippets',
+	'spotlight-prefix-preset', 'spotlight-prefixes',
 	'screenshot-position', 'screenshot-duration', 'screenshot-suppress-notification', 'screenshot-pin-max',
 	'tiling-window-gap', 'tiling-screen-gap', 'tiling-layout-picker', 'tiling-popup',
 	'tiling-raise-group', 'tiling-maximize-with-gap', 'tiling-overridden-settings',
