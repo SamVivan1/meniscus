@@ -1,8 +1,6 @@
 // The pills of glass that everything in the top bar sits in.
 import Clutter from 'gi://Clutter';
-import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
-import Meta from 'gi://Meta';
 import St from 'gi://St';
 
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -39,6 +37,7 @@ export const PanelGlass = GObject.registerClass(
 			this._swells = new Map();
 			this._rims = new WeakMap();
 			this._pillsBuffer = new Array(MOST * 4).fill(0);
+			this._dirty = true;
 			this._boxes = [Main.panel._leftBox, Main.panel._centerBox, Main.panel._rightBox];
 
 			for (const box of this._boxes) {
@@ -75,11 +74,6 @@ export const PanelGlass = GObject.registerClass(
 
 				if (Main.panel.statusArea.dateMenu) {
 					delete Main.panel.statusArea.dateMenu._glassPillsRedraw;
-				}
-
-				if (this._drawLaterId) {
-					global.compositor.get_laters().remove(this._drawLaterId);
-					this._drawLaterId = 0;
 				}
 			});
 		}
@@ -134,11 +128,18 @@ export const PanelGlass = GObject.registerClass(
 		}
 
 		_queueDraw() {
-			this._drawLaterId ||= global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
-				this._drawLaterId = 0;
+			this._dirty = true;
+			this.queue_redraw();
+		}
+
+		// Sync pill uniforms inside paint so they always match the post-relayout actor allocations on the exact same frame.
+		vfunc_paint(paintContext) {
+			if (this._dirty) {
+				this._dirty = false;
 				this._draw();
-				return GLib.SOURCE_REMOVE;
-			});
+			}
+
+			super.vfunc_paint(paintContext);
 		}
 
 		get _clock() {
@@ -251,7 +252,7 @@ export const PanelGlass = GObject.registerClass(
 				this._timeline.stop();
 			}
 
-			this._draw();
+			this._queueDraw();
 		}
 
 		/** Middle and half the size of the pill of a button, from the corner of the top bar. */
@@ -345,11 +346,6 @@ export const PanelGlass = GObject.registerClass(
 		}
 
 		_draw() {
-			if (this._drawLaterId) {
-				global.compositor.get_laters().remove(this._drawLaterId);
-				this._drawLaterId = 0;
-			}
-
 			if (this._ultraSheet) {
 				return;
 			}
