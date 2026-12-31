@@ -1047,7 +1047,63 @@
 
 .glass-qs-scroll-box {
   spacing: 6px;
-  padding: 2px 2px 2px 0;
+  padding: 2px 0;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-scrollable .glass-qs-scroll-box {
+  padding-right: 6px;
+}
+
+.glass-qs-footer-box {
+  spacing: 4px;
+  padding-top: 4px;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-scrollable .glass-qs-footer-box {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.light .quick-toggle-menu.glass-qs-page.glass-qs-scrollable .glass-qs-footer-box {
+  border-top: 1px solid rgba(20, 30, 50, 0.10);
+}
+
+/* Compact vertical rhythm for short displays (workArea logical height <= 800px). */
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-qs-header-row {
+  padding-bottom: 6px;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-qs-scroll-box {
+  spacing: 4px;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-qs-section-card {
+  padding: 4px !important;
+  margin: 1px 0 2px 0 !important;
+  border-radius: 15px !important;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-qs-section-label {
+  padding: 4px 8px 1px 8px;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .popup-menu-item {
+  padding: 6px 9px !important;
+  margin: 1px 0 !important;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-qs-footer-item {
+  padding: 7px 10px !important;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-mixer-item {
+  padding: 4px 8px !important;
+  margin: 1px 0;
+}
+
+.quick-toggle-menu.glass-qs-page.glass-qs-compact .glass-mixer-slider {
+  height: 17px;
 }
 
 .quick-toggle-menu.glass-qs-page .glass-qs-section-card {

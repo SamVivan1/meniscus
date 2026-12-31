@@ -3138,24 +3138,35 @@ async function checkBatch1() {
 
 	quickSettings.menu.open();
 	await sleep(450);
+	const mainGridH = quickSettings.menu._grid.height;
 
 	// 1. Unified Sound Output + Per-App Volume Mixer drill-down page
 	output.menu.open(true);
-	await sleep(500);
+	await sleep(550);
 	check(output.menu.isOpen, 'batch1 mixer: Sound Output submenu did not open');
 	check(mixer._mixerSection?.actor?.get_parent(), 'batch1 mixer: Applications section not mounted in Sound Output');
+	check(Math.abs(quickSettings.menu._grid.height - output.menu.actor.height) <= 2,
+		`batch1 mixer: grid height ${quickSettings.menu._grid.height} did not adapt to page height ${output.menu.actor.height}`);
+	check(!output.menu.box.has_style_class_name('glass-qs-scrollable'),
+		'batch1 mixer: unexpected scrollbar when Sound Output fits on one page');
 	await shoot('batch1-mixer-page');
 	output.menu.close(true);
-	await sleep(400);
+	await sleep(450);
+	check(!quickSettings.menu._grid.has_clip, 'batch1 mixer: grid clip not restored after closing submenu');
 	console.log('TEST batch1 mixer PASS');
 
 	// 2. Focus Mode drill-down page
 	focus._toggle.menu.open(true);
-	await sleep(450);
+	await sleep(550);
 	check(focus._toggle.menu.isOpen, 'batch1 focus: submenu did not open');
+	check(Math.abs(quickSettings.menu._grid.height - focus._toggle.menu.actor.height) <= 2,
+		`batch1 focus: grid height ${quickSettings.menu._grid.height} did not adapt to page height ${focus._toggle.menu.actor.height}`);
+	check(quickSettings.menu._grid.height <= 320,
+		`batch1 focus: expected compact adaptive height (mainGridH ${mainGridH}), got ${quickSettings.menu._grid.height}`);
 	await shoot('batch1-focus-page');
 	focus._toggle.menu.close(true);
-	await sleep(350);
+	await sleep(450);
+	check(!quickSettings.menu._grid.has_clip, 'batch1 focus: grid clip not restored after closing submenu');
 
 	quickSettings.menu.close();
 	await sleep(350);
