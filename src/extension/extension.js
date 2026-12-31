@@ -429,7 +429,7 @@ export default class GlassSurfacesExtension extends Extension {
 			|| (saving === 'battery' && this._onBattery)
 			|| (autoPowerSaver && this._powerSaverProfile);
 
-		if (!active) {
+		if (!active || saverStyle === 'full') {
 			return 'full';
 		}
 

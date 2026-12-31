@@ -442,9 +442,10 @@
       <choices>
         <choice value="crisp"/>
         <choice value="ultra"/>
+        <choice value="full"/>
       </choices>
       <default>'crisp'</default>
-      <summary>Power-saving glass level: crisp pre-blurred wallpaper or ultra-light flat CSS glass</summary>
+      <summary>Power-saving glass level: crisp pre-blurred wallpaper, ultra-light flat CSS glass, or full performance-mode visuals</summary>
     </key>
     <key name="notification-position" type="s">
       <choices>
