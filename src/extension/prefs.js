@@ -1385,7 +1385,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 		});
 		const scanRow = new Adw.ActionRow({
 			title: 'Scan nearby devices',
-			subtitle: 'Broadcast discovery & reconnect paired devices',
+			subtitle: 'Broadcast discovery &amp; reconnect paired devices',
 			activatable: true,
 		});
 
@@ -1427,7 +1427,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			} catch {
 				const offlineRow = new Adw.ActionRow({
 					title: 'Meniscus Link service is inactive',
-					subtitle: 'Turn on Meniscus Link above (or log out & back in after installing)',
+					subtitle: 'Turn on Meniscus Link above (or log out &amp; back in after installing)',
 				});
 
 				devicesGroup.add(offlineRow);

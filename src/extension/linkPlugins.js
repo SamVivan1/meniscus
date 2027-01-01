@@ -39,7 +39,7 @@ const QuickReplyDialog = GObject.registerClass(
 		_init(deviceName, appName, title, onSend) {
 			super._init({ styleClass: 'glass-link-reply-dialog' });
 
-			const box = new St.BoxLayout({ vertical: true, style_class: 'glass-link-reply-body' });
+			const box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, style_class: 'glass-link-reply-body' });
 
 			box.add_child(new St.Label({
 				text: appName ? `${appName} · ${deviceName}` : deviceName,

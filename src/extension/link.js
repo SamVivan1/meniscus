@@ -294,14 +294,19 @@ export class MeniscusLink {
 			return;
 		}
 
-		this._buildUI();
-		this._settings.connectObject(
-			'changed::link-panel-pill', () => this._syncPillVisibility(),
-			'changed::link-clipboard-send', () => this._scheduleRefresh(),
-			'changed::link-notifications', () => this._scheduleRefresh(),
-			'changed::link-remote-input', () => this._scheduleRefresh(),
-			this
-		);
+		try {
+			this._buildUI();
+			this._settings.connectObject(
+				'changed::link-panel-pill', () => this._syncPillVisibility(),
+				'changed::link-clipboard-send', () => this._scheduleRefresh(),
+				'changed::link-notifications', () => this._scheduleRefresh(),
+				'changed::link-remote-input', () => this._scheduleRefresh(),
+				this
+			);
+		} catch (error) {
+			this.destroy();
+			throw error;
+		}
 	}
 
 	primaryConnectedDevice() {
@@ -398,6 +403,7 @@ export class MeniscusLink {
 			qs.menu.open();
 			this._toggle.menu.open();
 		});
+		Main.panel.statusArea['glass-surfaces-link']?.destroy();
 		Main.panel.addToStatusArea('glass-surfaces-link', this._pill, 0, 'right');
 
 		this._refreshUI();
@@ -455,7 +461,7 @@ export class MeniscusLink {
 			style_class: 'glass-link-device-item',
 		});
 
-		const card = new St.BoxLayout({ vertical: true, x_expand: true, style_class: 'glass-link-device-card' });
+		const card = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true, style_class: 'glass-link-device-card' });
 
 		// Header row: icon + name + status pills.
 		const header = new St.BoxLayout({ x_expand: true, style_class: 'glass-link-device-header' });
@@ -467,7 +473,7 @@ export class MeniscusLink {
 			y_align: Clutter.ActorAlign.CENTER,
 		}));
 
-		const nameCol = new St.BoxLayout({ vertical: true, x_expand: true, y_align: Clutter.ActorAlign.CENTER });
+		const nameCol = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, x_expand: true, y_align: Clutter.ActorAlign.CENTER });
 
 		nameCol.add_child(new St.Label({ text: dev.name, style_class: 'glass-link-device-name' }));
 
