@@ -19,6 +19,7 @@ import { SwitcherList, SwitcherPopup } from 'resource:///org/gnome/shell/ui/swit
 import { WindowPreview } from 'resource:///org/gnome/shell/ui/windowPreview.js';
 import { WorkspaceSwitcherPopup } from 'resource:///org/gnome/shell/ui/workspaceSwitcherPopup.js';
 
+import { inwardPull } from './dimpleData.js';
 import { Glides } from './glide.js';
 import { rubber } from './liquid.js';
 import { Jelly, motionAllowed } from './motion.js';
@@ -71,6 +72,7 @@ export class KineticMotion {
 		// Actor -> its jelly. Those that a pane of glass made stay with the pane.
 		this._jellies = new Map();
 		this._borrowed = new Set();
+		this._depressed = new Set();
 		this._pressed = null;
 		this._injections = new InjectionManager();
 
@@ -148,6 +150,7 @@ export class KineticMotion {
 			jelly.stop();
 		});
 		this._borrowed.clear();
+		this._releaseDepressed();
 		this._pressed = null;
 	}
 
@@ -233,10 +236,64 @@ export class KineticMotion {
 		}
 	}
 
+	/** Neighbours lean inward and sink subtly toward the pressed control like taut cloth or water. */
+	_depressNeighbours(control) {
+		if (!perf.allowRipples()) {
+			return;
+		}
+
+		const [x, y] = middle(control);
+
+		for (const actor of this._neighbours(control)) {
+			if (actor === control) {
+				continue;
+			}
+
+			const [ax, ay] = middle(actor);
+			const { leanX, leanY, sink } = inwardPull(ax - x, ay - y, REACH, this.scale);
+
+			if (!leanX && !leanY && !sink) {
+				continue;
+			}
+
+			const jelly = this.jelly(actor);
+
+			if (!jelly) {
+				continue;
+			}
+
+			jelly.tune(380, 0.72);
+			jelly.lean(leanX, leanY);
+			jelly.hold(sink, sink);
+
+			if (!this._depressed.has(actor)) {
+				this._depressed.add(actor);
+				actor.connectObject('destroy', () => this._depressed.delete(actor), this._depressed);
+			}
+		}
+	}
+
+	_releaseDepressed() {
+		for (const actor of this._depressed) {
+			actor.disconnectObject(this._depressed);
+
+			const jelly = Jelly.of(actor);
+
+			if (jelly) {
+				jelly.tune(340, 0.58);
+				jelly.lean(0, 0);
+				jelly.hold(0, 0);
+			}
+		}
+
+		this._depressed.clear();
+	}
+
 	release() {
 		const control = this._pressed;
 
 		this._pressed = null;
+		this._releaseDepressed();
 
 		if (!control) {
 			return;
@@ -248,8 +305,7 @@ export class KineticMotion {
 		jelly?.lean(0, 0);
 
 		if (!sliderOf(control)) {
-			jelly?.push(45 * this.scale, 35 * this.scale);
-			this.ripple(control, 50);
+			jelly?.push(32 * this.scale, 24 * this.scale);
 		}
 	}
 
@@ -463,7 +519,7 @@ export class KineticMotion {
 		this._pressed = control;
 		jelly.tune(480, 0.55);
 		this._follow(event);
-		this.ripple(control, 80);
+		this._depressNeighbours(control);
 	}
 
 	_follow(event) {

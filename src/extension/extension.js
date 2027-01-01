@@ -22,6 +22,7 @@ import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { Melt } from './capsule.js';
 import { FolderDepth } from './depth.js';
+import { WindowDimple } from './dimple.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
 import { MagicLamp } from './lamp.js';
@@ -221,7 +222,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 			motion.strength = this._settings.get_int('motion-strength') / 100;
 			this._syncWindows();
-			this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion()];
+			this._motions = [new KineticMotion(this._settings.get_boolean('waterfall')), new WindowMotion(), new WindowDimple()];
 
 			if (this._settings.get_boolean('window-pop')) {
 				this._motions.push(new WindowPop(this._docks[0]?.outward ?? [0, 0]));
