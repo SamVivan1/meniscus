@@ -17,7 +17,6 @@ import { SwitcherList } from 'resource:///org/gnome/shell/ui/switcherPopup.js';
 import { WorkspaceAnimationController } from 'resource:///org/gnome/shell/ui/workspaceAnimation.js';
 import { WorkspaceBackground } from 'resource:///org/gnome/shell/ui/workspace.js';
 
-import { AmbientWallpaper, ambientView } from './ambient.js';
 import { AppStyle, makeSolid } from './apps.js';
 import { BlurredWallpaper, PanelBlur } from './blur.js';
 import { Melt } from './capsule.js';
@@ -26,7 +25,7 @@ import { WindowDimple } from './dimple.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
 import { MagicLamp } from './lamp.js';
-import { Modules } from './modules.js';
+import { INDEPENDENT_MODULE_KEYS, Modules } from './modules.js';
 import { WindowMotion, motion } from './motion.js';
 import { PanelGlass } from './pills.js';
 import { GlassPane, setFrugalBackdrop } from './pane.js';
@@ -57,6 +56,12 @@ const LIVE_KEYS = [
 ];
 // Temporarily disabled while the ambient wallpaper effect is being reworked.
 const AMBIENT_WALLPAPER_ENABLED = false;
+
+const TILING_KEYBINDING_KEYS = new Set([
+	'tiling-left', 'tiling-right', 'tiling-up', 'tiling-down', 'tiling-center',
+	'tiling-top-left', 'tiling-top-right', 'tiling-bottom-left', 'tiling-bottom-right',
+	'tiling-top-half', 'tiling-bottom-half',
+]);
 
 // Icons behind an open folder must not compete with the ones in it.
 const FOLDER_BLUR = 40;
@@ -115,12 +120,29 @@ export default class GlassSurfacesExtension extends Extension {
 		// target actor -> GlassPane
 		this._panes = new Map();
 		this._injections = new InjectionManager();
+		this._syncToken = 0;
 		this._settings = this.getSettings();
 		this._settings.connectObject('changed', (_settings, key) => {
 			if (key === 'adaptive-smoothness') {
 				perf.enabled = this._settings.get_boolean('adaptive-smoothness');
 			} else if (key === 'ambient-motion') {
 				this._ambient?.refresh();
+			} else if (key === 'motion-strength') {
+				motion.strength = this._settings.get_int('motion-strength') / 100;
+			} else if (key === 'hide-workspaces') {
+				this._syncActivities();
+			} else if (key === 'follow-style') {
+				this._syncStyleFollower();
+			} else if (key === 'save-power' || key === 'auto-power-saver' || key === 'power-saver-mode') {
+				this._applyPowerMode(true);
+			} else if (INDEPENDENT_MODULE_KEYS.has(key)) {
+				if (!this._locked) {
+					this._modules?.reconcile(key);
+				}
+			} else if (TILING_KEYBINDING_KEYS.has(key)) {
+				if (!this._locked) {
+					this._modules?.reload('show-tiling');
+				}
 			} else if (!LIVE_KEYS.includes(key)) {
 				this._sync();
 			}
@@ -170,6 +192,7 @@ export default class GlassSurfacesExtension extends Extension {
 		this._powerProfiles = null;
 		this._focusFrugal = false;
 		perf.powerMode = 'full';
+		this._syncToken = (this._syncToken ?? 0) + 1;
 		this._clear();
 		this._injections = null;
 		this._settings.disconnectObject(this);
@@ -216,9 +239,7 @@ export default class GlassSurfacesExtension extends Extension {
 				this._attachAll();
 			}
 
-			if (this._settings.get_boolean('follow-style')) {
-				this._style = new StyleFollower();
-			}
+			this._syncStyleFollower();
 
 			motion.strength = this._settings.get_int('motion-strength') / 100;
 			this._syncWindows();
@@ -273,16 +294,36 @@ export default class GlassSurfacesExtension extends Extension {
 				openPrefs: () => Main.extensionManager.openExtensionPrefs(this.uuid, '', {}),
 			});
 
-			const { activities } = Main.panel.statusArea;
+			this._syncActivities();
+		} finally {
+			this._syncing = false;
+		}
+	}
 
-			// Whoever wants nothing but glass keeps the top bar of GNOME.
-			// Not its container, which the Shell shows again by itself.
-			if (activities?.visible && this._modules.inBar && this._settings.get_boolean('hide-workspaces')) {
+	_syncStyleFollower() {
+		if (this._settings.get_boolean('follow-style')) {
+			if (!this._style && !this._locked) {
+				this._style = new StyleFollower();
+			}
+		} else {
+			this._style?.destroy();
+			this._style = null;
+		}
+	}
+
+	_syncActivities() {
+		const { activities } = Main.panel.statusArea;
+
+		// Whoever wants nothing but glass keeps the top bar of GNOME.
+		// Not its container, which the Shell shows again by itself.
+		if (!this._locked && this._modules?.inBar && this._settings.get_boolean('hide-workspaces')) {
+			if (activities?.visible) {
 				activities.hide();
 				this._activities = activities;
 			}
-		} finally {
-			this._syncing = false;
+		} else {
+			this._activities?.show();
+			this._activities = null;
 		}
 	}
 
@@ -475,26 +516,35 @@ export default class GlassSurfacesExtension extends Extension {
 			return;
 		}
 
-		try {
-			const extension = this;
+		const token = this._syncToken;
+		const extension = this;
 
-			this._ambient = new AmbientWallpaper(this._settings, {
-				battery: this._onBattery,
-				glassOpen: () => this._glassOpen(),
-			});
-			this._injections.overrideMethod(WorkspaceBackground.prototype, '_init', original => function (...args) {
-				original.apply(this, args);
-				try {
-					ambientView.attachWorkspace(this, args[0]);
-				} catch (error) {
-					console.warn(`${extension.uuid}: no wallpaper in the overview: ${error.message}`);
-				}
-			});
-		} catch (error) {
-			this._ambient?.destroy();
-			this._ambient = null;
-			console.warn(`${this.uuid}: no ambient wallpaper: ${error.message}`);
-		}
+		import('./ambient.js').then(({ AmbientWallpaper, ambientView }) => {
+			if (token !== extension._syncToken || !extension._settings || !extension._injections) {
+				return;
+			}
+
+			try {
+				extension._ambient = new AmbientWallpaper(extension._settings, {
+					battery: extension._onBattery,
+					glassOpen: () => extension._glassOpen(),
+				});
+				extension._injections.overrideMethod(WorkspaceBackground.prototype, '_init', original => function (...args) {
+					original.apply(this, args);
+					try {
+						ambientView.attachWorkspace(this, args[0]);
+					} catch (error) {
+						console.warn(`${extension.uuid}: no wallpaper in the overview: ${error.message}`);
+					}
+				});
+			} catch (error) {
+				extension._ambient?.destroy();
+				extension._ambient = null;
+				console.warn(`${extension.uuid}: no ambient wallpaper: ${error.message}`);
+			}
+		}).catch(error => {
+			console.warn(`${extension.uuid}: no ambient wallpaper: ${error.message}`);
+		});
 	}
 
 	/** Menus and other temporary glass; the dock is always on the desktop and never stops the wallpaper. */
@@ -532,6 +582,7 @@ export default class GlassSurfacesExtension extends Extension {
 			}
 		};
 
+		this._syncToken = (this._syncToken ?? 0) + 1;
 		safe(() => this._ambient?.destroy());
 		this._ambient = null;
 		safe(() => this._modules?.destroy());

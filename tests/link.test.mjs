@@ -7,9 +7,12 @@ import {
 	SPECIAL_KEY_TO_KEYVAL,
 	batteryIconName,
 	deviceIconName,
+	extractMatchingKnownHostPorts,
 	findSingleUrl,
 	formatBytes,
 	formatVerificationKey,
+	isPinnedCertValid,
+	isSafeAutoOpenUrl,
 	networkTypeLabel,
 	normalizeLocalPath,
 	packetHasPayload,
@@ -171,4 +174,49 @@ test('parseTrustedStore and serializeTrustedStore persist only valid paired entr
 	assert.equal(Object.keys(store).length, 1);
 	assert.equal(store[id].paired, true);
 	assert.equal(store[id].certPem, fakePem);
+});
+
+test('isSafeAutoOpenUrl permits only clean http/https URLs', () => {
+	assert.equal(isSafeAutoOpenUrl('https://example.com/path?a=1'), true);
+	assert.equal(isSafeAutoOpenUrl('  http://localhost:8080/test  '), true);
+	assert.equal(isSafeAutoOpenUrl('HTTPS://github.com/SamVivan1/meniscus'), true);
+	assert.equal(isSafeAutoOpenUrl('file:///etc/passwd'), false);
+	assert.equal(isSafeAutoOpenUrl('javascript:alert(1)'), false);
+	assert.equal(isSafeAutoOpenUrl('mailto:user@example.com'), false);
+	assert.equal(isSafeAutoOpenUrl('steam://run/440'), false);
+	assert.equal(isSafeAutoOpenUrl('https://example.com/bad path'), false);
+	assert.equal(isSafeAutoOpenUrl('https://example.com\nfoo'), false);
+	assert.equal(isSafeAutoOpenUrl(''), false);
+	assert.equal(isSafeAutoOpenUrl(null), false);
+});
+
+test('isPinnedCertValid enforces pinned certificate and rejects null peerCert', () => {
+	const paired = { paired: true, certPem: 'PINNED_PEM' };
+
+	assert.equal(isPinnedCertValid(paired, null, () => true), false);
+	assert.equal(isPinnedCertValid(paired, undefined, () => true), false);
+	assert.equal(isPinnedCertValid(paired, 'OTHER_PEM', (a, b) => a === b), false);
+	assert.equal(isPinnedCertValid(paired, 'PINNED_PEM', (a, b) => a === b), true);
+	assert.equal(isPinnedCertValid(paired, 'PINNED_PEM', () => {
+		throw new Error('boom');
+	}), false);
+	assert.equal(isPinnedCertValid({ paired: false, certPem: '' }, null, () => false), true);
+	assert.equal(isPinnedCertValid({ paired: true, certPem: '' }, null, () => false), true);
+});
+
+test('extractMatchingKnownHostPorts returns only matching ports for target host', () => {
+	const knownHosts = [
+		'# comment line',
+		'[192.168.1.10]:1739 ssh-ed25519 AAAA',
+		'[192.168.1.10]:1742,[192.168.1.10]:1742 ssh-rsa BBBB',
+		'[192.168.1.10]:1800 ssh-ed25519 CCCC',
+		'[192.168.1.10]:2222 ssh-ed25519 DDDD',
+		'[192.168.1.99]:1740 ssh-ed25519 EEEE',
+		'|1|hashed|value ssh-ed25519 FFFF',
+	].join('\n');
+
+	assert.deepEqual(extractMatchingKnownHostPorts(knownHosts, '192.168.1.10', 1739, 1764, 2222), [1739, 1742, 2222]);
+	assert.deepEqual(extractMatchingKnownHostPorts(knownHosts, '192.168.1.10', 1739, 1764, 0), [1739, 1742]);
+	assert.deepEqual(extractMatchingKnownHostPorts(knownHosts, '10.0.0.1'), []);
+	assert.deepEqual(extractMatchingKnownHostPorts('', '192.168.1.10'), []);
 });

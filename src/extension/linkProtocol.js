@@ -17,6 +17,7 @@ import {
 	TRANSFER_MAX,
 	TRANSFER_MIN,
 	formatVerificationKey,
+	isPinnedCertValid,
 	normalizeLocalPath,
 	packetHasPayload,
 	parseAddress,
@@ -1060,17 +1061,11 @@ export class LinkEngine {
 	}
 
 	_verifyPinnedCert(dev, peerCert) {
-		if (!dev || !dev.paired || !dev.certPem) {
-			return true;
-		}
+		return isPinnedCertValid(dev, peerCert, (pem, cert) => {
+			const pinned = Gio.TlsCertificate.new_from_pem(pem, -1);
 
-		try {
-			const pinned = Gio.TlsCertificate.new_from_pem(dev.certPem, -1);
-
-			return pinned.is_same(peerCert);
-		} catch {
-			return false;
-		}
+			return pinned.is_same(cert);
+		});
 	}
 
 	async _wrapTlsClient(connection, cancellable) {
@@ -1254,9 +1249,12 @@ export class LinkEngine {
 
 		const peerCert = tls.get_peer_certificate?.() ?? null;
 
-		if (dev.paired && peerCert && !this._verifyPinnedCert(dev, peerCert)) {
-			this._onError(`Certificate mismatch for ${dev.name}; resetting pairing`);
+		if (dev.paired && (!peerCert || !this._verifyPinnedCert(dev, peerCert))) {
+			this._onError(`Certificate verification failed for ${dev.name}; rejecting connection and resetting pairing`);
 			this._setPaired(dev, false, null);
+			connCancellable?.cancel();
+			closeStream(tls);
+			return;
 		}
 
 		// Replace any stale connection cleanly.

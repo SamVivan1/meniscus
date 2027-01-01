@@ -680,3 +680,109 @@ export function formatBytes(bytes) {
 
 	return idx === 0 ? `${Math.round(value)} B` : `${value.toFixed(1)} ${units[idx]}`;
 }
+
+/**
+ * Allows automatic launching only for safe web URLs (http/https) without control or whitespace characters.
+ * @param {unknown} raw
+ * @returns {boolean}
+ */
+export function isSafeAutoOpenUrl(raw) {
+	if (typeof raw !== 'string') {
+		return false;
+	}
+
+	const trimmed = raw.trim();
+
+	if (!trimmed || /[\s\u0000-\u001f\u007f]/.test(trimmed)) {
+		return false;
+	}
+
+	if (!/^https?:\/\//i.test(trimmed)) {
+		return false;
+	}
+
+	try {
+		const url = new URL(trimmed);
+
+		return (url.protocol === 'http:' || url.protocol === 'https:') && Boolean(url.hostname);
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Validates a peer TLS certificate against a paired device's pinned PEM certificate.
+ * Rejects missing certificates when paired with a pinned PEM.
+ * @param {?{ paired?: boolean, certPem?: string }} dev
+ * @param {unknown} peerCert
+ * @param {(pinnedPem: string, cert: unknown) => boolean} compareFn
+ * @returns {boolean}
+ */
+export function isPinnedCertValid(dev, peerCert, compareFn) {
+	if (!dev || !dev.paired || !dev.certPem) {
+		return true;
+	}
+
+	if (!peerCert) {
+		return false;
+	}
+
+	try {
+		return Boolean(compareFn(dev.certPem, peerCert));
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * Returns deduplicated ports in known_hosts matching `[host]:port` within [minPort, maxPort]
+ * (or matching `preferredPort`).
+ * @param {unknown} knownHostsText
+ * @param {string} host
+ * @param {number} [minPort=1739]
+ * @param {number} [maxPort=1764]
+ * @param {number} [preferredPort=0]
+ * @returns {number[]}
+ */
+export function extractMatchingKnownHostPorts(knownHostsText, host, minPort = 1739, maxPort = 1764, preferredPort = 0) {
+	if (typeof knownHostsText !== 'string' || !knownHostsText || !host) {
+		return [];
+	}
+
+	const prefix = `[${host}]:`;
+	const ports = new Set();
+
+	for (const rawLine of knownHostsText.split(/\r?\n/)) {
+		const line = rawLine.trim();
+
+		if (!line || line.startsWith('#') || line.startsWith('@')) {
+			continue;
+		}
+
+		const firstField = line.split(/\s+/, 1)[0];
+
+		if (!firstField) {
+			continue;
+		}
+
+		for (const token of firstField.split(',')) {
+			if (!token.startsWith(prefix)) {
+				continue;
+			}
+
+			const portStr = token.slice(prefix.length);
+
+			if (!/^\d+$/.test(portStr)) {
+				continue;
+			}
+
+			const port = Number(portStr);
+
+			if ((port >= minPort && port <= maxPort) || (preferredPort > 0 && port === preferredPort)) {
+				ports.add(port);
+			}
+		}
+	}
+
+	return [...ports];
+}

@@ -58,8 +58,8 @@ Now start the installer in a terminal, as yourself and without `sudo`:
 2. **Pick a style**: dark or light. The installer shows it right away.
 3. **How much do you want?** What you leave out is not loaded and costs nothing, and you can change it later in the settings.
    - *Just glass*: glass, blur and motion, next to the dock you have.
-   - *Essentials*: also the dock, what is playing, and a tray for apps in the background.
-   - *Everything*: also vitals, the logo menu and *Keep Awake*.
+   - *Essentials*: also the dock, what is playing, a tray for apps in the background, and Meniscus Link.
+   - *Everything*: all 14 modules (including Dynamic Island, Spotlight, Tiling Assistant, Screenshot Tools, App Mixer, Focus Mode, Bartender, Panel Gestures, vitals, the logo menu, and *Keep Awake*).
    - *Let me pick*: a switch for each of them.
    - *Keep what I have*, when you update: nothing new appears.
 4. **What should it do?**
@@ -84,7 +84,7 @@ Or `light`. This only copies the files; your apps look the same as before. To sa
 ./settings.py on dark
 ```
 
-Add `--parts essentials` to choose how much you want (`glass`, `everything`, or a list such as `dock,media,vitals`), `--keep-others` to leave extensions on that do the same, and `--font` for SF Pro Display. Then log out and back in.
+Add `--parts essentials` to choose how much you want (`glass`, `everything`, or a list such as `dock,media,vitals,spotlight,tiling,link`), `--glass-style mac` (or `clear`), `--keep-others` to leave extensions on that do the same, and `--font` for SF Pro Display. Then log out and back in.
 
 ### In another account first
 
@@ -112,21 +112,30 @@ Add `on everything` for every part of the top bar as well. Log that account out 
 
 A number on an icon counts the notifications of that app.
 
-### Top bar
+### Top bar and desktop modules
 
-Everything in the top bar sits in a pill of glass. The parts below are off until you choose them, in the installer or in the settings. A click on any of them opens its card.
+Everything in the top bar sits in a pill of glass. The 14 modules below are off by default (except the dock) and lazy-loaded only when enabled, so turning a module off costs nothing. A click on any top bar pill opens its card.
 
-Once you use one of them, the button with the workspaces makes way. The Super key still opens the overview, and *Hide the workspace button* in the settings brings it back.
+Once you use one of the bar modules, the button with the workspaces makes way. The Super key still opens the overview, and *Hide the workspace button* in the settings brings it back.
 
 | Part | What it does |
 | --- | --- |
 | **Now playing** | The bars follow what the computer plays, with `pw-record` of PipeWire: never the microphone, and only while they are on screen. Previous, play and next appear below the pointer, and scrolling changes the volume. The card has the position, shuffle, repeat, the output and lyrics. It is on the lock screen too, and takes the place of the players in the panel of the clock |
+| **Dynamic Island** | Live pill around the clock for Bluetooth, power, drive, and audio events, OSDs, privacy dots, timers, notifications, and a quick-share shelf |
+| **Bartender** | Collapses extra third-party top bar icons behind an expanding glass pill with optional auto-hide |
 | **Background apps** | Click an icon to open its app, right-click for its menu. In the card, drag icons to sort them, or to the top to keep them in the top bar |
 | **Vitals** | Processor, graphics, memory, temperature, fans, network, storage, battery, voltage and system. Click a tile for all of its sensors, and a sensor to pin it to the top bar |
 | **Logo menu** | Settings, recent files, force quit and power. Your logo stays on the lock screen |
 | **Keep Awake** | A button in Quick Settings that keeps the screen on. A cup in the top bar reminds you |
+| **App Mixer** | Per-application volume controls inside the Quick Settings Sound Output drill-down page |
+| **Focus Mode** | Quick Settings focus profiles to mute notifications, hide badges, or enable frugal glass |
+| **Meniscus Link** | Built-in KDE Connect v7/v8 companion over your local network with pinned TLS, clipboard sync, file/URL sharing, notifications, remote input, media/volume control, SFTP mounting, and Nautilus menu integration |
+| **Spotlight** | Command palette launcher for apps, windows, math, units, colors, dates, emoji, clipboard history, files, snippets, web bangs, and shell commands |
+| **Screenshot Tools** | Floating glass HUD for recent captures with quick copy, edit, open, and pinned overlays |
+| **Tiling Assistant** | Edge snapping and keyboard tiling (halves, quarters, portrait top/bottom splits, synced neighbor resize, gaps, and layout picker) |
+| **Panel Gestures** | Scroll and gesture shortcuts on the top bar |
 
-Two things ask the internet, and both are off until you turn them on: *Lyrics from the internet* sends the title, artist, album and length to lrclib.net, and *Public address* asks api.ipify.org. Lyrics that come with the player or lie next to the file as `.lrc` need neither.
+Two things ask the internet, and both are off until you turn them on: *Lyrics from the internet* sends the title, artist, album and length to lrclib.net, and *Public address* asks api.ipify.org. Lyrics that come with the player or lie next to the file as `.lrc` need neither. When **Meniscus Link** is enabled, it communicates strictly over your local network using pinned TLS certificates.
 
 ### Notifications
 
@@ -136,9 +145,11 @@ Click the clock. Notifications of one app lie in a stack: click it to deal them 
 
 Switch with *Dark Style* in Quick Settings. Everything follows at once: the Shell, libadwaita apps and older ones. A theme that you picked elsewhere stays as it is.
 
-### Saving power
+### Saving power and glass style
 
-*Save power* in the settings can show only the blurred wallpaper through window glass, without the windows behind them. That asks less of the graphics card. It is off by default; choose *On battery* to do it whenever the charger is out, or *Always*.
+*Glass style* picks between `clear` (fully transparent glass windows) and `mac` (clear floating chrome and sidebars with solid app content).
+
+*Save power* in the settings can show only the blurred wallpaper through window glass, without the windows behind them. That asks less of the graphics card. It is off by default; choose *On battery* to do it whenever the charger is out, or *Always*. You can also let Meniscus follow GNOME Power Saver automatically (`auto-power-saver`) with `power-saver-mode` set to `full`, `saver`, or `ultra`.
 
 ### Less motion
 

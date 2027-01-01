@@ -19,7 +19,9 @@ import {
 	SPECIAL_KEY_TO_KEYVAL,
 	batteryIconName,
 	deviceIconName,
+	extractMatchingKnownHostPorts,
 	findSingleUrl,
+	isSafeAutoOpenUrl,
 	parseCommandsJson,
 	sanitizeFilename,
 	uniqueFilePath,
@@ -732,7 +734,7 @@ export class LinkPlugins {
 			? url.trim()
 			: findSingleUrl(text);
 
-		if (targetUrl && this._settings?.get_boolean('link-auto-open-urls')) {
+		if (targetUrl && isSafeAutoOpenUrl(targetUrl) && this._settings?.get_boolean('link-auto-open-urls')) {
 			openUri(targetUrl);
 			this._notify(dev, {
 				id: `url-${Date.now()}`,
@@ -1077,7 +1079,7 @@ export class LinkPlugins {
 				return;
 			}
 
-			this._removeStaleHostKeys(dev.host);
+			this._removeStaleHostKeys(dev.host, Number(body.port) || 0);
 			this._notify(dev, {
 				id: 'sftp-fail',
 				title: `Could not mount ${dev.name}`,
@@ -1107,14 +1109,33 @@ export class LinkPlugins {
 		} catch {}
 	}
 
-	async _removeStaleHostKeys(host) {
+	async _removeStaleHostKeys(host, failedPort = 0) {
 		const bin = GLib.find_program_in_path('ssh-keygen');
 
 		if (!bin || !host) {
 			return;
 		}
 
-		for (let port = 1739; port <= 1764; port++) {
+		const knownHostsPath = GLib.build_filenamev([GLib.get_home_dir(), '.ssh', 'known_hosts']);
+		let ports = [];
+
+		if (GLib.file_test(knownHostsPath, GLib.FileTest.EXISTS)) {
+			try {
+				const [ok, bytes] = GLib.file_get_contents(knownHostsPath);
+
+				if (ok && bytes) {
+					const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
+
+					ports = extractMatchingKnownHostPorts(text, host, 1739, 1764, failedPort);
+				}
+			} catch {}
+		}
+
+		if (ports.length === 0 && Number.isInteger(failedPort) && failedPort >= 1 && failedPort <= 65535) {
+			ports = [failedPort];
+		}
+
+		for (const port of ports) {
 			try {
 				const proc = new Gio.Subprocess({
 					argv: [bin, '-R', `[${host}]:${port}`],

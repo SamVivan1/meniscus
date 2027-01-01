@@ -4,7 +4,7 @@
 Usage: settings.py on dark|light [--parts LIST] [--glass-style clear|mac] [--keep-others] [--font]
        settings.py off
 
---parts takes glass, essentials, everything, or a list of dock, media, island, tray, vitals, logo, awake, mixer, focus, bartender and spotlight, such as dock,media.
+--parts takes glass, essentials, everything, or a list of dock, media, island, tray, vitals, logo, awake, mixer, focus, bartender, spotlight, screenshot, tiling and link, such as dock,media.
 Without it everything stays as it is in the settings of the extension.
 --keep-others leaves extensions on that do the same as the chosen parts, such as another dock.
 --font makes SF Pro Display the font of the system, if it is installed. The wizard always asks for it.

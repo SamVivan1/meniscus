@@ -91,7 +91,19 @@ done
 
 mkdir -p "$out/icons"
 python3 "$root/tools/build-icons.py" "$root/src/icons" "$out/icons"
-cp -r "$root/src/extension" "$out/extension"
+mkdir -p "$out/extension"
+if command -v git >/dev/null && git -C "$root" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  # Package only tracked extension files so local temp folders (e.g. assets_tmp_*) never leak into the zip.
+  (
+    cd "$root/src/extension"
+    git -C "$root" ls-files -z -- src/extension \
+      | sed -z 's|^src/extension/||' \
+      | tar --null -T - -cf -
+  ) | tar -xf - -C "$out/extension"
+else
+  cp -r "$root/src/extension/." "$out/extension/"
+  find "$out/extension" \( -name 'assets_tmp_*' -o -name '__pycache__' -o -name '*.pyc' -o -name '.DS_Store' \) -exec rm -rf {} +
+fi
 glib-compile-schemas --strict "$out/extension/schemas"
 (cd "$out/extension" && zip -qr "$out/glass-surfaces@samvivan.shell-extension.zip" .)
 echo "Built in $out"
