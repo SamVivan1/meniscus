@@ -1,0 +1,278 @@
+// Pure-CSS Meniscus Liquid Glass styling for GDM (where Shell extensions cannot run).
+// Uses translucent frosted gradients, luminous specular rims, and soft shadows.
+
+$gdm_glass_rim: rgba(white, 0.2);
+$gdm_glass_sheen: rgba(white, 0.34);
+$gdm_glass_shadow: 0 18px 48px rgba(black, 0.48);
+
+@mixin gdm_glass_surface($start: rgba(24, 27, 36, 0.72), $end: rgba(14, 16, 24, 0.62)) {
+  background-color: transparent !important;
+  background-gradient-direction: vertical !important;
+  background-gradient-start: $start !important;
+  background-gradient-end: $end !important;
+  border: 1px solid $gdm_glass_rim !important;
+  box-shadow: inset 0 1px 1px 0 $gdm_glass_sheen !important;
+}
+
+@mixin gdm_pane_control($start: rgba(white, 0.18), $end: rgba(white, 0.08)) {
+  background-color: transparent !important;
+  background-gradient-direction: vertical !important;
+  background-gradient-start: $start !important;
+  background-gradient-end: $end !important;
+  border: 1px solid rgba(white, 0.22) !important;
+  box-shadow: inset 0 1px 1px 0 rgba(white, 0.34) !important;
+  color: #ffffff;
+}
+
+@mixin gdm_pane_checked($clear: 0) {
+  background-color: transparent !important;
+  background-gradient-direction: vertical !important;
+  background-gradient-start: st-transparentize($primary_color, 0.34 + $clear) !important;
+  background-gradient-end: st-transparentize($primary_color, 0.58 + $clear) !important;
+  border: 1px solid st-transparentize(st-lighten($primary_color, 26%), 0.36) !important;
+  box-shadow: inset 0 1px 1px 0 rgba(white, 0.5) !important;
+  color: #ffffff !important;
+}
+
+// Blurred & subtly vignetted Meniscus wallpaper bundled in gdm-theme.gresource.
+#lockDialogGroup {
+  background-color: #0e1118;
+  background-image: url("resource:///org/gnome/shell/theme/background.jpg");
+  background-size: cover;
+}
+
+// Arrowless popovers matching Meniscus desktop
+.popup-menu-boxpointer {
+  -arrow-rise: 0 !important;
+  -arrow-border-width: 0 !important;
+  -arrow-background-color: transparent !important;
+  -arrow-border-color: transparent !important;
+}
+
+.popup-menu-content {
+  @include gdm_glass_surface(rgba(26, 30, 42, 0.74), rgba(14, 16, 26, 0.64));
+  border-radius: 30px !important;
+  padding: 10px !important;
+  color: #ffffff;
+}
+
+.popup-menu-item {
+  border-radius: 16px;
+  color: #ffffff;
+
+  &:hover, &:focus, &:selected {
+    background-color: rgba(white, 0.16) !important;
+    color: #ffffff !important;
+  }
+
+  &:active {
+    background-color: rgba(white, 0.24) !important;
+    color: #ffffff !important;
+  }
+}
+
+.popup-sub-menu {
+  background-color: rgba(white, 0.08) !important;
+  border-radius: 18px;
+}
+
+.popup-separator-menu-item .popup-separator-menu-item-separator {
+  background-color: rgba(white, 0.14);
+}
+
+// Quick Settings card & controls
+.quick-settings {
+  @include gdm_glass_surface(rgba(26, 30, 42, 0.76), rgba(14, 16, 26, 0.66));
+  border-radius: $glass_radius !important;
+  color: #ffffff;
+
+  .quick-toggle,
+  .quick-toggle-has-menu,
+  .quick-slider,
+  .quick-settings-system-item .icon-button {
+    @include gdm_pane_control;
+
+    &:hover {
+      @include gdm_pane_control(rgba(white, 0.26), rgba(white, 0.13));
+    }
+
+    &:focus {
+      border-color: st-transparentize(st-lighten($primary_color, 24%), 0.25) !important;
+    }
+
+    &:active {
+      @include gdm_pane_control(rgba(white, 0.12), rgba(white, 0.24));
+    }
+  }
+
+  .quick-toggle:checked {
+    @include gdm_pane_checked;
+
+    &:hover { @include gdm_pane_checked(-0.08); }
+    &:active { @include gdm_pane_checked(0.1); }
+  }
+
+  .quick-toggle-has-menu {
+    .quick-toggle {
+      &, &:hover, &:active, &:checked, &:checked:hover, &:checked:active {
+        background-color: transparent !important;
+        background-gradient-direction: none !important;
+        border-color: transparent !important;
+        box-shadow: none !important;
+        color: #ffffff !important;
+      }
+
+      .quick-toggle-icon {
+        @include gdm_pane_control(rgba(white, 0.2), rgba(white, 0.09));
+      }
+
+      &:hover .quick-toggle-icon {
+        @include gdm_pane_control(rgba(white, 0.28), rgba(white, 0.15));
+      }
+
+      &:checked .quick-toggle-icon {
+        @include gdm_pane_checked;
+      }
+    }
+
+    .quick-toggle-menu-button {
+      background-color: transparent !important;
+      background-gradient-direction: none !important;
+      border-color: transparent !important;
+      box-shadow: none !important;
+
+      &:hover, &:focus, &:active {
+        @include gdm_pane_control(rgba(white, 0.26), rgba(white, 0.12));
+      }
+    }
+  }
+
+  .quick-slider .icon-button {
+    background-color: transparent !important;
+    background-gradient-direction: none !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+
+    &:hover, &:focus {
+      @include gdm_pane_control(rgba(white, 0.24), rgba(white, 0.12));
+    }
+  }
+
+  .power-item:insensitive {
+    @include gdm_pane_control(rgba(white, 0.14), rgba(white, 0.06));
+    color: rgba(white, 0.55) !important;
+  }
+}
+
+.quick-toggle-menu {
+  @include gdm_glass_surface(rgba(30, 35, 48, 0.84), rgba(18, 21, 32, 0.76));
+  border-radius: 26px !important;
+  color: #ffffff !important;
+
+  .header .icon {
+    @include gdm_pane_control;
+
+    &.active {
+      @include gdm_pane_checked;
+    }
+  }
+
+  .icon-button, .button {
+    @include gdm_pane_control;
+
+    &:hover { @include gdm_pane_control(rgba(white, 0.26), rgba(white, 0.13)); }
+    &:checked { @include gdm_pane_checked; }
+  }
+}
+
+.toggle-switch:checked {
+  background-color: st-transparentize($primary_color, 0.4) !important;
+  border: 1px solid st-transparentize(st-lighten($primary_color, 24%), 0.38) !important;
+  box-shadow: inset 0 1px 0 rgba(white, 0.45) !important;
+}
+
+// Date menu / calendar popover in GDM top bar
+.datemenu-popover {
+  @include gdm_glass_surface(rgba(26, 30, 42, 0.76), rgba(14, 16, 26, 0.66));
+  border-radius: 34px !important;
+  color: #ffffff;
+
+  .calendar {
+    .calendar-month-label { color: #ffffff !important; }
+    .pager-button { color: #ffffff; }
+    .calendar-day-base { color: rgba(white, 0.88); }
+    .calendar-day-heading { color: rgba(white, 0.65); }
+    .calendar-other-month { color: rgba(white, 0.38); }
+    .calendar-today {
+      @include gdm_pane_checked;
+    }
+  }
+
+  .message,
+  .events-button,
+  .world-clocks-button,
+  .weather-button,
+  .message-list-clear-button,
+  .notification-button {
+    @include gdm_pane_control(rgba(white, 0.16), rgba(white, 0.07));
+    border-radius: 20px;
+
+    &:hover, &:focus {
+      @include gdm_pane_control(rgba(white, 0.24), rgba(white, 0.12));
+    }
+  }
+
+  .events-title,
+  .world-clocks-header,
+  .weather-header,
+  .message-list-placeholder {
+    color: rgba(white, 0.9);
+  }
+}
+
+// Modal dialogs (Restart / Power Off / Conflicting session)
+.modal-dialog {
+  @include gdm_glass_surface(rgba(28, 32, 44, 0.82), rgba(16, 19, 28, 0.74));
+  border-radius: 32px !important;
+  color: #ffffff;
+
+  .modal-dialog-button {
+    border-radius: $circular_radius;
+    @include gdm_pane_control(rgba(white, 0.18), rgba(white, 0.08));
+
+    &:hover, &:focus {
+      @include gdm_pane_control(rgba(white, 0.28), rgba(white, 0.14));
+    }
+
+    &:last-child,
+    &:default {
+      @include gdm_pane_checked;
+
+      &:hover, &:focus { @include gdm_pane_checked(-0.08); }
+    }
+  }
+}
+
+// OSD (volume / brightness)
+.osd-window {
+  @include gdm_glass_surface(rgba(26, 30, 42, 0.76), rgba(14, 16, 26, 0.66));
+  border-radius: $circular_radius !important;
+  color: #ffffff;
+}
+
+// Auth options popup menu
+.login-dialog-auth-menu-button-popup {
+  @include gdm_glass_surface(rgba(28, 32, 44, 0.84), rgba(16, 19, 28, 0.76));
+  border-radius: 26px !important;
+  color: #ffffff;
+}
+
+// Crisp text contrast on dark glass across GDM
+.calendar .calendar-day-base,
+.events-button .events-box .events-list .event-box .event-summary {
+  color: #ffffff;
+}
+
+.events-button .events-box .events-list .event-box .event-time {
+  color: rgba(white, 0.75);
+}

@@ -5,6 +5,9 @@ export const COMPACT_DURATION_MS = 3800;
 export const DISCONNECT_DURATION_MS = 2000;
 export const SHORT_DURATION_MS = 3000;
 export const OSD_DURATION_MS = 1400;
+export const FACE_ID_SCAN_TIMEOUT_MS = 8000;
+export const FACE_ID_MATCHED_DURATION_MS = 1100;
+export const FACE_ID_FAILED_DURATION_MS = 1800;
 export const NOTIFICATION_DURATION_MS = 4500;
 export const DEDUP_WINDOW_MS = 2500;
 export const BT_AUDIO_SUPPRESS_MS = 4000;
@@ -241,6 +244,72 @@ export function osdCategory(iconName = '', label = '') {
 		subtitle: 'Status',
 		iconName: icon || 'preferences-system-symbolic',
 	};
+}
+
+/** Maps an ir-hello daemon StateChanged event into a Dynamic Island alert payload. */
+export function faceIdEvent(state, { user = '', detail = '', similarity = 0, elapsedMs = 0 } = {}) {
+	if (state === 'scanning') {
+		return {
+			key: 'face-id',
+			category: 'face-id',
+			faceIdState: 'scanning',
+			state: 'connected',
+			title: 'Face ID',
+			subtitle: user ? `Verifying ${user}` : 'Looking for face…',
+			iconName: 'face-smile-symbolic',
+			badgeText: '',
+			tone: null,
+			durationMs: FACE_ID_SCAN_TIMEOUT_MS,
+			actions: [],
+			bypassGrace: true,
+		};
+	}
+
+	if (state === 'matched') {
+		const badgeText = Number.isFinite(elapsedMs) && elapsedMs > 0 && elapsedMs < 10000
+			? `${Math.round(elapsedMs)}ms`
+			: '';
+
+		return {
+			key: 'face-id',
+			category: 'face-id',
+			faceIdState: 'matched',
+			state: 'connected',
+			title: 'Unlocked',
+			subtitle: user ? `Face ID · ${user}` : 'Face ID · Verified',
+			iconName: 'emblem-ok-symbolic',
+			badgeText,
+			tone: 'good',
+			durationMs: FACE_ID_MATCHED_DURATION_MS,
+			actions: [],
+			bypassGrace: true,
+		};
+	}
+
+	if (state === 'failed') {
+		const title = detail === 'no_face'
+			? 'Look at camera'
+			: detail === 'camera_error'
+				? 'Camera busy'
+				: 'Use password';
+
+		return {
+			key: 'face-id',
+			category: 'face-id',
+			faceIdState: 'failed',
+			state: 'connected',
+			title,
+			subtitle: 'Face ID · Try again',
+			iconName: 'dialog-warning-symbolic',
+			badgeText: '',
+			tone: 'hot',
+			durationMs: FACE_ID_FAILED_DURATION_MS,
+			actions: [],
+			bypassGrace: true,
+		};
+	}
+
+	return null;
 }
 
 function uriBasename(uri) {
@@ -714,6 +783,7 @@ export class IslandQueue {
 			mac,
 			normName: normalizeName(title),
 			category,
+			faceIdState: typeof raw.faceIdState === 'string' ? raw.faceIdState : null,
 			state,
 			title,
 			subtitle: String(raw.subtitle ?? (state === 'disconnected' ? 'Disconnected' : 'Connected')),
@@ -729,7 +799,7 @@ export class IslandQueue {
 			persistent: Boolean(raw.persistent),
 			durationMs: Number.isFinite(raw.durationMs) && raw.durationMs > 0 ? raw.durationMs : defaultDuration,
 			actions: Array.isArray(raw.actions) ? raw.actions : [],
-			bypassGrace: Boolean(raw.bypassGrace || category === 'osd'),
+			bypassGrace: Boolean(raw.bypassGrace || category === 'osd' || category === 'face-id'),
 			isBluetoothAudio: Boolean(raw.isBluetoothAudio),
 		};
 	}
@@ -782,6 +852,34 @@ export class IslandQueue {
 
 		if (this.shouldSuppress(item, nowMs)) {
 			return { action: 'suppressed', item };
+		}
+
+		// Face ID updates preempt active transient alerts and update in place without queuing lag.
+		if (item.category === 'face-id') {
+			if (this.active?.category === 'face-id') {
+				Object.assign(this.active, {
+					faceIdState: item.faceIdState,
+					title: item.title,
+					subtitle: item.subtitle,
+					iconName: item.iconName,
+					badgeText: item.badgeText,
+					tone: item.tone,
+					durationMs: item.durationMs,
+					actions: item.actions,
+				});
+				return { action: 'update', item: this.active };
+			}
+
+			if (this.active && !this.active.persistent && this.active.category !== 'osd') {
+				this.pending.unshift(this.active);
+
+				if (this.pending.length > MAX_QUEUE) {
+					this.pending.pop();
+				}
+			}
+
+			this.active = item;
+			return { action: 'show', item };
 		}
 
 		// OSD updates always preempt cleanly and replace each other in place so key repeats never lag.

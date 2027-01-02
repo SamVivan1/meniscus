@@ -1,0 +1,6 @@
+{
+  "uuid": "lock-gdm-test@samvivan",
+  "name": "Lock & GDM Visual Test",
+  "description": "Isolated headless visual verification for Meniscus lock screen and GDM theme.",
+  "shell-version": ["51"]
+}

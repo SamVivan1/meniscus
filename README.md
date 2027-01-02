@@ -19,6 +19,7 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | | |
 | --- | --- |
 | **Glass everywhere** | Quick Settings, the panel of the clock, notifications, menus, dialogs, app folders, the Alt+Tab switcher and app windows blur and refract what is behind them |
+| **Lock screen & GDM** | Privacy-safe live liquid glass on the lock screen (strictly over the blurred wallpaper) and an optional standalone GDM 51 login screen theme (`./gdm.sh install`) |
 | **Liquid dock** | Rises from the bottom, left or right edge as a drop, on one monitor or on all, and a drop of glass follows your pointer |
 | **Top bar, if you want it** | What is playing with its lyrics, the icons of background apps, the vitals of your computer and a logo menu, in one glass style. When it gets crowded they shrink, so your battery stays readable |
 | **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
@@ -121,7 +122,7 @@ Once you use one of the bar modules, the button with the workspaces makes way. T
 | Part | What it does |
 | --- | --- |
 | **Now playing** | The bars follow what the computer plays, with `pw-record` of PipeWire: never the microphone, and only while they are on screen. Previous, play and next appear below the pointer, and scrolling changes the volume. The card has the position, shuffle, repeat, the output and lyrics. It is on the lock screen too, and takes the place of the players in the panel of the clock |
-| **Dynamic Island** | Live pill around the clock for Bluetooth, power, drive, and audio events, OSDs, privacy dots, timers, notifications, and a quick-share shelf |
+| **Dynamic Island** | Live pill around the clock for Bluetooth, power, drive, and audio events, OSDs, privacy dots, timers, notifications, a quick-share shelf, and IR Face ID (`ir-hello`) animations for `sudo`, Polkit, and the lock screen |
 | **Bartender** | Collapses extra third-party top bar icons behind an expanding glass pill with optional auto-hide |
 | **Background apps** | Click an icon to open its app, right-click for its menu. In the card, drag icons to sort them, or to the top to keep them in the top bar |
 | **Vitals** | Processor, graphics, memory, temperature, fans, network, storage, battery, voltage and system. Click a tile for all of its sensors, and a sensor to pin it to the top bar |
@@ -173,6 +174,16 @@ gnome-extensions prefs glass-surfaces@samvivan
 Changes show at once.
 
 ![The dock at the left edge, and a window going into the dock at the right edge](docs/sides.png)
+
+### GDM login screen
+
+Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `gdm-theme.gresource` bundle styled with frosted liquid glass, luminous rims, and a blurred radial-vignette backdrop. Installing it asks for your password:
+
+```bash
+./gdm.sh install                        # default Meniscus backdrop
+./gdm.sh install --wallpaper current    # use your current wallpaper
+./gdm.sh remove                         # restore the default GDM theme
+```
 
 ## Update and remove
 
@@ -251,6 +262,7 @@ GLASS_TEST_VITALS=1 GLASS_TEST_SIZE=1920x1200 GLASS_TEST_SCALE=1.25 tests/shell.
 GLASS_TEST_TOGETHER=1 GLASS_TEST_APP=gnome-calculator tests/shell.sh Dark   # every part of the top bar at once, also below a fullscreen window, and the settings
 GLASS_TEST_SIDES=1 GLASS_TEST_MONITORS=2 tests/shell.sh Dark   # the dock at the other edges and on every monitor
 GLASS_TEST_AMBIENT=1 tests/shell.sh Dark   # the ambient wallpaper, its pauses and its battery and load states
+tests/lock-gdm.sh all   # lock screen (Dark & Light), real --mode=gdm smoke test, and GDM visual captures
 ```
 
 GitHub builds, installs and removes every push to `main` and every pull request too, but does not open the Shell. To release, set `version-name` in `src/extension/metadata.json` and push a tag with the same number, such as `v0.14.0`: the downloads are made from it.

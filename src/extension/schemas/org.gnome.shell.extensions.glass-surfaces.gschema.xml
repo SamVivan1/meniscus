@@ -350,6 +350,10 @@
       <default>true</default>
       <summary>Enable drag-to-top Drop Shelf file and text holding tray in Dynamic Island</summary>
     </key>
+    <key name="island-face-id" type="b">
+      <default>true</default>
+      <summary>Show IR Face ID (ir-hello) scanning, unlock and failure animations for sudo, Polkit and lock screen</summary>
+    </key>
     <key name="show-vitals" type="b">
       <default>false</default>
       <summary>Show how the computer is doing in the top bar</summary>

@@ -24,6 +24,7 @@ import { FolderDepth } from './depth.js';
 import { WindowDimple } from './dimple.js';
 import { LiquidDock } from './dock.js';
 import { KineticMotion } from './kinetic.js';
+import { LockScreenGlass } from './lockScreen.js';
 import { MagicLamp } from './lamp.js';
 import { INDEPENDENT_MODULE_KEYS, Modules } from './modules.js';
 import { WindowMotion, motion } from './motion.js';
@@ -38,7 +39,7 @@ import { WindowGlass } from './windows.js';
 const LIVE_KEYS = [
 	'tray-pinned', 'tray-order', 'vitals-pinned', 'adaptive-smoothness', 'ambient-motion', 'ambient-source',
 	'island-bluetooth', 'island-power', 'island-drives', 'island-audio', 'island-disconnected', 'island-hover-expand',
-	'island-osd', 'island-privacy', 'island-live-activities', 'island-notifications', 'island-shelf',
+	'island-osd', 'island-privacy', 'island-live-activities', 'island-notifications', 'island-shelf', 'island-face-id',
 	'focus-profile', 'bartender-auto-hide',
 	'spotlight-shortcut', 'spotlight-panel-button', 'spotlight-panel-position', 'spotlight-width',
 	'spotlight-dim-backdrop', 'spotlight-apps', 'spotlight-windows', 'spotlight-calc',
@@ -210,6 +211,7 @@ export default class GlassSurfacesExtension extends Extension {
 
 			// Glass, docks and menus look through to the windows, so none of that is there until the password is.
 			if (this._locked) {
+				this._lockGlass = new LockScreenGlass(this._settings);
 				this._modules = new Modules(this._settings, this.path, true);
 				return;
 			}
@@ -585,6 +587,8 @@ export default class GlassSurfacesExtension extends Extension {
 		this._syncToken = (this._syncToken ?? 0) + 1;
 		safe(() => this._ambient?.destroy());
 		this._ambient = null;
+		safe(() => this._lockGlass?.destroy());
+		this._lockGlass = null;
 		safe(() => this._modules?.destroy());
 		this._modules = null;
 		this._focusHideBadges = false;

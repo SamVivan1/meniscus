@@ -393,6 +393,7 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 			addSwitch(features, 'island-live-activities', 'Live activities', 'Countdown timers, Pomodoro, screen recording and download progress');
 			addSwitch(features, 'island-notifications', 'Notification morph-in', 'Shows new notifications in the Island before Notification Center');
 			addSwitch(features, 'island-shelf', 'Drop Shelf', 'Drag files, links or text to the top bar to hold them across apps');
+			addSwitch(features, 'island-face-id', 'IR Face ID (ir-hello)', 'Shows Face ID scanning, unlock and failure animations for sudo, Polkit and lock screen');
 
 			addSwitch(devices, 'island-bluetooth', 'Bluetooth', 'TWS, headphones, mice, keyboards and live battery');
 			addSwitch(devices, 'island-power', 'Power &amp; 2.4GHz dongles', 'Charger plug/unplug and UPower wireless devices');
@@ -442,6 +443,12 @@ export default class GlassSurfacesPreferences extends ExtensionPreferences {
 				actions: [{ id: 'disconnect', label: 'Disconnect', iconName: 'bluetooth-disabled-symbolic' }],
 			};
 
+			addTestButton('Face ID (ir-hello)', 'Scanning animation, then Apple green unlock checkmark', () => {
+				callIsland('TriggerFaceId', new GLib.Variant('(ssd)', ['scanning', '', 0]));
+				GLib.timeout_add_once(GLib.PRIORITY_DEFAULT, 1400, () => {
+					callIsland('TriggerFaceId', new GLib.Variant('(ssd)', ['matched', 'ok', 285]));
+				});
+			});
 			addTestButton('TWS Connected (live battery)', 'Connects first, then fills in 85% after 700ms', () => {
 				trigger(twsPayload, 85);
 			});

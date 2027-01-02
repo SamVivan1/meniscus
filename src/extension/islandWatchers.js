@@ -33,6 +33,10 @@ const LOGIN_BUS = 'org.freedesktop.login1';
 const LOGIN_PATH = '/org/freedesktop/login1';
 const LOGIN_MANAGER = 'org.freedesktop.login1.Manager';
 
+const IR_HELLO_BUS = 'io.irhello.Daemon';
+const IR_HELLO_PATH = '/io/irhello/Daemon';
+const IR_HELLO_IFACE = 'io.irhello.Daemon';
+
 export const TEST_BUS_PATH = '/org/gnome/shell/extensions/GlassSurfaces/Island';
 export const TEST_BUS_IFACE = 'org.gnome.shell.extensions.GlassSurfaces.Island';
 
@@ -74,6 +78,11 @@ const TEST_IFACE_XML = `<node><interface name="${TEST_BUS_IFACE}">
 		<arg name="value" type="s" direction="in"/>
 	</method>
 	<method name="ShelfClear"/>
+	<method name="TriggerFaceId">
+		<arg name="state" type="s" direction="in"/>
+		<arg name="detail" type="s" direction="in"/>
+		<arg name="elapsedMs" type="d" direction="in"/>
+	</method>
 </interface></node>`;
 
 function unpackProp(dict, name) {
@@ -846,6 +855,54 @@ export class AudioWatcher {
 	}
 }
 
+/** Watches io.irhello.Daemon on System D-Bus for sudo, Polkit, and lock-screen Face ID states. */
+export class FaceIdWatcher {
+	constructor({ onState }) {
+		this._onState = onState;
+		this._conn = Gio.DBus.system;
+		// Sender is null so subscriptions survive ir-hellod restarts cleanly.
+		this._subId = this._conn.signal_subscribe(
+			null,
+			IR_HELLO_IFACE,
+			'StateChanged',
+			IR_HELLO_PATH,
+			null,
+			Gio.DBusSignalFlags.NONE,
+			(_conn, _sender, _path, _iface, _signal, params) => {
+				try {
+					const [state, user, detail, similarity, elapsedMs] = params.deepUnpack();
+
+					this._onState?.({ state, user, detail, similarity, elapsedMs });
+				} catch (error) {
+					console.warn(`glass-surfaces: ir-hello signal unpack failed: ${error.message}`);
+				}
+			}
+		);
+	}
+
+	prewarm() {
+		this._conn?.call(
+			IR_HELLO_BUS,
+			IR_HELLO_PATH,
+			IR_HELLO_IFACE,
+			'Prewarm',
+			null,
+			null,
+			Gio.DBusCallFlags.NO_AUTO_START,
+			300,
+			null,
+			() => {}
+		);
+	}
+
+	destroy() {
+		if (this._subId) {
+			this._conn.signal_unsubscribe(this._subId);
+			this._subId = 0;
+		}
+	}
+}
+
 /** Session D-Bus bridge so preferences buttons and tools/test-island.sh can preview every scenario. */
 export class IslandTestService {
 	constructor(callbacks) {
@@ -938,6 +995,16 @@ export class IslandTestService {
 
 	ShelfClear() {
 		this._callbacks.onShelfClear?.();
+	}
+
+	TriggerFaceId(state, detail, elapsedMs) {
+		this._callbacks.onFaceId?.({
+			state: String(state || 'scanning'),
+			user: '',
+			detail: String(detail || ''),
+			similarity: 0,
+			elapsedMs: Number(elapsedMs) || 0,
+		});
 	}
 
 	destroy() {

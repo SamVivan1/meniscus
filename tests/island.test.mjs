@@ -3,6 +3,9 @@ import test from 'node:test';
 
 import {
 	DISCONNECT_DURATION_MS,
+	FACE_ID_FAILED_DURATION_MS,
+	FACE_ID_MATCHED_DURATION_MS,
+	FACE_ID_SCAN_TIMEOUT_MS,
 	MAX_LIVE_ACTIVITIES,
 	MAX_QUEUE,
 	MAX_SHELF_ITEMS,
@@ -16,6 +19,7 @@ import {
 	audioIcon,
 	batteryTone,
 	bluetoothIcon,
+	faceIdEvent,
 	formatDuration,
 	isBluetoothAudioStream,
 	normalizeMac,
@@ -352,4 +356,69 @@ test('IslandQueue handles OSD preemption in-place and live activity priority fal
 	assert.equal(queue.advance().key, 'bt:1');
 	assert.equal(queue.advance(), null);
 	assert.ok(queue.displayItem().persistent);
+});
+
+test('faceIdEvent maps scanning, matched, failed, prewarm, and idle accurately', () => {
+	assert.equal(faceIdEvent('prewarm'), null);
+	assert.equal(faceIdEvent('idle'), null);
+
+	const scan = faceIdEvent('scanning', { user: 'alice' });
+
+	assert.equal(scan.category, 'face-id');
+	assert.equal(scan.faceIdState, 'scanning');
+	assert.equal(scan.state, 'connected');
+	assert.equal(scan.title, 'Face ID');
+	assert.equal(scan.subtitle, 'Verifying alice');
+	assert.equal(scan.tone, null);
+	assert.equal(scan.durationMs, FACE_ID_SCAN_TIMEOUT_MS);
+	assert.equal(scan.bypassGrace, true);
+
+	const matched = faceIdEvent('matched', { user: 'alice', elapsedMs: 284.6 });
+
+	assert.equal(matched.faceIdState, 'matched');
+	assert.equal(matched.state, 'connected');
+	assert.equal(matched.title, 'Unlocked');
+	assert.equal(matched.badgeText, '285ms');
+	assert.equal(matched.tone, 'good');
+	assert.equal(matched.durationMs, FACE_ID_MATCHED_DURATION_MS);
+
+	const matchedNoElapsed = faceIdEvent('matched', { elapsedMs: 0 });
+
+	assert.equal(matchedNoElapsed.badgeText, '');
+
+	const noFace = faceIdEvent('failed', { detail: 'no_face' });
+
+	assert.equal(noFace.faceIdState, 'failed');
+	assert.equal(noFace.state, 'connected');
+	assert.equal(noFace.title, 'Look at camera');
+	assert.equal(noFace.tone, 'hot');
+	assert.equal(noFace.durationMs, FACE_ID_FAILED_DURATION_MS);
+
+	assert.equal(faceIdEvent('failed', { detail: 'camera_error' }).title, 'Camera busy');
+	assert.equal(faceIdEvent('failed', { detail: 'no_match' }).title, 'Use password');
+});
+
+test('IslandQueue handles Face ID preemption, in-place transitions, and sleep grace bypass', () => {
+	const queue = new IslandQueue();
+
+	queue.noteWake(5000);
+	queue.push({ key: 'bt:1', category: 'bluetooth', state: 'connected', title: 'AirPods', bypassGrace: true }, 5100);
+
+	const scan = queue.push(faceIdEvent('scanning', { user: 'sam' }), 5200);
+
+	assert.equal(scan.action, 'show');
+	assert.equal(queue.active.category, 'face-id');
+	assert.equal(queue.active.faceIdState, 'scanning');
+	assert.equal(queue.pending[0].key, 'bt:1');
+
+	const matched = queue.push(faceIdEvent('matched', { user: 'sam', elapsedMs: 310 }), 5500);
+
+	assert.equal(matched.action, 'update');
+	assert.equal(queue.active.faceIdState, 'matched');
+	assert.equal(queue.active.title, 'Unlocked');
+	assert.equal(queue.active.badgeText, '310ms');
+	assert.equal(queue.active.tone, 'good');
+
+	assert.equal(queue.advance().key, 'bt:1');
+	assert.equal(queue.advance(), null);
 });

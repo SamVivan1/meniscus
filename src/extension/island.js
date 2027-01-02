@@ -14,6 +14,7 @@ import {
 	IslandQueue,
 	NOTIFICATION_DURATION_MS,
 	batteryTone,
+	faceIdEvent,
 	osdCategory,
 } from './islandData.js';
 import {
@@ -27,6 +28,7 @@ import {
 	AudioWatcher,
 	BluetoothWatcher,
 	DriveWatcher,
+	FaceIdWatcher,
 	IslandTestService,
 	SleepWatcher,
 	UPowerWatcher,
@@ -217,6 +219,274 @@ const BatteryRing = GObject.registerClass(
 	}
 );
 
+function easeOutCubic(t) {
+	const u = 1 - Math.clamp(t, 0, 1);
+
+	return 1 - u * u * u;
+}
+
+function easeOutBack(t) {
+	const c1 = 1.70158;
+	const c3 = c1 + 1;
+	const x = Math.clamp(t, 0, 1) - 1;
+
+	return 1 + c3 * x * x * x + c1 * x * x;
+}
+
+/** Animated Cairo Face ID glyph (scanning brackets + beam, matched checkmark, failed frown). */
+const FaceIdGlyph = GObject.registerClass(
+	class GlassSurfacesFaceIdGlyph extends St.Widget {
+		_init(compact = false) {
+			super._init({
+				style_class: compact ? 'glass-island-face-glyph compact' : 'glass-island-face-glyph',
+				layout_manager: new Clutter.BinLayout(),
+				y_align: Clutter.ActorAlign.CENTER,
+				x_align: Clutter.ActorAlign.CENTER,
+				visible: false,
+			});
+			this._state = 'idle';
+			this._stateStartUs = 0;
+			this._area = new St.DrawingArea({ x_expand: true, y_expand: true });
+			this._area.connect('repaint', () => this._paint());
+			this.add_child(this._area);
+
+			this._timeline = new Clutter.Timeline({ actor: this, duration: 1000, repeat_count: -1 });
+			this._timeline.connect('new-frame', () => this._onFrame());
+
+			this.connect('style-changed', () => this._area.queue_repaint());
+			this.connect('destroy', () => {
+				this._timeline.stop();
+			});
+		}
+
+		setState(state) {
+			const next = state || 'idle';
+
+			if (next === this._state && (next === 'idle' || this._timeline.is_playing())) {
+				return;
+			}
+
+			this._state = next;
+			this._stateStartUs = GLib.get_monotonic_time();
+
+			if (next === 'idle') {
+				this._timeline.stop();
+				return;
+			}
+
+			this._area.queue_repaint();
+
+			if (motionAllowed()) {
+				this._timeline.start();
+			} else {
+				this._timeline.stop();
+			}
+		}
+
+		_onFrame() {
+			if (this._state === 'idle' || !this.visible) {
+				this._timeline.stop();
+				return;
+			}
+
+			const elapsed = (GLib.get_monotonic_time() - this._stateStartUs) / 1e6;
+
+			if ((this._state === 'matched' || this._state === 'failed') && elapsed > 0.5) {
+				this._timeline.stop();
+				return;
+			}
+
+			this._area.queue_repaint();
+		}
+
+		_paint() {
+			const context = this._area.get_context();
+
+			try {
+				const [width, height] = this._area.get_surface_size();
+				const size = Math.min(width, height);
+
+				if (size <= 0) {
+					return;
+				}
+
+				const cx = width / 2;
+				const cy = height / 2;
+				const r = size * 0.38;
+				const lw = Math.max(1.4, size * 0.055);
+				const elapsed = motionAllowed()
+					? (GLib.get_monotonic_time() - this._stateStartUs) / 1e6
+					: 1.0;
+				const { red, green, blue } = this.get_theme_node().get_foreground_color();
+
+				context.setOperator(0); // CLEAR
+				context.paint();
+				context.setOperator(2); // OVER
+				context.setLineCap(1);  // ROUND
+				context.setLineJoin(1); // ROUND
+
+				if (this._state === 'scanning') {
+					this._drawScanningGlyph(context, cx, cy, r, lw, elapsed, red / 255, green / 255, blue / 255);
+				} else if (this._state === 'matched') {
+					this._drawMatchedGlyph(context, cx, cy, r, lw, elapsed);
+				} else if (this._state === 'failed') {
+					this._drawFailedGlyph(context, cx, cy, r, lw, elapsed);
+				}
+			} finally {
+				context.$dispose();
+			}
+		}
+
+		_drawBrackets(cr, cx, cy, half, cornerR, arm, lw) {
+			cr.setLineWidth(lw);
+			const dirs = [[-1, -1], [1, -1], [1, 1], [-1, 1]];
+
+			for (const [sx, sy] of dirs) {
+				const x = cx + sx * half;
+				const y = cy + sy * half;
+
+				cr.newPath();
+				cr.moveTo(x - sx * arm, y);
+				cr.lineTo(x - sx * cornerR, y);
+				cr.curveTo(x, y, x, y, x, y - sy * cornerR);
+				cr.lineTo(x, y - sy * arm);
+				cr.stroke();
+			}
+		}
+
+		_drawScanningGlyph(cr, cx, cy, r, lw, t, fgR, fgG, fgB) {
+			const breathe = motionAllowed() ? 1.0 + 0.045 * Math.sin(t * 4.4) : 1.0;
+			const half = r * breathe;
+			const cornerR = half * 0.34;
+			const arm = half * 0.62;
+
+			cr.setSourceRGBA(0.32, 0.86, 1.0, 0.14 + 0.07 * Math.sin(t * 4.4));
+			cr.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+			cr.fill();
+
+			cr.setSourceRGBA(fgR, fgG, fgB, 0.94);
+			this._drawBrackets(cr, cx, cy, half, cornerR, arm, lw);
+
+			const swayX = motionAllowed() ? Math.sin(t * 2.8) * r * 0.08 : 0;
+			const swayY = motionAllowed() ? Math.cos(t * 2.1) * r * 0.05 : 0;
+			const fx = cx + swayX;
+			const fy = cy + swayY;
+
+			cr.setSourceRGBA(fgR, fgG, fgB, 0.86);
+			cr.setLineWidth(Math.max(1.2, lw * 0.88));
+
+			const eyeX = r * 0.36;
+			const eyeY = -r * 0.22;
+			const eyeH = r * 0.18;
+
+			cr.moveTo(fx - eyeX, fy + eyeY - eyeH * 0.5);
+			cr.lineTo(fx - eyeX, fy + eyeY + eyeH * 0.5);
+			cr.stroke();
+
+			cr.moveTo(fx + eyeX, fy + eyeY - eyeH * 0.5);
+			cr.lineTo(fx + eyeX, fy + eyeY + eyeH * 0.5);
+			cr.stroke();
+
+			cr.moveTo(fx + r * 0.03, fy - r * 0.16);
+			cr.lineTo(fx + r * 0.03, fy + r * 0.12);
+			cr.curveTo(fx + r * 0.03, fy + r * 0.20, fx - r * 0.04, fy + r * 0.21, fx - r * 0.10, fy + r * 0.20);
+			cr.stroke();
+
+			cr.arc(fx, fy + r * 0.12, r * 0.34, Math.PI * 0.22, Math.PI * 0.78);
+			cr.stroke();
+
+			const sweepPhase = motionAllowed() ? (Math.sin(t * 4.8) + 1.0) * 0.5 : 0.5;
+			const beamY = (cy - half * 0.82) + sweepPhase * (half * 1.64);
+
+			cr.setSourceRGBA(0.32, 0.86, 1.0, 0.88);
+			cr.setLineWidth(Math.max(1.1, lw * 0.74));
+			cr.moveTo(cx - half * 0.78, beamY);
+			cr.lineTo(cx + half * 0.78, beamY);
+			cr.stroke();
+
+			cr.setSourceRGBA(0.32, 0.86, 1.0, 0.22);
+			cr.setLineWidth(Math.max(2.6, lw * 2.1));
+			cr.moveTo(cx - half * 0.72, beamY);
+			cr.lineTo(cx + half * 0.72, beamY);
+			cr.stroke();
+		}
+
+		_drawMatchedGlyph(cr, cx, cy, r, lw, t) {
+			const ringP = easeOutCubic(t / 0.24);
+			const checkP = easeOutCubic((t - 0.10) / 0.24);
+			const scale = 0.92 + 0.08 * easeOutBack(t / 0.32);
+			const rad = r * 0.96 * scale;
+
+			cr.setSourceRGBA(0.20, 0.78, 0.35, 0.22 * ringP);
+			cr.arc(cx, cy, rad * 1.18, 0, Math.PI * 2);
+			cr.fill();
+
+			cr.setSourceRGBA(0.204, 0.78, 0.349, 1.0);
+			cr.setLineWidth(lw * 1.08);
+			cr.newPath();
+			cr.arc(cx, cy, rad, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * ringP);
+			cr.stroke();
+
+			if (checkP > 0.01) {
+				const p0x = cx - rad * 0.42;
+				const p0y = cy + rad * 0.02;
+				const p1x = cx - rad * 0.10;
+				const p1y = cy + rad * 0.34;
+				const p2x = cx + rad * 0.45;
+				const p2y = cy - rad * 0.28;
+
+				cr.setSourceRGBA(0.204, 0.86, 0.42, 1.0);
+				cr.setLineWidth(lw * 1.16);
+				cr.newPath();
+				cr.moveTo(p0x, p0y);
+
+				if (checkP <= 0.42) {
+					const f = checkP / 0.42;
+
+					cr.lineTo(p0x + (p1x - p0x) * f, p0y + (p1y - p0y) * f);
+				} else {
+					const f = (checkP - 0.42) / 0.58;
+
+					cr.lineTo(p1x, p1y);
+					cr.lineTo(p1x + (p2x - p1x) * f, p1y + (p2y - p1y) * f);
+				}
+
+				cr.stroke();
+			}
+		}
+
+		_drawFailedGlyph(cr, cx, cy, r, lw, t) {
+			const half = r * 0.96;
+			const cornerR = half * 0.34;
+			const arm = half * 0.62;
+			const p = easeOutCubic(t / 0.20);
+
+			cr.setSourceRGBA(1.0, 0.27, 0.23, 0.18 * p);
+			cr.arc(cx, cy, r * 1.15, 0, Math.PI * 2);
+			cr.fill();
+
+			cr.setSourceRGBA(1.0, 0.271, 0.227, 0.96);
+			this._drawBrackets(cr, cx, cy, half, cornerR, arm, lw);
+
+			cr.setLineWidth(Math.max(1.2, lw * 0.88));
+			const eyeX = r * 0.34;
+			const eyeY = -r * 0.20;
+			const eyeH = r * 0.16;
+
+			cr.moveTo(cx - eyeX, cy + eyeY - eyeH * 0.5);
+			cr.lineTo(cx - eyeX, cy + eyeY + eyeH * 0.5);
+			cr.stroke();
+
+			cr.moveTo(cx + eyeX, cy + eyeY - eyeH * 0.5);
+			cr.lineTo(cx + eyeX, cy + eyeY + eyeH * 0.5);
+			cr.stroke();
+
+			cr.arc(cx, cy + r * 0.54, r * 0.32, Math.PI * 1.24, Math.PI * 1.76);
+			cr.stroke();
+		}
+	}
+);
+
 /**
  * Wraps dateMenu._clockDisplay inside the top bar so the clock pill itself
  * smoothly morphs into a compact device notification and back on a single Spring.
@@ -286,6 +556,9 @@ const IslandMorph = GObject.registerClass(
 				y_align: Clutter.ActorAlign.CENTER,
 			});
 
+			this._faceGlyph = new FaceIdGlyph(true);
+			this._lastFaceState = null;
+
 			this._title = new St.Label({
 				style_class: 'glass-island-title',
 				y_align: Clutter.ActorAlign.CENTER,
@@ -334,6 +607,7 @@ const IslandMorph = GObject.registerClass(
 			this._batteryBox.add_child(this._batteryLabel);
 
 			this._compact.add_child(this._icon);
+			this._compact.add_child(this._faceGlyph);
 			this._compact.add_child(this._title);
 			this._compact.add_child(this._osdTrack);
 			this._compact.add_child(this._status);
@@ -347,8 +621,21 @@ const IslandMorph = GObject.registerClass(
 			this._timeline = new Clutter.Timeline({ actor: this, duration: 1000, repeat_count: -1 });
 			this._timeline.connect('new-frame', () => this._tick(this._timeline.get_delta() / 1000));
 
+			this._shakeTimeline = new Clutter.Timeline({ actor: this, duration: 480 });
+			this._shakeTimeline.connect('new-frame', () => {
+				const t = this._shakeTimeline.get_elapsed_time() / 1000;
+				const dx = Math.sin(t * 44.0) * 8.0 * Math.exp(-t * 7.2);
+
+				this._compact.translation_x = Math.round(dx * this._scale);
+			});
+			this._shakeTimeline.connect('completed', () => {
+				this._compact.translation_x = 0;
+			});
+
 			this.connect('destroy', () => {
 				this._timeline.stop();
+				this._shakeTimeline.stop();
+				this._compact.translation_x = 0;
 				this._endFg();
 			});
 		}
@@ -395,6 +682,7 @@ const IslandMorph = GObject.registerClass(
 				return;
 			}
 
+			this._resetFaceId();
 			this._icon.gicon = resolveIcon(this._extPath, 'folder-download-symbolic');
 			this._title.text = 'Drop to hold';
 			this._status.visible = false;
@@ -406,13 +694,55 @@ const IslandMorph = GObject.registerClass(
 			this.queue_relayout();
 		}
 
+		_resetFaceId() {
+			this._faceGlyph.setState('idle');
+			this._faceGlyph.visible = false;
+			this._icon.visible = true;
+			this._shakeTimeline.stop();
+			this._compact.translation_x = 0;
+			this._lastFaceState = null;
+		}
+
 		setItem(item) {
 			let dirty = false;
-			const gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
+			const isFaceId = item.category === 'face-id';
 
-			if (this._icon.gicon !== gicon) {
-				this._icon.gicon = gicon;
-				dirty = true;
+			if (isFaceId) {
+				const fState = item.faceIdState || 'scanning';
+
+				if (this._icon.visible) {
+					this._icon.visible = false;
+					dirty = true;
+				}
+
+				if (!this._faceGlyph.visible) {
+					this._faceGlyph.visible = true;
+					dirty = true;
+				}
+
+				this._faceGlyph.setState(fState);
+
+				if (fState === 'failed' && this._lastFaceState !== 'failed' && motionAllowed()) {
+					this._shakeTimeline.rewind();
+					this._shakeTimeline.start();
+				} else if (fState !== 'failed') {
+					this._shakeTimeline.stop();
+					this._compact.translation_x = 0;
+				}
+
+				this._lastFaceState = fState;
+			} else {
+				if (this._faceGlyph.visible || !this._icon.visible || this._lastFaceState !== null) {
+					this._resetFaceId();
+					dirty = true;
+				}
+
+				const gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
+
+				if (this._icon.gicon !== gicon) {
+					this._icon.gicon = gicon;
+					dirty = true;
+				}
 			}
 
 			if (this._title.text !== item.title) {
@@ -568,6 +898,7 @@ const IslandMorph = GObject.registerClass(
 
 		_syncIdleState() {
 			if (this._part.target === 0 && this._part.value <= 0.002) {
+				this._resetFaceId();
 				this._compact.visible = false;
 				this._compact.opacity = 0;
 				this._clock.opacity = 255;
@@ -760,7 +1091,9 @@ const UnifiedIsland = GObject.registerClass({
 			x_expand: true,
 			y_expand: true,
 		});
+		this._faceGlyph = new FaceIdGlyph(false);
 		this._iconBadge.add_child(this._icon);
+		this._iconBadge.add_child(this._faceGlyph);
 
 		this._meta = new St.BoxLayout({
 			style_class: 'glass-island-card-meta',
@@ -895,7 +1228,18 @@ const UnifiedIsland = GObject.registerClass({
 		this._dateMenu = dateMenu;
 		this._privacyBox.visible = false;
 		this._shelfBox.visible = false;
-		this._icon.gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
+
+		if (item.category === 'face-id') {
+			this._icon.visible = false;
+			this._faceGlyph.visible = true;
+			this._faceGlyph.setState(item.faceIdState || 'scanning');
+		} else {
+			this._faceGlyph.setState('idle');
+			this._faceGlyph.visible = false;
+			this._icon.visible = true;
+			this._icon.gicon = resolveIcon(this._extPath, item.iconName, item.gicon);
+		}
+
 		this._title.text = item.title;
 		this._subtitle.text = item.subtitle;
 
@@ -942,6 +1286,9 @@ const UnifiedIsland = GObject.registerClass({
 		this._cardBadge.visible = false;
 		this._ring.visible = false;
 		this._actions.visible = false;
+		this._faceGlyph.setState('idle');
+		this._faceGlyph.visible = false;
+		this._icon.visible = true;
 
 		const hasPrivacy = Boolean(privacy && privacy.dots().length > 0);
 		const hasShelf = Boolean(shelf && shelf.count > 0);
@@ -1357,6 +1704,9 @@ const UnifiedIsland = GObject.registerClass({
 		this._actions.set_translation(0, 0, 0);
 		this._privacyBox.opacity = 255;
 		this._shelfBox.opacity = 255;
+		this._faceGlyph.setState('idle');
+		this._faceGlyph.visible = false;
+		this._icon.visible = true;
 		this.visible = false;
 		this._releaseAnchor();
 	}
@@ -1478,17 +1828,23 @@ const UnifiedIsland = GObject.registerClass({
 
 /** Top-bar Dynamic Island module loaded by modules.js when show-island is enabled. */
 export class Island {
-	static onLock = false;
+	static onLock = true;
 
-	constructor(settings, path) {
+	constructor(settings, path, locked = false, hooks = null) {
 		this._settings = settings;
 		this._path = path;
+		this._locked = Boolean(locked);
+		this._hooks = hooks;
 		this._queue = new IslandQueue();
 		this._watchers = new Map();
 		this._timers = new Set();
 		this._dismissTimer = 0;
 		this._dwellTimer = 0;
 		this._leaveTimer = 0;
+
+		if (this._locked && !this._settings.get_boolean('island-face-id')) {
+			return;
+		}
 
 		const { dateMenu } = Main.panel.statusArea;
 
@@ -1538,39 +1894,52 @@ export class Island {
 			}
 		}, this);
 
-		this._sleep = new SleepWatcher({
-			onWake: () => this._queue.noteWake(nowMs()),
-		});
-		this._testService = new IslandTestService({
-			onTrigger: event => this._handleEvent(event),
-			onUpdateBattery: payload => this._handleBattery(payload),
-			onSetExpanded: expanded => this._setExpandedForTest(expanded),
-			onDismiss: () => this._dismissAll(false),
-			onTriggerOsd: payload => this._handleOsd(payload),
-			onStartTimer: (sec, label) => this._watchers.get('island-live-activities')?.startTimer(sec, label),
-			onPauseTimer: () => this._watchers.get('island-live-activities')?.pauseTimer(),
-			onStopTimer: () => this._watchers.get('island-live-activities')?.stopTimer(),
-			onTriggerNotification: payload => this._handleEvent({
-				key: `notif:test:${Date.now()}`,
-				category: 'notification',
-				state: 'connected',
-				title: payload.title,
-				subtitle: payload.appName,
-				body: payload.body,
-				iconName: 'preferences-system-notifications-symbolic',
-				durationMs: NOTIFICATION_DURATION_MS,
-				actions: [
-					{ id: 'open', label: 'Open', iconName: 'folder-open-symbolic', run: () => {} },
-					{ id: 'dismiss', label: 'Dismiss', iconName: 'window-close-symbolic', run: () => {} },
-				],
-				bypassGrace: true,
-			}),
-			onSetPrivacy: patch => this._watchers.get('island-privacy')?.setOverride(patch),
-			onShelfAdd: value => this._watchers.get('island-shelf')?.addManual(value),
-			onShelfClear: () => this._watchers.get('island-shelf')?.clear(),
-		});
+		Main.sessionMode?.connectObject('updated', () => {
+			if (Main.sessionMode?.currentMode === 'unlock-dialog') {
+				this._watchers.get('island-face-id')?.prewarm();
+			}
+		}, this);
+
+		if (!this._locked) {
+			this._sleep = new SleepWatcher({
+				onWake: () => this._queue.noteWake(nowMs()),
+			});
+			this._testService = new IslandTestService({
+				onTrigger: event => this._handleEvent(event),
+				onUpdateBattery: payload => this._handleBattery(payload),
+				onSetExpanded: expanded => this._setExpandedForTest(expanded),
+				onDismiss: () => this._dismissAll(false),
+				onTriggerOsd: payload => this._handleOsd(payload),
+				onStartTimer: (sec, label) => this._watchers.get('island-live-activities')?.startTimer(sec, label),
+				onPauseTimer: () => this._watchers.get('island-live-activities')?.pauseTimer(),
+				onStopTimer: () => this._watchers.get('island-live-activities')?.stopTimer(),
+				onTriggerNotification: payload => this._handleEvent({
+					key: `notif:test:${Date.now()}`,
+					category: 'notification',
+					state: 'connected',
+					title: payload.title,
+					subtitle: payload.appName,
+					body: payload.body,
+					iconName: 'preferences-system-notifications-symbolic',
+					durationMs: NOTIFICATION_DURATION_MS,
+					actions: [
+						{ id: 'open', label: 'Open', iconName: 'folder-open-symbolic', run: () => {} },
+						{ id: 'dismiss', label: 'Dismiss', iconName: 'window-close-symbolic', run: () => {} },
+					],
+					bypassGrace: true,
+				}),
+				onSetPrivacy: patch => this._watchers.get('island-privacy')?.setOverride(patch),
+				onShelfAdd: value => this._watchers.get('island-shelf')?.addManual(value),
+				onShelfClear: () => this._watchers.get('island-shelf')?.clear(),
+				onFaceId: payload => this._handleFaceId(payload),
+			});
+		}
 
 		this._syncWatchers();
+
+		if (this._locked && Main.sessionMode?.currentMode === 'unlock-dialog') {
+			this._watchers.get('island-face-id')?.prewarm();
+		}
 	}
 
 	_hotZone() {
@@ -1627,6 +1996,10 @@ export class Island {
 	}
 
 	_canOpenHub() {
+		if (this._locked) {
+			return false;
+		}
+
 		const privacy = this._watchers.get('island-privacy')?.state;
 		const shelf = this._watchers.get('island-shelf')?.store;
 		const dropHover = Boolean(this._watchers.get('island-shelf')?.hovering);
@@ -1661,9 +2034,32 @@ export class Island {
 		});
 	}
 
+	_handleFaceId({ state, user, detail, similarity, elapsedMs }) {
+		if (state === 'prewarm') {
+			return;
+		}
+
+		if (state === 'idle') {
+			if (this._queue.active?.category === 'face-id' && this._queue.active?.faceIdState === 'scanning') {
+				this._advanceOrHide();
+			}
+
+			return;
+		}
+
+		const event = faceIdEvent(state, { user, detail, similarity, elapsedMs });
+
+		if (event) {
+			this._handleEvent(event);
+		}
+	}
+
 	_syncWatchers() {
 		const showDisconnected = () => this._settings.get_boolean('island-disconnected');
 		const specs = [
+			['island-face-id', () => new FaceIdWatcher({
+				onState: payload => this._handleFaceId(payload),
+			})],
 			['island-bluetooth', () => new BluetoothWatcher({
 				onEvent: event => this._handleEvent(event),
 				onBattery: payload => this._handleBattery(payload),
@@ -1783,7 +2179,9 @@ export class Island {
 		];
 
 		for (const [key, create] of specs) {
-			const enabled = this._settings.get_boolean(key);
+			const enabled = this._locked
+				? (key === 'island-face-id' && this._settings.get_boolean(key))
+				: this._settings.get_boolean(key);
 			const existing = this._watchers.get(key);
 
 			if (enabled && !existing) {
@@ -1806,6 +2204,8 @@ export class Island {
 					if (!this._queue.active) {
 						this._pill?.setOpen(false);
 					}
+				} else if (key === 'island-face-id' && this._queue.active?.category === 'face-id') {
+					this._advanceOrHide();
 				}
 			}
 		}
@@ -1851,8 +2251,9 @@ export class Island {
 		this._card.setItem(item, this._pill, this._dateMenu);
 		this._pill.setOpen(true);
 
-		// Keep OSD compact in Stage 1 unless the user hovers over it.
-		if (item.category !== 'osd' && this._isHovered() && this._settings.get_boolean('island-hover-expand')) {
+		// Keep OSD and Face ID compact in Stage 1 unless the user hovers over them.
+		if (item.category !== 'osd' && item.category !== 'face-id'
+			&& this._isHovered() && this._settings.get_boolean('island-hover-expand')) {
 			this._cancelDismiss();
 			this._card.open(this._pill, this._dateMenu);
 		} else {
@@ -1891,6 +2292,10 @@ export class Island {
 	}
 
 	_onHoverChanged() {
+		if (this._locked) {
+			return;
+		}
+
 		const display = this._queue.displayItem();
 		const canHub = this._canOpenHub();
 
@@ -2037,6 +2442,7 @@ export class Island {
 		}
 
 		this._watchers.clear();
+		Main.sessionMode?.disconnectObject(this);
 		this._settings?.disconnectObject(this);
 		this._dateMenu?.disconnectObject(this);
 		this._dateMenu?.menu?.disconnectObject(this);

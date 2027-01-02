@@ -198,12 +198,23 @@
 }
 
 .glass-lock-card {
-  border-radius: 28px;
-  padding: 8px;
-  /* Room for its rim and shadow. */
-  margin: 4px 8px 16px 8px;
+  border-radius: 26px;
+  padding: 10px 14px;
+  /* Align left/right edges flush with lock screen notification cards. */
+  margin: 0 0 8px 0;
   color: white;
-  background-color: rgba(40, 40, 48, 0.9);
+  background-color: rgba(28, 30, 40, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+.glass-lock-card.glass-surface {
+  background-color: transparent !important;
+  background-gradient-direction: vertical !important;
+  background-gradient-start: rgba(255, 255, 255, 0.12) !important;
+  background-gradient-end: rgba(255, 255, 255, 0.04) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.32) !important;
 }
 
 .glass-now {
@@ -726,6 +737,26 @@
 .light .glass-island-pill.hot .glass-island-icon,
 .light .glass-island-pill.hot .glass-island-status {
   color: #c01c14;
+}
+
+.glass-island-pill.good .glass-island-title,
+.glass-island-pill.good .glass-island-timer-text {
+  color: #34d399;
+}
+
+.light .glass-island-pill.good .glass-island-title,
+.light .glass-island-pill.good .glass-island-timer-text {
+  color: #0b8545;
+}
+
+.glass-island-face-glyph {
+  width: 34px;
+  height: 34px;
+}
+
+.glass-island-face-glyph.compact {
+  width: 18px;
+  height: 18px;
 }
 
 .glass-island-title {

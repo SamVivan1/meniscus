@@ -21,7 +21,7 @@ const MODULE_ORDER = Object.keys(MODULE_LOADERS);
 const LOADED_CLASSES = new Map();
 
 // Modules that expose static onLock = true (verified across src/extension/*.js).
-const LOCK_ENABLED_KEYS = new Set(['show-logo', 'show-media', 'show-link']);
+const LOCK_ENABLED_KEYS = new Set(['show-logo', 'show-media', 'show-link', 'show-island']);
 
 const NOT_IN_BAR = new Set([
 	'show-awake', 'show-island', 'show-mixer', 'show-focus', 'show-link',

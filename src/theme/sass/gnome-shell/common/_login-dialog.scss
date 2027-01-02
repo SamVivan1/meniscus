@@ -1,399 +1,582 @@
-/* Login Dialog */
+/* Login & Unlock Dialog — Meniscus Liquid Glass (GNOME 51) */
 
 #lockDialogGroup {
-  background-color: $solid_osd_bg_color;
+  background-color: #0e1118;
   background-image: url("assets/background.png");
   background-size: cover;
-
-  @if $scale != 'default' {
-    .user-icon {
-      icon-size: $base_icon_size * 8;
-
-      & StIcon {
-        padding: 24px;
-        width: $base_icon_size * 5;
-        height: $base_icon_size * 5;
-      }
-    }
-  }
 }
 
 .login-dialog-banner-view {
-  @if $scale == 'default' {
-    padding-top: 24px;
-    max-width: 23em;
-  } @else {
-    padding-top: 48px;
-    max-width: 46em;
-  }
+  padding-top: if($scale == 'default', 24px, 48px);
+  max-width: if($scale == 'default', 28em, 56em);
 }
 
-.unlock-dialog {
-  StEntry {
-    @include fontsize($base_font_size - 1);
-    padding: 0 $base_padding * 2 !important;
-
-    StIcon.peek-password {
-      padding: 0 $base_padding !important;
-    }
-
-    StLabel.hint-text {
-      margin-left: $base_padding / 2 !important;
-    }
-  }
-
-  .modal-dialog-button-box {
-    spacing: $container_padding / 2 !important;
-  }
-
-  .modal-dialog-button {
-    padding: 2px $container_padding * 2 !important;
-  }
-
-  .cancel-button,
-  .switch-user-button,
-  .login-dialog-session-list-button {
-    width: 32px !important;
-    height: 32px !important;
-    padding: 0 !important;
-
-    StIcon {
-      icon-size: 16px !important;
-    }
-  }
-
-  .login-dialog-logo-bin { padding: $container_padding * 4 0; }
-  .login-dialog-button-box { spacing: $container_padding; }
-  .login-dialog-message-hint { padding-top: 0; padding-bottom: $container_padding * 3; }
-  .login-dialog-user-selection-box { padding: 100px 0px; }
-
-  .login-dialog-not-listed-label {
-    padding-left: 2px;
-  }
-
-  .login-dialog-not-listed-label {
-    font-size: 1em;
-    padding-top: 1em;
-  }
-
-  .login-dialog-user-list-view { -st-vfade-offset: 1em; }
-  .login-dialog-user-list {
-    spacing: $container_padding * 2;
-    padding: .2em;
-    width: 23em;
-
-    &:expanded .login-dialog-user-list-item:logged-in { border-right: 2px solid $selected_bg_color; }
-  }
-
-  .login-dialog-user-list-item {
-    border-radius: $mn_radius;
-    padding: $container_padding;
-
-    &:ltr .user-widget { padding-right: 1em; }
-    &:rtl .user-widget { padding-left: 1em; }
-
-    .login-dialog-timed-login-indicator {
-      height: 2px;
-      margin: $container_padding 0 0 0;
-      background-color: $visit_color !important;
-    }
-  }
-
-  .user-widget.horizontal .user-widget-label {
-    @include fontsize($base_font_size + 2);
-    padding-left: $container_padding * 2;
-
-    &:ltr { padding-left: $container_padding * 2; text-align: left; }
-    &:rtl { padding-right: $container_padding * 2; text-align: right; }
-  }
-
-  .user-widget.vertical .user-widget-label {
-    @include fontsize($base_font_size + 5);
-    padding-top: $container_padding * 3;
-  }
-
-  .login-dialog-prompt-layout {
-    padding-top: $container_padding * 4,;
-    padding-bottom: $container_padding * 2;
-    spacing: $base_spacing * 2;
-    width: 23em;
-  }
-
-  .login-dialog-prompt-entry {
-    height: 1.5em;
-  }
-
-  .login-dialog-prompt-label {
-    @include fontsize($base_font_size + 1);
-    padding-top: 1em;
-  }
-}
-
-.login-dialog {
-  StEntry {
-    @if $scale != 'default' {
-      @include fontsize($base_font_size + 3);
-      padding: 0 $base_padding * 4 !important;
-
-      StIcon.peek-password {
-        padding: 0 $base_padding * 2 !important;
-      }
-
-      StLabel.hint-text {
-        margin-left: $base_padding !important;
-      }
-    }
-
-    StIcon {
-      icon-size: if($scale == 'default', 16px, 32px);
-      padding: 0;
-      margin: 0;
-    }
-  }
-
-  .modal-dialog-button-box {
-    @if $scale == 'default' {
-      spacing: $container_padding / 2;
-    } @else {
-      spacing: $container_padding;
-    }
-  }
-
-  .modal-dialog-button {
-    @if $scale == 'default' {
-      padding: 2px $container_padding * 2;
-    } @else {
-      padding: 4px $container_padding * 4;
-    }
-  }
-
-  .cancel-button,
-  .switch-user-button,
-  .login-dialog-session-list-button {
-    @if $scale == 'default' {
-      width: 32px;
-      height: 32px;
-    } @else {
-      width: 64px;
-      height: 64px;
-    }
-
-    StIcon {
-      icon-size: if($scale == 'default', 16px, 32px);
-    }
-  }
-
-  @if $scale == 'default' {
-    .login-dialog-logo-bin { padding: $container_padding * 4 0; }
-    .login-dialog-button-box { spacing: $container_padding; }
-    .login-dialog-message-hint { padding-top: 0; padding-bottom: $container_padding * 3; }
-    .login-dialog-user-selection-box { padding: 100px 0px; }
-  } @else {
-    .login-dialog-logo-bin { padding: $container_padding * 8 0; }
-    .login-dialog-button-box { spacing: $container_padding * 2; }
-    .login-dialog-message-hint { padding-top: 0; padding-bottom: $container_padding * 6; }
-    .login-dialog-user-selection-box { padding: 200px 0px; }
-  }
-
-  .login-dialog-not-listed-label {
-    padding-left: 4px;
-  }
-
-  .login-dialog-not-listed-label {
-    @if $scale == 'default' {
-      font-size: 1em;
-      padding-top: 1em;
-    } @else {
-      font-size: 2em;
-      padding-top: 2em;
-    }
-  }
-
-  .login-dialog-user-list-view { -st-vfade-offset: if($scale == 'default', 1em, 2em); }
-  .login-dialog-user-list {
-    @if $scale == 'default' {
-      spacing: $container_padding * 2;
-      padding: .2em;
-      width: 23em;
-    } @else {
-      spacing: $container_padding * 4;
-      padding: .4em;
-      width: 46em;
-    }
-    &:expanded .login-dialog-user-list-item:logged-in { border-right: if($scale == 'default', 2px, 4px) solid $selected_bg_color; }
-  }
-
-  .login-dialog-user-list-item {
-    border-radius: if($scale == 'default', $mn_radius, $mn_radius * 2);
-    padding: if($scale == 'default', $container_padding, $container_padding * 2);
-
-    &:ltr .user-widget { padding-right: if($scale == 'default', 1em, 2em); }
-    &:rtl .user-widget { padding-left: if($scale == 'default', 1em, 2em); }
-
-    .login-dialog-timed-login-indicator {
-      height: if($scale == 'default', 2px, 4px);
-      margin: if($scale == 'default', $container_padding, $container_padding * 2) 0 0 0;
-    }
-  }
-
-  .user-widget.horizontal .user-widget-label {
-    @if $scale == 'default' {
-      @include fontsize($base_font_size + 2);
-    } @else {
-      @include fontsize($base_font_size * 2 + 4);
-    }
-
-    padding-left: if($scale == 'default', $container_padding * 2, $container_padding * 4);
-
-    &:ltr { padding-left: if($scale == 'default', $container_padding * 2, $container_padding * 4); text-align: left; }
-    &:rtl { padding-right: if($scale == 'default', $container_padding * 2, $container_padding * 4); text-align: right; }
-  }
-
-  .user-widget.vertical .user-widget-label {
-    @if $scale == 'default' {
-      @include fontsize($base_font_size + 5);
-    } @else {
-      @include fontsize($base_font_size * 2 + 10);
-    }
-
-    padding-top: if($scale == 'default', $base_padding * 2.5, $base_padding * 5);
-    padding-bottom: if($scale == 'default', $base_padding * 3.5, $base_padding * 7);
-  }
-
-  .login-dialog-prompt-layout {
-    padding-top: if($scale == 'default', $container_padding * 4, $container_padding * 8);
-    padding-bottom: if($scale == 'default', $container_padding * 2, $container_padding * 4);
-    spacing: if($scale == 'default', $base_spacing * 2, $base_spacing * 4);
-    width: if($scale == 'default', 23em, 46em);
-  }
-
-  .login-dialog-prompt-entry {
-    height: if($scale == 'default', 1.5em, 3em);
-  }
-
-  .login-dialog-prompt-label {
-    @if $scale == 'default' {
-      @include fontsize($base_font_size + 1);
-    } @else {
-      @include fontsize($base_font_size * 2 + 2);
-    }
-
-    padding-top: if($scale == 'default', 1em, 2em);
-  }
+.login-dialog-banner {
+  color: rgba(white, 0.88);
+  text-shadow: 0 1px 6px rgba(black, 0.35);
 }
 
 .login-dialog,
 .unlock-dialog {
   border: none;
   background-color: transparent;
+  color: #ffffff;
 
-  StEntry {
+  // Prompt layout — GNOME 51 proportions
+  .login-dialog-prompt-layout {
+    width: if($scale == 'default', 30em, 60em);
+    margin-top: if($scale == 'default', 36px, 72px);
+    padding-top: if($scale == 'default', $container_padding * 2, $container_padding * 4);
+    padding-bottom: if($scale == 'default', $container_padding * 2, $container_padding * 4);
+    spacing: if($scale == 'default', 12px, 24px);
+
+    &.web-login-active {
+      width: if($scale == 'default', 37.5em, 75em);
+      margin-top: 0;
+    }
+  }
+
+  .login-dialog-input-well {
+    spacing: if($scale == 'default', 10px, 20px);
+  }
+
+  .login-dialog-prompt-entry-area {
+    margin: 0.5em if($scale == 'default', 14px, 28px);
+  }
+
+  .login-dialog-default-button-well {
+    :ltr { margin-right: if($scale == 'default', 6px, 12px); }
+    :rtl { margin-left: if($scale == 'default', 6px, 12px); }
+  }
+
+  .login-dialog-button-box {
+    spacing: if($scale == 'default', 10px, 20px);
+    min-height: if($scale == 'default', 48px, 96px);
+  }
+
+  .login-dialog-logo-bin {
+    padding: if($scale == 'default', 24px 0, 48px 0);
+  }
+
+  .login-dialog-message {
+    text-align: center;
+    color: rgba(white, 0.85);
+    text-shadow: 0 1px 6px rgba(black, 0.3);
+  }
+
+  .login-dialog-message-hint {
+    color: rgba(white, 0.78);
+    padding-top: 0;
+    padding-bottom: if($scale == 'default', 14px, 28px);
+  }
+
+  .caps-lock-warning-label {
+    color: #ffd166;
+    font-weight: 700;
+    text-shadow: 0 1px 6px rgba(black, 0.38);
+  }
+
+  .login-dialog-message-warning {
+    color: #ff8b7b;
+    font-weight: 600;
+    text-shadow: 0 1px 6px rgba(black, 0.38);
+  }
+
+  .login-dialog-prompt-label {
+    font-size: if($scale == 'default', 11.5pt, 23pt);
+    font-weight: 500;
+    color: rgba(white, 0.82);
+    padding-top: 0.4em;
+    text-shadow: 0 1px 6px rgba(black, 0.28);
+  }
+
+  // Frosted liquid glass password & text entry pill
+  StEntry,
+  .login-dialog-prompt-entry {
+    min-height: if($scale == 'default', 44px, 88px);
+    border-radius: $circular_radius;
+    font-size: if($scale == 'default', 11.5pt, 23pt);
+    color: #ffffff;
+    caret-color: #ffffff;
     selection-background-color: $primary_color;
     selected-background-color: $primary_color;
-    selected-color: white;
-    border-radius: $circular_radius;
-    caret-color: $light_fg_color;
+    selected-color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.16);
+    background-gradient-end: rgba(white, 0.09);
+    border: 1px solid rgba(white, 0.26);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.4);
 
-    @include entry(flat-normal, $tc: $light_fg_color);
-    &:focus { @include entry(flat-focus, $tc: $light_fg_color); }
-    &:insensitive { @include entry(flat-insensitive, $tc: $light_disabled_fg_color); }
+    &:ltr {
+      padding: 0 if($scale == 'default', 16px 0 20px, 32px 0 40px);
+    }
+
+    &:rtl {
+      padding: 0 if($scale == 'default', 20px 0 16px, 40px 0 32px);
+    }
+
+    &:hover {
+      background-gradient-start: rgba(white, 0.2);
+      background-gradient-end: rgba(white, 0.11);
+      border-color: rgba(white, 0.34);
+    }
+
+    &:focus {
+      background-gradient-start: rgba(white, 0.23);
+      background-gradient-end: rgba(white, 0.13);
+      border: 2px solid st-transparentize(st-lighten($primary_color, 24%), 0.2);
+      box-shadow: inset 0 1px 1px 0 rgba(white, 0.46);
+    }
+
+    &:insensitive {
+      color: rgba(white, 0.45);
+      background-gradient-start: rgba(white, 0.08);
+      background-gradient-end: rgba(white, 0.04);
+      border-color: rgba(white, 0.14);
+      box-shadow: none;
+    }
+
+    StIcon {
+      icon-size: if($scale == 'default', 16px, 32px);
+      color: rgba(white, 0.85);
+    }
+
+    StIcon.peek-password {
+      padding: 0 if($scale == 'default', 4px, 8px);
+      color: rgba(white, 0.82);
+
+      &:ltr { margin-right: if($scale == 'default', 34px, 68px); }
+      &:rtl { margin-left: if($scale == 'default', 34px, 68px); }
+    }
 
     StLabel.hint-text {
-      color: $light_disabled_fg_color;
+      color: rgba(white, 0.56);
     }
+  }
+
+  // Modal dialog buttons inside lock/login flows
+  .modal-dialog-button-box {
+    spacing: if($scale == 'default', 8px, 16px);
   }
 
   .modal-dialog-button {
-    border: none;
-    @include button(flat-normal, $tc: $light_fg_color);
-    &:hover, &:focus { @include button(flat-hover, $tc: $light_fg_color); }
-    &:active { @include button(flat-active, $tc: $light_fg_color); }
-    &:insensitive { @include button(flat-insensitive, $tc: $light_disabled_fg_color); }
+    border-radius: $circular_radius;
+    padding: if($scale == 'default', 8px 20px, 16px 40px);
+    color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.18);
+    background-gradient-end: rgba(white, 0.08);
+    border: 1px solid rgba(white, 0.24);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+
+    &:hover, &:focus {
+      background-gradient-start: rgba(white, 0.26);
+      background-gradient-end: rgba(white, 0.14);
+      border-color: rgba(white, 0.34);
+    }
+
+    &:active {
+      background-gradient-start: rgba(white, 0.14);
+      background-gradient-end: rgba(white, 0.24);
+    }
+
+    &:insensitive {
+      color: rgba(white, 0.45);
+      background-gradient-start: rgba(white, 0.08);
+      background-gradient-end: rgba(white, 0.04);
+      border-color: rgba(white, 0.12);
+      box-shadow: none;
+    }
 
     &:default {
-      @include button(normal, $tc: $light_fg_color);
-      &:hover, &:focus { @include button(hover, $tc: $light_fg_color); }
-      &:active { @include button(active, $tc: $light_fg_color); }
-      &:insensitive { @include button(insensitive, $tc: $light_disabled_fg_color); }
+      background-gradient-start: st-transparentize($primary_color, 0.3);
+      background-gradient-end: st-transparentize($primary_color, 0.54);
+      border-color: st-transparentize(st-lighten($primary_color, 26%), 0.3);
+      box-shadow: inset 0 1px 1px 0 rgba(white, 0.5);
+
+      &:hover, &:focus {
+        background-gradient-start: st-transparentize($primary_color, 0.2);
+        background-gradient-end: st-transparentize($primary_color, 0.44);
+      }
     }
   }
 
-  .cancel-button,
-  .switch-user-button,
-  .login-dialog-session-list-button {
-    padding: 0 !important;
+  // Primary icon/auth buttons
+  .login-button,
+  .web-login-prompt-button,
+  .login-dialog-auth-list-item {
+    color: #ffffff;
     border-radius: $circular_radius;
-    border: none;
-    background-color: $fill_color;
-    color: $light_fg_color;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.18);
+    background-gradient-end: rgba(white, 0.08);
+    border: 1px solid rgba(white, 0.24);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+    font-weight: 600;
 
-    &:hover, &:focus { background-color: $divider_color; }
-    &:active { background-color: $track_color; }
+    &:hover {
+      background-gradient-start: rgba(white, 0.26);
+      background-gradient-end: rgba(white, 0.14);
+      border-color: rgba(white, 0.34);
+    }
+
+    &:focus {
+      background-gradient-start: st-transparentize($primary_color, 0.32);
+      background-gradient-end: st-transparentize($primary_color, 0.54);
+      border-color: st-transparentize(st-lighten($primary_color, 26%), 0.28);
+      box-shadow: inset 0 1px 1px 0 rgba(white, 0.48);
+    }
+
+    &:active {
+      background-gradient-start: rgba(white, 0.14);
+      background-gradient-end: rgba(white, 0.26);
+    }
+  }
+
+  .login-dialog-auth-list-item {
+    border-radius: 20px;
+  }
+
+  // User avatar — circular frosted glass ring
+  .user-widget .user-icon {
+    background-color: rgba(white, 0.14);
+    color: #ffffff;
+    border-radius: $circular_radius;
+    border: 2px solid rgba(white, 0.28);
+    box-shadow: 0 14px 36px rgba(black, 0.42);
+  }
+
+  .user-widget .user-widget-label {
+    color: #ffffff;
+    text-shadow: 0 2px 14px rgba(black, 0.36);
+  }
+
+  .user-widget.horizontal {
+    spacing: if($scale == 'default', 16px, 32px);
+
+    .user-icon {
+      icon-size: if($scale == 'default', 52px, 104px);
+    }
+
+    .user-widget-label {
+      font-size: if($scale == 'default', 12.5pt, 25pt);
+      font-weight: 600;
+
+      &:ltr { text-align: left; }
+      &:rtl { text-align: right; }
+    }
+  }
+
+  .user-widget.vertical {
+    spacing: if($scale == 'default', 18px, 36px);
+
+    .user-icon {
+      icon-size: if($scale == 'default', 136px, 272px);
+
+      StIcon {
+        padding: if($scale == 'default', 26px, 52px);
+      }
+    }
+
+    .user-widget-label {
+      font-size: if($scale == 'default', 20pt, 40pt);
+      font-weight: 600;
+      text-align: center;
+      margin-bottom: if($scale == 'default', 0.35em, 0.7em);
+    }
+  }
+
+  // User selection box & cards
+  .login-dialog-user-selection-box {
+    padding: if($scale == 'default', 80px 0, 160px 0);
+  }
+
+  .login-dialog-user-list-view {
+    -st-vfade-offset: if($scale == 'default', 1em, 2em);
+  }
+
+  .login-dialog-user-list {
+    spacing: if($scale == 'default', 12px, 24px);
+    padding: if($scale == 'default', 6px, 12px);
+    width: if($scale == 'default', 26em, 52em);
+
+    &:expanded .login-dialog-user-list-item:logged-in {
+      border-right: if($scale == 'default', 3px, 6px) solid $primary_color;
+    }
+  }
+
+  .login-dialog-user-list-item {
+    border-radius: if($scale == 'default', 24px, 48px);
+    padding: if($scale == 'default', 12px 16px, 24px 32px);
+    color: rgba(white, 0.94);
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.15);
+    background-gradient-end: rgba(white, 0.06);
+    border: 1px solid rgba(white, 0.22);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+
+    &:ltr .user-widget { padding-right: 0.75em; }
+    &:rtl .user-widget { padding-left: 0.75em; }
+
+    &:hover, &:selected {
+      background-gradient-start: rgba(white, 0.25);
+      background-gradient-end: rgba(white, 0.12);
+      border-color: rgba(white, 0.34);
+      color: #ffffff;
+    }
+
+    &:focus {
+      background-gradient-start: rgba(white, 0.25);
+      background-gradient-end: rgba(white, 0.12);
+      border: 2px solid st-transparentize(st-lighten($primary_color, 24%), 0.22);
+      box-shadow: inset 0 1px 1px 0 rgba(white, 0.44);
+      color: #ffffff;
+    }
+
+    &:active, &:focus:active {
+      background-gradient-start: rgba(white, 0.14);
+      background-gradient-end: rgba(white, 0.24);
+      color: #ffffff;
+    }
+
+    .login-dialog-timed-login-indicator {
+      height: if($scale == 'default', 3px, 6px);
+      border-radius: $circular_radius;
+      margin: if($scale == 'default', 8px 0 0 0, 16px 0 0 0);
+      background-color: $primary_color;
+    }
   }
 }
 
-.login-dialog-message-warning {
-  color: $light_alt_fg_color;
+// Not Listed pill
+.login-dialog-not-listed-button {
+  margin-top: if($scale == 'default', 12px, 24px);
+  padding: if($scale == 'default', 8px 18px, 16px 36px);
+  border-radius: $circular_radius;
+  background-color: transparent;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(white, 0.12);
+  background-gradient-end: rgba(white, 0.05);
+  border: 1px solid rgba(white, 0.2);
+  box-shadow: inset 0 1px 1px 0 rgba(white, 0.3);
+
+  &:hover, &:focus {
+    background-gradient-start: rgba(white, 0.22);
+    background-gradient-end: rgba(white, 0.1);
+    border-color: rgba(white, 0.32);
+
+    .login-dialog-not-listed-label {
+      color: #ffffff;
+    }
+  }
+
+  &:active {
+    background-gradient-start: rgba(white, 0.1);
+    background-gradient-end: rgba(white, 0.2);
+  }
 }
 
-.login-dialog-banner { color: $light_alt_fg_color; }
-.login-dialog-message { text-align: center; }
-.login-dialog-message-warning { color: $warning_color; }
 .login-dialog-not-listed-label {
-  .login-dialog-not-listed-button:focus &,
-  .login-dialog-not-listed-button:hover & {
-    color: $light_fg_color;
+  font-size: if($scale == 'default', 10pt, 20pt);
+  font-weight: 500;
+  color: rgba(white, 0.86);
+  padding: 0;
+}
+
+// Bottom controls bar
+.login-dialog-bottom-button-group {
+  padding: if($scale == 'default', 28px 32px, 56px 64px);
+  spacing: if($scale == 'default', 12px, 24px);
+}
+
+// Circular frosted glass icon buttons (NOT switch-user-button, which carries text in GNOME 51!)
+.login-dialog-button {
+  &.cancel-button,
+  &.a11y-button,
+  &.login-dialog-auth-menu-button,
+  &.login-dialog-session-list-button {
+    width: if($scale == 'default', 42px, 84px);
+    height: if($scale == 'default', 42px, 84px);
+    padding: 0;
+    border-radius: $circular_radius;
+    color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.18);
+    background-gradient-end: rgba(white, 0.08);
+    border: 1px solid rgba(white, 0.24);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+
+    StIcon {
+      icon-size: if($scale == 'default', 18px, 36px);
+    }
+
+    &:hover, &:focus {
+      background-gradient-start: rgba(white, 0.28);
+      background-gradient-end: rgba(white, 0.14);
+      border-color: rgba(white, 0.36);
+    }
+
+    &:active, &:checked {
+      background-gradient-start: rgba(white, 0.14);
+      background-gradient-end: rgba(white, 0.26);
+    }
+
+    &:insensitive {
+      color: rgba(white, 0.42);
+      background-gradient-start: rgba(white, 0.08);
+      background-gradient-end: rgba(white, 0.04);
+      border-color: rgba(white, 0.12);
+      box-shadow: none;
+    }
+  }
+
+  // Switch User button carries the label "Switch User…" in GNOME 51
+  &.switch-user-button {
+    min-height: if($scale == 'default', 40px, 80px);
+    padding: if($scale == 'default', 8px 20px, 16px 40px);
+    border-radius: $circular_radius;
+    font-weight: 600;
+    color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.18);
+    background-gradient-end: rgba(white, 0.08);
+    border: 1px solid rgba(white, 0.24);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+
+    &:hover, &:focus {
+      background-gradient-start: rgba(white, 0.28);
+      background-gradient-end: rgba(white, 0.14);
+      border-color: rgba(white, 0.36);
+    }
+
+    &:active, &:checked {
+      background-gradient-start: rgba(white, 0.14);
+      background-gradient-end: rgba(white, 0.26);
+    }
+
+    &:insensitive {
+      color: rgba(white, 0.42);
+      background-gradient-start: rgba(white, 0.08);
+      background-gradient-end: rgba(white, 0.04);
+      border-color: rgba(white, 0.12);
+      box-shadow: none;
+    }
+  }
+
+  // Inline submit arrow inside password entry
+  &.next-button {
+    width: if($scale == 'default', 32px, 64px);
+    height: if($scale == 'default', 32px, 64px);
+    padding: 0;
+    border-radius: $circular_radius;
+    color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: st-transparentize($primary_color, 0.3);
+    background-gradient-end: st-transparentize($primary_color, 0.56);
+    border: 1px solid st-transparentize(st-lighten($primary_color, 28%), 0.3);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.48);
+
+    StIcon {
+      icon-size: if($scale == 'default', 16px, 32px);
+    }
+
+    &:hover, &:focus {
+      background-gradient-start: st-transparentize($primary_color, 0.18);
+      background-gradient-end: st-transparentize($primary_color, 0.42);
+      border-color: st-transparentize(st-lighten($primary_color, 32%), 0.2);
+    }
+
+    &:active {
+      background-gradient-start: st-transparentize($primary_color, 0.42);
+      background-gradient-end: st-transparentize($primary_color, 0.24);
+    }
+
+    &:insensitive {
+      color: rgba(white, 0.45);
+      background-gradient-start: rgba(white, 0.08);
+      background-gradient-end: rgba(white, 0.04);
+      border-color: rgba(white, 0.14);
+      box-shadow: none;
+    }
   }
 }
 
-.login-dialog-not-listed-label {
-  font-weight: normal;
-  color: $light_alt_fg_color;
-  &:hover { color: $light_alt_fg_color; }
-  &:focus { background-color: $light_divider_color; }
-}
+// Auth options popup menu
+.login-dialog-auth-menu-button-popup {
+  padding: 16px;
+  margin-right: 12px;
+  border-radius: 26px;
+  background-color: transparent;
+  background-gradient-direction: vertical;
+  background-gradient-start: rgba(28, 32, 42, 0.8);
+  background-gradient-end: rgba(16, 18, 26, 0.72);
+  border: 1px solid rgba(white, 0.22);
+  box-shadow: 0 18px 44px rgba(black, 0.48);
 
-.login-dialog-user-list {
-  &:expanded .login-dialog-user-list-item:selected { background-color: $light_visit_color; color: $light_fg_color; }
-  &:expanded .login-dialog-user-list-item:hover { background-color: $light_divider_color; color: $light_fg_color; }
-  &:expanded .login-dialog-user-list-item:active { background-color: $light_track_color; color: $light_fg_color; }
-}
-
-.login-dialog-user-list-item {
-  color: $light_alt_fg_color;
-
-  &:focus {
-    background-color: $visit_color !important;
+  .login-dialog-auth-menu-item-section-label {
+    font-size: 0.909em;
+    font-weight: 700;
+    color: rgba(white, 0.72);
   }
 
-  &:hover, &:focus:hover {
-    background-color: $divider_color !important;
-    color: $light_fg_color;
+  .login-dialog-auth-menu-item-icon {
+    color: #ffffff;
+    icon-size: 1.091em;
+    margin-right: 8px;
   }
 
-  &:active, &:focus:active {
-    background-color: $track_color !important;
-    color: $light_fg_color;
+  .login-dialog-auth-menu-item-box-name {
+    color: #ffffff;
+    font-weight: 600;
   }
 
-  .login-dialog-timed-login-indicator {
-    background-color: $visit_color !important;
+  .login-dialog-auth-menu-item-box-description {
+    color: rgba(white, 0.76);
+    font-size: 0.909em;
   }
 }
 
-.user-widget-label {
-  color: $light_alt_fg_color;
+.login-dialog-auth-menu-button-indicator {
+  background-color: transparent;
+  margin: 28px 32px;
 }
 
-.user-widget.horizontal .user-widget-label {
-  font-weight: normal;
-}
+.parental-controls-shield {
+  spacing: 12px;
 
-.user-widget.vertical .user-widget-label {
-  text-align: center;
-  font-weight: normal;
-}
+  .parental-controls-shield-title {
+    color: #ffffff;
+    font-weight: 700;
+    text-align: center;
+  }
 
-.login-dialog-prompt-label {
-  color: $light_hint_fg_color;
+  .parental-controls-shield-description {
+    color: rgba(white, 0.86);
+    text-align: center;
+  }
+
+  .parental-controls-shield-button {
+    margin-top: 12px;
+    padding: 12px 32px;
+    border-radius: $circular_radius;
+    color: #ffffff;
+    background-color: transparent;
+    background-gradient-direction: vertical;
+    background-gradient-start: rgba(white, 0.18);
+    background-gradient-end: rgba(white, 0.08);
+    border: 1px solid rgba(white, 0.24);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+
+    &:hover, &:focus {
+      background-gradient-start: rgba(white, 0.28);
+      background-gradient-end: rgba(white, 0.14);
+    }
+  }
 }

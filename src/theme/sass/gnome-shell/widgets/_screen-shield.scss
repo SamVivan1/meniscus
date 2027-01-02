@@ -1,12 +1,18 @@
 
 #unlockDialogNotifications {
-  StButton#vhandle, StButton#hhandle {
-    background-color: transparentize($bg_color, 0.7);
-    &:hover, &:focus { background-color: transparentize($bg_color, 0.5); }
+  StButton#vhandle, StButton#hhandle,
+  > .vhandle, > .hhandle {
+    border-radius: $circular_radius;
+    background-color: rgba(white, 0.24);
+
+    &:hover, &:focus {
+      background-color: rgba(white, 0.42);
+    }
+
     @if $shell_version == 'old' {
-      &:active { background-color: transparentize($primary_color, 0.5); }
+      &:active { background-color: transparentize($primary_color, 0.35); }
     } @else {
-      &:active { background-color: st-transparentize($primary_color, 0.5); }
+      &:active { background-color: st-transparentize($primary_color, 0.35); }
     }
   }
 }

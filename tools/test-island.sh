@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Triggers Dynamic Island preview alerts over the session D-Bus test bridge.
-# Usage: test-island.sh [tws|tws-low|bt-off|mouse|charger|drive|audio|osd|timer|privacy|notif|shelf|expand|dismiss|all]
+# Usage: test-island.sh [tws|tws-low|bt-off|mouse|charger|drive|audio|osd|timer|privacy|notif|shelf|faceid|faceid-fail|expand|dismiss|all]
 set -euo pipefail
 
 DEST="org.gnome.Shell"
@@ -100,6 +100,24 @@ run_shelf() {
     --method "$IFACE.ShelfAdd" "https://github.com/SamVivan1/meniscus" >/dev/null
 }
 
+run_faceid() {
+  echo "→ Face ID (ir-hello): scanning -> matched (285ms)..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerFaceId" "scanning" "" 0.0 >/dev/null
+  sleep 1.4
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerFaceId" "matched" "ok" 285.0 >/dev/null
+}
+
+run_faceid_fail() {
+  echo "→ Face ID (ir-hello): scanning -> failed (no_match)..."
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerFaceId" "scanning" "" 0.0 >/dev/null
+  sleep 1.4
+  gdbus call --session --dest "$DEST" --object-path "$PATH_OBJ" \
+    --method "$IFACE.TriggerFaceId" "failed" "no_match" 0.0 >/dev/null
+}
+
 run_expand() {
   run_tws
   sleep 0.35
@@ -122,6 +140,8 @@ case "$cmd" in
   privacy) run_privacy ;;
   notif) run_notif ;;
   shelf) run_shelf ;;
+  faceid) run_faceid ;;
+  faceid-fail) run_faceid_fail ;;
   expand) run_expand ;;
   dismiss) dismiss; echo "→ Dismissed." ;;
   all)
