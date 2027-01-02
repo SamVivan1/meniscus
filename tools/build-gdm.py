@@ -26,6 +26,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument('--blur', type=float, default=28.0, help='Gaussian blur radius (default: 28)')
     parser.add_argument('--brightness', type=float, default=0.72, help='Backdrop brightness multiplier (default: 0.72)')
     parser.add_argument('--size', default='1920x1080', help='Backdrop target dimensions WxH (default: 1920x1080)')
+    parser.add_argument(
+        '--highlight',
+        choices=['glass', 'subtle', 'accent'],
+        default='glass',
+        help='User card hover/focus highlight style (default: glass)',
+    )
     return parser.parse_args(argv)
 
 
@@ -77,11 +83,16 @@ def make_backdrop(src: Path, dst: Path, width: int, height: int, blur: float, br
     img.save(dst, format='JPEG', quality=92, optimize=True)
 
 
-def run_sassc(scss_path: Path, out_css: Path) -> None:
-    subprocess.run(
-        ['sassc', '-M', '-t', 'expanded', str(scss_path), str(out_css)],
+def run_sassc(scss_path: Path, out_css: Path, theme_src: Path, highlight: str) -> None:
+    source = f"$gdm_user_highlight: '{highlight}';\n" + scss_path.read_text(encoding='utf-8')
+    res = subprocess.run(
+        ['sassc', '-s', '-I', str(theme_src), '-M', '-t', 'expanded'],
+        input=source,
+        text=True,
+        capture_output=True,
         check=True,
     )
+    out_css.write_text(res.stdout, encoding='utf-8')
 
 
 def extract_system_resource(resource_path: str, dst: Path) -> bool:
@@ -126,11 +137,11 @@ def main(argv: list[str]) -> int:
         # 2. Compile GDM stylesheets
         gdm_css = stage / 'gdm.css'
         gdm_light_css = stage / 'gnome-shell-light.css'
-        run_sassc(theme_src / 'gdm.scss', gdm_css)
+        run_sassc(theme_src / 'gdm.scss', gdm_css, theme_src, args.highlight)
         shutil.copy2(gdm_css, stage / 'gdm3.css')
         shutil.copy2(gdm_css, stage / 'gnome-shell.css')
         shutil.copy2(gdm_css, stage / 'gnome-shell-dark.css')
-        run_sassc(theme_src / 'gdm-light.scss', gdm_light_css)
+        run_sassc(theme_src / 'gdm-light.scss', gdm_light_css, theme_src, args.highlight)
 
         # 3. Copy Meniscus shell assets referenced by url("assets/...")
         gs_assets = theme_src / 'assets' / 'gnome-shell'
@@ -206,7 +217,7 @@ def main(argv: list[str]) -> int:
         print(f'ERROR: Missing required resources in {out_resource}: {missing}', file=sys.stderr)
         return 1
 
-    print(f'Built GDM theme: {out_resource} ({len(listed)} resources, backdrop={wallpaper.name})')
+    print(f'Built GDM theme: {out_resource} ({len(listed)} resources, backdrop={wallpaper.name}, highlight={args.highlight})')
     return 0
 
 

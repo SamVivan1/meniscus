@@ -1,5 +1,8 @@
 /* Login & Unlock Dialog — Meniscus Liquid Glass (GNOME 51) */
 
+// User card hover/focus style: 'glass' (neutral luminous frost), 'subtle', or 'accent'.
+$gdm_user_highlight: 'glass' !default;
+
 #lockDialogGroup {
   background-color: #0e1118;
   background-image: url("assets/background.png");
@@ -304,7 +307,7 @@
     width: if($scale == 'default', 26em, 52em);
 
     &:expanded .login-dialog-user-list-item:logged-in {
-      border-right: if($scale == 'default', 3px, 6px) solid $primary_color;
+      border-right: if($scale == 'default', 3px, 6px) solid if($gdm_user_highlight == 'accent', $primary_color, rgba(white, 0.65));
     }
   }
 
@@ -314,33 +317,82 @@
     color: rgba(white, 0.94);
     background-color: transparent;
     background-gradient-direction: vertical;
-    background-gradient-start: rgba(white, 0.15);
+    background-gradient-start: rgba(white, 0.14);
     background-gradient-end: rgba(white, 0.06);
     border: 1px solid rgba(white, 0.22);
-    box-shadow: inset 0 1px 1px 0 rgba(white, 0.36);
+    box-shadow: inset 0 1px 1px 0 rgba(white, 0.34);
 
     &:ltr .user-widget { padding-right: 0.75em; }
     &:rtl .user-widget { padding-left: 0.75em; }
 
-    &:hover, &:selected {
-      background-gradient-start: rgba(white, 0.25);
-      background-gradient-end: rgba(white, 0.12);
-      border-color: rgba(white, 0.34);
-      color: #ffffff;
-    }
+    @if $gdm_user_highlight == 'subtle' {
+      &:hover, &:selected {
+        background-gradient-start: rgba(white, 0.18);
+        background-gradient-end: rgba(white, 0.09);
+        border: 1px solid rgba(white, 0.34);
+        box-shadow: inset 0 1px 1px 0 rgba(white, 0.4);
+        color: #ffffff;
+      }
 
-    &:focus {
-      background-gradient-start: rgba(white, 0.25);
-      background-gradient-end: rgba(white, 0.12);
-      border: 2px solid st-transparentize(st-lighten($primary_color, 24%), 0.22);
-      box-shadow: inset 0 1px 1px 0 rgba(white, 0.44);
-      color: #ffffff;
-    }
+      &:focus, &:focus:hover {
+        background-gradient-start: rgba(white, 0.21);
+        background-gradient-end: rgba(white, 0.1);
+        border: 1px solid rgba(white, 0.42);
+        box-shadow: inset 0 1px 1px 0 rgba(white, 0.48);
+        color: #ffffff;
+      }
 
-    &:active, &:focus:active {
-      background-gradient-start: rgba(white, 0.14);
-      background-gradient-end: rgba(white, 0.24);
-      color: #ffffff;
+      &:active, &:focus:active {
+        background-gradient-start: rgba(white, 0.1);
+        background-gradient-end: rgba(white, 0.18);
+        border: 1px solid rgba(white, 0.36);
+        color: #ffffff;
+      }
+    } @else if $gdm_user_highlight == 'accent' {
+      &:hover, &:selected {
+        background-gradient-start: rgba(white, 0.25);
+        background-gradient-end: rgba(white, 0.12);
+        border: 1px solid rgba(white, 0.34);
+        color: #ffffff;
+      }
+
+      &:focus, &:focus:hover {
+        background-gradient-start: rgba(white, 0.25);
+        background-gradient-end: rgba(white, 0.12);
+        border: 1px solid st-transparentize(st-lighten($primary_color, 24%), 0.22);
+        box-shadow: inset 0 1px 1px 0 rgba(white, 0.46);
+        color: #ffffff;
+      }
+
+      &:active, &:focus:active {
+        background-gradient-start: rgba(white, 0.14);
+        background-gradient-end: rgba(white, 0.24);
+        color: #ffffff;
+      }
+    } @else {
+      // Default: 'glass' — neutral luminous frosted glass elevation (no clashing accent color).
+      &:hover, &:selected {
+        background-gradient-start: rgba(white, 0.26);
+        background-gradient-end: rgba(white, 0.12);
+        border: 1px solid rgba(white, 0.44);
+        box-shadow: inset 0 1px 2px 0 rgba(white, 0.54);
+        color: #ffffff;
+      }
+
+      &:focus, &:focus:hover {
+        background-gradient-start: rgba(white, 0.28);
+        background-gradient-end: rgba(white, 0.14);
+        border: 1px solid rgba(white, 0.58);
+        box-shadow: inset 0 1px 2px 0 rgba(white, 0.68);
+        color: #ffffff;
+      }
+
+      &:active, &:focus:active {
+        background-gradient-start: rgba(white, 0.14);
+        background-gradient-end: rgba(white, 0.24);
+        border: 1px solid rgba(white, 0.46);
+        color: #ffffff;
+      }
     }
 
     .login-dialog-timed-login-indicator {

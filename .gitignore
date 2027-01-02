@@ -1,2 +1,4 @@
 build/
 build-readable/
+__pycache__/
+*.pyc

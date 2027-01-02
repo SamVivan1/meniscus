@@ -177,12 +177,14 @@ Changes show at once.
 
 ### GDM login screen
 
-Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `gdm-theme.gresource` bundle styled with frosted liquid glass, luminous rims, and a blurred radial-vignette backdrop. Installing it asks for your password:
+Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `gdm-theme.gresource` bundle styled with frosted liquid glass, luminous rims, and a blurred radial-vignette backdrop. By default it also hides the distro watermark logo at the bottom of the login screen (pass `--keep-logo` to keep it). Installing it asks for your password:
 
 ```bash
-./gdm.sh install                        # default Meniscus backdrop
+./gdm.sh install                        # default Meniscus backdrop, hides distro logo, neutral glass highlight
 ./gdm.sh install --wallpaper current    # use your current wallpaper
-./gdm.sh remove                         # restore the default GDM theme
+./gdm.sh install --highlight subtle     # user card highlight: glass (default), subtle, or accent
+./gdm.sh install --keep-logo            # keep the distro watermark logo
+./gdm.sh remove                         # restore the default GDM theme and logo
 ```
 
 ## Update and remove
