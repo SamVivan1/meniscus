@@ -97,11 +97,35 @@ def check_wizard_parts():
     switch_keys = {row[1] for row in page.describe()[2] if row[0] == 'switch'}
     assert switch_keys == set(settings.PARTS), f'Mismatch: {switch_keys} != {set(settings.PARTS)}'
 
-    # Verify rendering all 10 switches inside both 80x26 and min card size 78x24 throws no errors.
+    # Verify rendering all 14 switches inside both 80x26 and min card size 78x24 throws no errors.
     for size in ((80, 26), (78, 24)):
         canvas = wizard.Canvas(*size)
         page.draw(canvas)
-        assert canvas.pixels and canvas.text
+        assert canvas.grid and any(ch.strip() for ch, *_ in canvas.grid)
+
+    # Verify optional GDM and Plymouth toggles wire into install_steps() / remove_steps() cleanly.
+    sys_obj = wizard.System()
+    sys_obj.gdm_available = True
+    sys_obj.plymouth_available = True
+    sys_obj.gdm = False
+    sys_obj.plymouth = False
+    sys_obj.snaps = False
+    sys_obj.snap = False
+    p = wizard.Wizard(sys_obj)
+    p.open('options')
+    opt_keys = {row[1] for row in p.describe()[2] if row[0] == 'switch'}
+    assert {'activate', 'gdm', 'plymouth'}.issubset(opt_keys), f'Missing optional toggles: {opt_keys}'
+    _, root_steps = p.install_steps()
+    assert not root_steps, 'Optional GDM/Plymouth must be opt-in on fresh install'
+    p.flip('gdm')
+    p.flip('plymouth')
+    _, root_steps = p.install_steps()
+    assert [s[1] for s in root_steps] == [['./gdm.sh', 'install'], ['./plymouth.sh', 'install']], root_steps
+    sys_obj.gdm = True
+    sys_obj.plymouth = True
+    p_rm = wizard.Wizard(sys_obj)
+    _, rm_root = p_rm.remove_steps()
+    assert [s[1] for s in rm_root] == [['./gdm.sh', 'remove'], ['./plymouth.sh', 'remove']], rm_root
 
 
 def fonts():

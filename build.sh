@@ -113,4 +113,7 @@ if command -v glib-compile-resources >/dev/null && python3 -c "import PIL" 2>/de
 else
   echo "Skipping GDM gresource build (needs glib-compile-resources and python3-pil)" >&2
 fi
+if [[ -d "$root/src/plymouth" ]]; then
+  cp -a "$root/src/plymouth" "$out/plymouth"
+fi
 echo "Built in $out"

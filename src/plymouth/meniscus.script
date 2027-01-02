@@ -1,0 +1,212 @@
+// Meniscus — Minimal Fluid Plymouth Theme
+// Boot:     "hi" -> Concept 02 (The Meniscus Lens) + Idle A (Living Logo)
+// Shutdown: B (Fold to Dot)
+// Reboot:   A (Fluid 360 Orbit)
+// Updates:  Concept 02 + macOS-style 160x4 determinate progress bar
+
+Window.SetBackgroundTopColor(0.0, 0.0, 0.0);
+Window.SetBackgroundBottomColor(0.0, 0.0, 0.0);
+
+screen.x = Window.GetX();
+screen.y = Window.GetY();
+screen.w = Window.GetWidth(0);
+screen.h = Window.GetHeight(0);
+screen.half.w = screen.w / 2;
+screen.half.h = screen.h / 2;
+
+BOOT_INTRO_COUNT = 113;
+BOOT_IDLE_COUNT = 90;
+SHUTDOWN_COUNT = 80;
+REBOOT_ENTER_COUNT = 22;
+REBOOT_LOOP_COUNT = 82;
+BAR_WIDTH = 160;
+BAR_HEIGHT = 4;
+
+fun pad3(n) {
+    if (n < 10)  return "00" + n;
+    if (n < 100) return "0" + n;
+    return "" + n;
+}
+
+fun center_sprite(sprite, img) {
+    sprite.SetX(screen.x + (screen.half.w - img.GetWidth() / 2));
+    sprite.SetY(screen.y + (screen.half.h - img.GetHeight() / 2));
+}
+
+mode = Plymouth.GetMode();
+idx = 0;
+loop_idx = 0;
+
+if (mode == "shutdown") {
+    for (i = 0; i < SHUTDOWN_COUNT; i++) {
+        shutdown_frames[i] = Image("shutdown-" + pad3(i) + ".png");
+    }
+    anim_sprite = Sprite(shutdown_frames[0]);
+    center_sprite(anim_sprite, shutdown_frames[0]);
+    anim_sprite.SetZ(10);
+
+} else if (mode == "reboot") {
+    for (i = 0; i < REBOOT_ENTER_COUNT; i++) {
+        reboot_enter_frames[i] = Image("reboot-enter-" + pad3(i) + ".png");
+    }
+    for (i = 0; i < REBOOT_LOOP_COUNT; i++) {
+        reboot_loop_frames[i] = Image("reboot-loop-" + pad3(i) + ".png");
+    }
+    anim_sprite = Sprite(reboot_enter_frames[0]);
+    center_sprite(anim_sprite, reboot_enter_frames[0]);
+    anim_sprite.SetZ(10);
+
+} else if (mode == "updates" || mode == "system-upgrade") {
+    logo_img = Image("boot-idle-000.png");
+    anim_sprite = Sprite(logo_img);
+    center_sprite(anim_sprite, logo_img);
+    anim_sprite.SetZ(10);
+
+    bar_track_img = Image("bar-track.png");
+    bar_fill_img = Image("bar-fill.png");
+    bar_x = screen.x + (screen.half.w - BAR_WIDTH / 2);
+    bar_y = screen.y + (screen.half.h + 114);
+
+    bar_track_sprite = Sprite(bar_track_img);
+    bar_track_sprite.SetPosition(bar_x, bar_y, 11);
+
+    bar_fill_sprite = Sprite();
+    bar_fill_sprite.SetPosition(bar_x, bar_y, 12);
+    bar_fill_sprite.SetOpacity(0.0);
+
+} else {
+    // boot, resume, or default
+    for (i = 0; i < BOOT_INTRO_COUNT; i++) {
+        boot_intro_frames[i] = Image("boot-intro-" + pad3(i) + ".png");
+    }
+    for (i = 0; i < BOOT_IDLE_COUNT; i++) {
+        boot_idle_frames[i] = Image("boot-idle-" + pad3(i) + ".png");
+    }
+    anim_sprite = Sprite(boot_intro_frames[0]);
+    center_sprite(anim_sprite, boot_intro_frames[0]);
+    anim_sprite.SetZ(10);
+}
+
+fun refresh_callback() {
+    if (mode == "shutdown") {
+        if (idx < SHUTDOWN_COUNT) {
+            anim_sprite.SetImage(shutdown_frames[idx]);
+            idx++;
+        }
+        return;
+    }
+
+    if (mode == "reboot") {
+        if (idx < REBOOT_ENTER_COUNT) {
+            anim_sprite.SetImage(reboot_enter_frames[idx]);
+            idx++;
+        } else {
+            anim_sprite.SetImage(reboot_loop_frames[loop_idx]);
+            loop_idx = (loop_idx + 1) % REBOOT_LOOP_COUNT;
+        }
+        return;
+    }
+
+    if (mode == "updates" || mode == "system-upgrade") {
+        return;
+    }
+
+    // Boot / resume / default
+    if (idx < BOOT_INTRO_COUNT) {
+        anim_sprite.SetImage(boot_intro_frames[idx]);
+        idx++;
+    } else {
+        anim_sprite.SetImage(boot_idle_frames[loop_idx]);
+        loop_idx = (loop_idx + 1) % BOOT_IDLE_COUNT;
+    }
+}
+Plymouth.SetRefreshFunction(refresh_callback);
+
+fun update_progress_callback(progress) {
+    if (mode != "updates" && mode != "system-upgrade") return;
+    if (progress < 0) progress = 0;
+    if (progress > 100) progress = 100;
+    fill_w = Math.Int(BAR_WIDTH * progress / 100);
+    if (fill_w < 2) {
+        bar_fill_sprite.SetOpacity(0.0);
+    } else {
+        bar_fill_sprite.SetImage(bar_fill_img.Crop(0, 0, fill_w, BAR_HEIGHT));
+        bar_fill_sprite.SetOpacity(1.0);
+    }
+}
+Plymouth.SetSystemUpdateFunction(update_progress_callback);
+
+// -------------------------- Minimal Fallback Callbacks --------------------------
+message_sprite = null;
+question_sprite = null;
+answer_sprite = null;
+prompt_sprite = null;
+bullets = null;
+bullet_image = Image.Text("•", 0.90, 0.93, 0.98);
+
+fun clear_prompts() {
+    question_sprite = null;
+    answer_sprite = null;
+    prompt_sprite = null;
+    bullets = null;
+}
+
+fun DisplayMessageCallback(text) {
+    if (text == "") {
+        message_sprite = null;
+        return;
+    }
+    img = Image.Text(text, 0.78, 0.82, 0.88);
+    message_sprite = Sprite(img);
+    message_sprite.SetPosition(
+        screen.x + (screen.half.w - img.GetWidth() / 2),
+        screen.y + (screen.h - img.GetHeight() - 42),
+        20
+    );
+}
+Plymouth.SetMessageFunction(DisplayMessageCallback);
+
+fun DisplayQuestionCallback(prompt, entry) {
+    clear_prompts();
+    if (entry == "") entry = "_";
+    q_img = Image.Text(prompt, 0.90, 0.93, 0.98);
+    question_sprite = Sprite(q_img);
+    question_sprite.SetPosition(
+        screen.x + (screen.half.w - q_img.GetWidth() / 2),
+        screen.y + (screen.half.h + 150),
+        25
+    );
+    a_img = Image.Text(entry, 0.78, 0.88, 1.0);
+    answer_sprite = Sprite(a_img);
+    answer_sprite.SetPosition(
+        screen.x + (screen.half.w - a_img.GetWidth() / 2),
+        screen.y + (screen.half.h + 182),
+        25
+    );
+}
+Plymouth.SetDisplayQuestionFunction(DisplayQuestionCallback);
+
+fun DisplayPasswordCallback(nil, bulletCount) {
+    clear_prompts();
+    p_img = Image.Text("Password", 0.88, 0.91, 0.96);
+    prompt_sprite = Sprite(p_img);
+    prompt_sprite.SetPosition(
+        screen.x + (screen.half.w - p_img.GetWidth() / 2),
+        screen.y + (screen.half.h + 150),
+        25
+    );
+    spacing = bullet_image.GetWidth() + 6;
+    total_w = bulletCount * spacing;
+    start_x = screen.x + (screen.half.w - total_w / 2);
+    for (i = 0; i < bulletCount; i++) {
+        bullets[i] = Sprite(bullet_image);
+        bullets[i].SetPosition(start_x + i * spacing, screen.y + (screen.half.h + 182), 25);
+    }
+}
+Plymouth.SetDisplayPasswordFunction(DisplayPasswordCallback);
+
+fun DisplayNormalCallback() {
+    clear_prompts();
+    message_sprite = null;
+}
+Plymouth.SetDisplayNormalFunction(DisplayNormalCallback);

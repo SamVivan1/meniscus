@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Meniscus
+Description=Meniscus Minimal Fluid Boot Animation
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/meniscus
+ScriptFile=/usr/share/plymouth/themes/meniscus/meniscus.script

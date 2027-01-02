@@ -19,7 +19,7 @@ Then log out and back in. That is all; the rest of this page is for when you wan
 | | |
 | --- | --- |
 | **Glass everywhere** | Quick Settings, the panel of the clock, notifications, menus, dialogs, app folders, the Alt+Tab switcher and app windows blur and refract what is behind them |
-| **Lock screen & GDM** | Privacy-safe live liquid glass on the lock screen (strictly over the blurred wallpaper) and an optional standalone GDM 51 login screen theme (`./gdm.sh install`) |
+| **Lock screen, GDM & Plymouth** | Privacy-safe live liquid glass on the lock screen, optional standalone GDM 51 login screen theme, and optional minimal fluid Plymouth boot animation (`hi` → Meniscus Lens, Fold-to-Dot shutdown, 360° Orbit reboot, and progress bar updates) — all selectable directly inside `./install.sh` |
 | **Liquid dock** | Rises from the bottom, left or right edge as a drop, on one monitor or on all, and a drop of glass follows your pointer |
 | **Top bar, if you want it** | What is playing with its lyrics, the icons of background apps, the vitals of your computer and a logo menu, in one glass style. When it gets crowded they shrink, so your battery stays readable |
 | **Magic lamp** | Minimized windows are poured into their icon in the dock, and come out of it again |
@@ -67,7 +67,10 @@ Now start the installer in a terminal, as yourself and without `sudo`:
    - *Turn it on right away* saves your current settings first, so that removing the theme brings them back. Without it the files are only copied, and your apps look the same as before.
      It also makes SF Pro Display the font of the system, in the size you had, if that font is installed. The theme does not include it: it belongs to Apple, whose license does not allow passing it on. Without it your font stays.
    - *Turn off what does the same* turns off the extensions that your choice replaces, and names them. Leave it on, or you get two docks and blur on top of blur. Some of what you chose in Vitals, Media Controller, Status Tray and Logo Menu is copied once. The extensions themselves stay installed, and come back when you remove the theme.
-   - *Snap apps too* asks for your password, because Snaps are shared by the whole computer.
+   - *GDM login screen* (optional) installs the frosted liquid glass GDM 51 theme.
+   - *Plymouth boot animation* (optional) installs the minimal fluid boot splash and automatically backs up your previous Plymouth theme.
+   - *Snap apps too* (optional) installs the system-wide Snap theme.
+   If you pick any of the optional system-wide extras, the wizard asks for your password once before running them.
 5. **Ready to install** lists what will happen. Nothing has changed until you choose *Install*.
 6. **Log out and back in.** The Shell only finds new extensions when it starts. Until then app windows are solid, and turn to glass with the next login.
 
@@ -177,7 +180,7 @@ Changes show at once.
 
 ### GDM login screen
 
-Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `gdm-theme.gresource` bundle styled with frosted liquid glass, luminous rims, and a blurred radial-vignette backdrop. By default it also hides the distro watermark logo at the bottom of the login screen (pass `--keep-logo` to keep it). Installing it asks for your password:
+Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `gdm-theme.gresource` bundle styled with frosted liquid glass, luminous rims, and a blurred radial-vignette backdrop. By default it also hides the distro watermark logo at the bottom of the login screen (pass `--keep-logo` to keep it). You can enable it right inside `./install.sh`, or run `./gdm.sh` directly (asks for your password):
 
 ```bash
 ./gdm.sh install                        # default Meniscus backdrop, hides distro logo, neutral glass highlight
@@ -185,6 +188,16 @@ Extensions cannot run on the GDM login screen, so Meniscus ships a standalone `g
 ./gdm.sh install --highlight subtle     # user card highlight: glass (default), subtle, or accent
 ./gdm.sh install --keep-logo            # keep the distro watermark logo
 ./gdm.sh remove                         # restore the default GDM theme and logo
+```
+
+### Plymouth boot animation
+
+Meniscus includes an optional, ultra-lightweight (`1.26 MB` lossless RGB) minimal fluid Plymouth boot theme: cursive **`hi`** morphing into the **Meniscus Lens** emblem with subtle living motion during boot, **Fold to Dot** on shutdown, **Fluid 360° Orbit** on reboot, and a crisp `160×4` progress bar during offline updates. You can toggle it directly inside `./install.sh`, or manage it via `./plymouth.sh`. Installing automatically backs up your previous Plymouth theme and `/etc/plymouth/plymouthd.conf` into `~/.local/share/meniscus-plymouth-backup/` (preserved across Meniscus updates):
+
+```bash
+./plymouth.sh install   # backs up previous theme, installs Meniscus, updates initramfs
+./plymouth.sh remove    # restores backed-up theme and updates initramfs
+./plymouth.sh status    # shows active theme and backup location
 ```
 
 ## Update and remove

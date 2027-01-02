@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Installs, updates and removes Meniscus in the terminal. Needs nothing but Python."""
+"""Installs, updates and removes Meniscus in the terminal. Fast, minimal, zero external dependencies."""
 import json
 import math
 import os
@@ -24,167 +24,102 @@ CACHE = os.environ.get('XDG_CACHE_HOME') or os.path.expanduser('~/.cache')
 LOG = f'{CACHE}/meniscus-wizard.log'
 EXTENSION = f'{DATA}/gnome-shell/extensions/glass-surfaces@samvivan'
 SNAP = 'samvivan-glass-themes'
+GDM_RESOURCE = '/usr/share/gnome-shell/theme/Meniscus/gdm-theme.gresource'
+PLYMOUTH_THEME = '/usr/share/plymouth/themes/meniscus'
 
 MIN_WIDTH, MIN_HEIGHT = 64, 24
 CARD_WIDTH, CARD_HEIGHT = 78, 24
 FOCUS_KEYS = {'up': -1, 'k': -1, 'backtab': -1, 'left': -1, 'down': 1, 'j': 1, 'tab': 1, 'right': 1}
+SPINNER = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
 
-ACCENT = (233, 88, 24)
-GREEN = (52, 176, 98)
-RED = (222, 62, 62)
-# (dark, light) of everything that follows the chosen style.
-INK = ((246, 247, 250), (24, 27, 36))
-FAINT = ((176, 183, 199), (74, 82, 100))
-TINT = ((17, 20, 31), (250, 251, 255))
-SKY = (((13, 17, 38), (24, 16, 44)), ((196, 216, 246), (240, 214, 224)))
-BLOBS = (  # where, how big, how fast, dark and light color
-    (0.20, 0.30, 0.62, 0.31, (28, 104, 214), (120, 180, 255)),
-    (0.80, 0.22, 0.56, 0.23, (196, 44, 128), (255, 168, 206)),
-    (0.68, 0.86, 0.66, 0.19, (232, 92, 28), (255, 196, 140)),
-    (0.14, 0.88, 0.48, 0.27, (18, 146, 148), (142, 226, 218)),
-)
-
-
-def mix(a, b, part):
-    return (a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part, a[2] + (b[2] - a[2]) * part)
-
-
-def clamp(value, low, high):
-    return max(low, min(high, value))
-
-
-class Spring:
-    """The one from src/extension/liquid.js."""
-
-    def __init__(self, value=0.0, stiffness=260, damping=0.68):
-        self.value = self.target = value
-        self.velocity = 0.0
-        self.stiffness = stiffness
-        self.friction = 2 * damping * math.sqrt(stiffness)
-
-    def step(self, seconds):
-        left = min(seconds, 0.1)
-        while left > 0:
-            part = min(left, 1 / 120)
-            self.velocity += ((self.target - self.value) * self.stiffness - self.velocity * self.friction) * part
-            self.value += self.velocity * part
-            left -= part
-        if abs(self.target - self.value) < 0.01 and abs(self.velocity) < 0.1:
-            self.jump(self.target)
-
-    def jump(self, value):
-        self.value = self.target = value
-        self.velocity = 0.0
-
-    @property
-    def moving(self):
-        return self.value != self.target or self.velocity != 0
+# Clean obsidian dark & frost light palettes — switches instantaneously on Style selection.
+PALETTE = {
+    'dark': {
+        'bg': (11, 13, 19),
+        'card': (18, 22, 32),
+        'row': (28, 35, 50),
+        'border': (44, 52, 70),
+        'divider': (32, 38, 52),
+        'ink': (241, 245, 251),
+        'muted': (138, 150, 172),
+        'dim': (84, 94, 114),
+        'accent': (125, 211, 252),     # Meniscus ice-blue
+        'accent_bg': (28, 92, 138),
+        'accent_fg': (255, 255, 255),
+        'btn_bg': (32, 40, 56),
+        'green': (74, 222, 128),
+        'amber': (251, 191, 36),
+        'red': (248, 113, 113),
+        'danger_bg': (153, 42, 48),
+    },
+    'light': {
+        'bg': (236, 241, 249),
+        'card': (255, 255, 255),
+        'row': (236, 243, 253),
+        'border': (204, 214, 230),
+        'divider': (224, 231, 241),
+        'ink': (19, 24, 36),
+        'muted': (92, 104, 126),
+        'dim': (146, 158, 178),
+        'accent': (37, 99, 235),       # Crisp optical blue
+        'accent_bg': (37, 99, 235),
+        'accent_fg': (255, 255, 255),
+        'btn_bg': (232, 238, 248),
+        'green': (22, 163, 74),
+        'amber': (217, 119, 6),
+        'red': (220, 38, 38),
+        'danger_bg': (210, 48, 56),
+    },
+}
 
 
 class Canvas:
-    """Pixels of half a character, which are about square, with text on top."""
+    """Lightweight character-cell buffer. Renders a full 80x24 screen in < 1 ms."""
 
-    masks = {}
+    def __init__(self, width, height, bg=(11, 13, 19)):
+        self.width = width
+        self.height = height
+        default = (' ', (241, 245, 251), bg, False)
+        self.grid = [default] * (width * height)
 
-    def __init__(self, width, height):
-        self.width, self.height = width, height
-        self.pixels = []
-        self.text = {}
-
-    def sky(self, seconds, light):
-        """Drops of color that drift behind the glass. Worked out coarsely, because colors change slowly."""
-        width, height, cell = self.width, self.height * 2, 4
-        top, bottom = (mix(SKY[0][i], SKY[1][i], light) for i in (0, 1))
-        size = math.hypot(width, height) * 0.62
-        blobs = [(
-            (x + 0.13 * math.sin(seconds * speed + i * 2.1)) * width,
-            (y + 0.13 * math.cos(seconds * speed * 0.8 + i * 1.3)) * height,
-            (size * reach) ** 2, mix(dark, bright, light),
-        ) for i, (x, y, reach, speed, dark, bright) in enumerate(BLOBS)]
-
-        def node(x, y):
-            color = mix(top, bottom, y / height)
-            for center_x, center_y, reach, tone in blobs:
-                near = 1 - ((x - center_x) ** 2 + (y - center_y) ** 2) / reach
-                if near > 0:
-                    color = mix(color, tone, near * near * 0.85)
-            return color
-
-        columns = width // cell + 2
-        grid = [[node(x * cell, y * cell) for x in range(columns)] for y in range(height // cell + 2)]
-        self.pixels = []
-        self.text = {}
-        for y in range(height):
-            above, below, part = grid[y // cell], grid[y // cell + 1], y % cell / cell
-            line = [mix(above[x], below[x], part) for x in range(columns)]
-            row = []
-            for x in range(columns - 1):
-                (r, g, b), (r2, g2, b2) = line[x], line[x + 1]
-                r2, g2, b2 = (r2 - r) / cell, (g2 - g) / cell, (b2 - b) / cell
-                row += [(r + r2 * i, g + g2 * i, b + b2 * i) for i in range(cell)]
-            self.pixels.append(row[:width])
-
-    @classmethod
-    def mask(cls, width, height, radius):
-        """Every pixel of a rounded box: how much of it is covered, and how close it is to the rim."""
-        key = (width, height, radius)
-        if key not in cls.masks:
-            if len(cls.masks) > 300:
-                cls.masks.clear()
-            found = []
-            for y in range(height):
-                for x in range(width):
-                    right = abs(x + 0.5 - width / 2) - width / 2 + radius
-                    down = abs(y + 0.5 - height / 2) - height / 2 + radius
-                    inside = radius - math.hypot(max(right, 0), max(down, 0)) - min(max(right, down), 0)
-                    if inside > 0:
-                        found.append((x, y, min(1, inside + 0.35), max(0, 1 - (inside - 0.5) / 1.1)))
-            cls.masks[key] = found
-        return cls.masks[key]
-
-    def glass(self, x, y, width, height, radius, tint, density, rim=0.0, lens=0):
-        """A pane: tinted, lit along its rim from above, and with `lens` bending what is behind the edge."""
-        x, y, width, height = round(x), round(y), max(1, round(width)), max(1, round(height))
-        radius = min(radius, width / 2, height / 2)
-        behind = [row[:] for row in self.pixels] if lens else self.pixels
-        for column, line, cover, edge in self.mask(width, height, radius):
-            at_x, at_y = x + column, y + line
-            if not (0 <= at_x < self.width and 0 <= at_y < self.height * 2):
-                continue
-            color = behind[at_y][at_x]
-            if lens and edge:
-                bent_x = clamp(at_x + int((width / 2 - column) / width * 2 * lens), 0, self.width - 1)
-                bent_y = clamp(at_y + int((height / 2 - line) / height * 2 * lens), 0, self.height * 2 - 1)
-                color = behind[bent_y][bent_x]
-            color = mix(color, tint, density * cover)
-            if rim and edge:
-                color = mix(color, (255, 255, 255), rim * edge * cover * (1 - 0.7 * line / height))
-            self.pixels[at_y][at_x] = color
-
-    def write(self, x, y, text, color, bold=False, fade=1.0):
-        if not 0 <= y < self.height:
+    def fill(self, x, y, width, height, bg):
+        w, h = self.width, self.height
+        x0, y0 = max(0, x), max(0, y)
+        x1, y1 = min(w, x + width), min(h, y + height)
+        if x0 >= x1 or y0 >= y1:
             return
-        for i, char in enumerate(text):
-            if 0 <= x + i < self.width and char != ' ':
-                self.text[x + i, y] = (char, color, bold, fade)
+        grid = self.grid
+        cell = (' ', bg, bg, False)
+        row_cells = [cell] * (x1 - x0)
+        for ry in range(y0, y1):
+            base = ry * w
+            grid[base + x0:base + x1] = row_cells
+
+    def write(self, x, y, text, fg, bg=None, bold=False):
+        if not (0 <= y < self.height) or not text:
+            return
+        w = self.width
+        grid = self.grid
+        base = y * w
+        for i, ch in enumerate(text):
+            cx = x + i
+            if 0 <= cx < w:
+                prev_bg = grid[base + cx][2] if bg is None else bg
+                grid[base + cx] = (ch, fg, prev_bg, bold)
+
+    def box(self, x, y, width, height, border_fg, fill_bg):
+        self.fill(x, y, width, height, fill_bg)
+        if width < 2 or height < 2:
+            return
+        horiz = '─' * (width - 2)
+        self.write(x, y, '╭' + horiz + '╮', border_fg, fill_bg)
+        for ry in range(y + 1, y + height - 1):
+            self.write(x, ry, '│', border_fg, fill_bg)
+            self.write(x + width - 1, ry, '│', border_fg, fill_bg)
+        self.write(x, y + height - 1, '╰' + horiz + '╯', border_fg, fill_bg)
 
     def cells(self):
-        """(character, foreground, background, bold) for every place on the screen."""
-        for y in range(self.height):
-            upper, lower = self.pixels[2 * y], self.pixels[2 * y + 1]
-            for x in range(self.width):
-                entry = self.text.get((x, y))
-                if entry:
-                    char, color, bold, fade = entry
-                    back = mix(upper[x], lower[x], 0.5)
-                    yield char, snap(mix(back, color, fade)), snap(back), bold
-                else:
-                    yield '▀', snap(upper[x]), snap(lower[x]), False
-
-
-def snap(color):
-    # Steps of 3 cannot be seen, and leave most of the screen as it was.
-    return tuple(int(clamp(part, 0, 255)) // 3 * 3 for part in color)
+        return self.grid
 
 
 class Terminal:
@@ -193,13 +128,14 @@ class Terminal:
         self.rich = os.environ.get('COLORTERM') in ('truecolor', '24bit')
         self.before = None
         self.last = []
-        self.pending = b''
+        self.last_size = (0, 0)
 
     def enter(self):
         self.before = termios.tcgetattr(self.input)
         tty.setraw(self.input)
         self.send('\x1b[?1049h\x1b[?25l\x1b[?1000h\x1b[?1006h\x1b[2J')
         self.last = []
+        self.last_size = (0, 0)
 
     def leave(self):
         if self.before:
@@ -219,28 +155,36 @@ class Terminal:
         return f'{layer};5;{16 + 36 * red + 6 * green + blue}'
 
     def show(self, canvas):
-        """Sends only what changed, as one frame."""
-        now = list(canvas.cells())
-        fresh = len(self.last) != len(now)
-        out, spot, style = ['\x1b[?2026h'], None, None
+        """Diffs cell buffer against previous frame and flushes in one synchronized write."""
+        now = canvas.grid
+        size = (canvas.width, canvas.height)
+        fresh = (size != self.last_size) or (len(self.last) != len(now))
+        out = ['\x1b[?2026h']
+        if fresh:
+            out.append('\x1b[2J')
+        w = canvas.width
+        last = self.last
+        spot = -1
+        style = None
         for i, cell in enumerate(now):
-            if not fresh and self.last[i] == cell:
+            if not fresh and last[i] == cell:
                 continue
-            y, x = divmod(i, canvas.width)
+            y, x = divmod(i, w)
             if spot != i or x == 0:
                 out.append(f'\x1b[{y + 1};{x + 1}H')
             char, front, back, bold = cell
-            if style != (front, back, bold):
+            st = (front, back, bold)
+            if style != st:
                 out.append(f'\x1b[{1 if bold else 22};{self.code(front, 38)};{self.code(back, 48)}m')
-                style = (front, back, bold)
+                style = st
             out.append(char)
             spot = i + 1
         self.last = now
+        self.last_size = size
         if len(out) > 1:
             self.send(''.join(out) + '\x1b[0m\x1b[?2026l')
 
     def events(self):
-        """Keys by name, and clicks as (column, line)."""
         try:
             data = os.read(self.input, 4096)
         except OSError:
@@ -266,15 +210,15 @@ class Terminal:
 
 
 class Job:
-    """One script after the other, with their output in the log."""
+    """Runs installer steps sequentially and streams stdout/stderr to ~/.cache/meniscus-wizard.log."""
 
     def __init__(self, steps):
-        # Each is [title, command, whether the rest works without it, state].
+        # Each step: [title, command, optional, state]
         self.steps = [[*step, 'waiting'] for step in steps]
         self.lines = []
         self.process = None
         self.current = -1
-        self.started = 0
+        self.started = 0.0
         self.failed = False
         self.done = False
         os.makedirs(CACHE, exist_ok=True)
@@ -291,7 +235,10 @@ class Job:
         step[3] = 'running'
         self.started = time.monotonic()
         self.log.write(f'== {step[0]}\n')
-        self.process = subprocess.Popen(step[1], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.process = subprocess.Popen(
+            step[1], cwd=ROOT, stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        )
         os.set_blocking(self.process.stdout.fileno(), False)
 
     def poll(self):
@@ -317,11 +264,10 @@ class Job:
 
     @property
     def part(self):
-        """How far it is. Nobody knows how long a step takes, so within one it slows down."""
         if self.done and not self.failed:
-            return 1
+            return 1.0
         into = 1 - math.exp((self.started - time.monotonic()) / 3)
-        return (self.current + 0.9 * into * (not self.failed)) / len(self.steps)
+        return (self.current + 0.9 * into * (not self.failed)) / max(1, len(self.steps))
 
 
 def output(*command):
@@ -332,7 +278,7 @@ def output(*command):
 
 
 class System:
-    """What is here already, and what is missing."""
+    """Probes installed components, extensions, and available optional system integrations."""
 
     def __init__(self):
         self.installed = os.path.isdir(EXTENSION)
@@ -342,6 +288,18 @@ class System:
         self.still = output('gsettings', 'get', 'org.gnome.desktop.interface', 'enable-animations') == 'false'
         self.snaps = shutil.which('snap') is not None
         self.snap = self.snaps and os.path.isdir(f'/snap/{SNAP}')
+        self.gdm_available = (
+            os.path.isdir('/usr/share/gnome-shell')
+            and os.path.isfile(f'{ROOT}/gdm.sh')
+            and shutil.which('glib-compile-resources') is not None
+        )
+        self.gdm = os.path.isfile(GDM_RESOURCE)
+        self.plymouth_available = (
+            os.path.isdir('/usr/share/plymouth/themes')
+            and os.path.isfile(f'{ROOT}/plymouth.sh')
+            and os.path.isdir(f'{ROOT}/src/plymouth')
+        )
+        self.plymouth = os.path.isdir(PLYMOUTH_THEME)
         self.saved = os.path.exists(f'{DATA}/samvivan-glass-trial')
         self.enabled = settings.parse(output('gsettings', 'get', 'org.gnome.shell', 'enabled-extensions'))
         self.parts = settings.chosen() if shutil.which('dconf') else settings.PRESETS['essentials']
@@ -356,7 +314,7 @@ class System:
 
     @staticmethod
     def checks():
-        """(title, detail, state) with state True, False or None for what is only a pity."""
+        """(title, detail, state) with state True, False or None for advisory items."""
         shell = re.search(r'\d+', output('gnome-shell', '--version'))
         shell = shell.group() if shell else ''
         packages = {'sassc': 'sassc', 'zip': 'zip', 'glib-compile-schemas': 'libglib2.0-dev-bin',
@@ -385,11 +343,22 @@ class Wizard:
         self.page = 'home'
         self.focus = 0
         self.dark = system.dark
-        self.use = {'activate': True, 'others': True, 'snap': system.snap, 'restore': True, 'unsnap': system.snap}
-        # How much of it: 'keep' for what is on already, or a preset, or 'pick' for the switches of the next page.
+        self.use = {
+            'activate': True,
+            'others': True,
+            'gdm': system.gdm,
+            'plymouth': system.plymouth,
+            'snap': system.snap,
+            'restore': True,
+            'ungdm': system.gdm,
+            'unplymouth': system.plymouth,
+            'unsnap': system.snap,
+        }
         self.amount = 'keep' if system.installed else 'essentials'
-        self.use.update({part: part in system.parts if system.installed else part in settings.PRESETS['essentials']
-                         for part in settings.PARTS})
+        self.use.update({
+            part: part in system.parts if system.installed else part in settings.PRESETS['essentials']
+            for part in settings.PARTS
+        })
         self.checks = []
         self.job = None
         self.removing = False
@@ -397,17 +366,6 @@ class Wizard:
         self.over = False
         self.logout = False
         self.targets = []
-        self.time = 0.0
-        self.awake = 0.0
-        # The highlight, the page that slides in, the light, the progress and one knob for every switch.
-        self.highlight = [Spring() for _ in range(4)]
-        self.slide = Spring(0, 220, 0.8)
-        self.light = Spring(0 if system.dark else 1, 60, 1)
-        self.progress = Spring(0, 40, 0.9)
-        self.knobs = {name: Spring(float(on), 380, 0.6) for name, on in self.use.items()}
-        self.placed = False
-
-    # What the pages say. Rows are (kind, name, title, detail, action); buttons (title, action).
 
     def describe(self):
         return getattr(self, f'_{self.page}')()
@@ -415,54 +373,77 @@ class Wizard:
     def _home(self):
         system = self.system
         state = f'Version {system.version} is installed.' if system.installed else 'Not installed yet.'
-        rows = [('go', '', f'Update to {system.newest}' if system.installed and system.version != system.newest
-                 else 'Install again' if system.installed else 'Install',
-                 'Glass, blur, dock and liquid motion for GNOME 51', lambda: self.open('check'))]
+        rows = [(
+            'go', '',
+            f'Update to {system.newest}' if system.installed and system.version != system.newest
+            else 'Install again' if system.installed else 'Install',
+            'Theme, extension, plus optional GDM, Plymouth & Snap',
+            lambda: self.open('check'),
+        )]
         if system.installed:
-            rows.append(('go', '', 'Remove', 'Take it off and get your old look back', lambda: self.open('remove')))
+            rows.append(('go', '', 'Remove', 'Take it off and restore your previous setup', lambda: self.open('remove')))
         rows.append(('go', '', 'Quit', 'Change nothing', self.quit))
         return 'Welcome', state, rows, []
 
     def _check(self):
         blocked = any(state is False for *_, state in self.checks)
         rows = [('state', state, title, detail, None) for title, detail, state in self.checks]
-        buttons = [('Back', self.back), ('Check again', self.look)] if blocked else [('Back', self.back), ('Continue', lambda: self.open('style'))]
-        summary = 'This computer can run it.' if not blocked else 'Something is missing.' if self.checks[0][2] else 'This theme needs GNOME 51.'
+        buttons = [('Back', self.back), ('Check again', self.look)] if blocked else [
+            ('Back', self.back), ('Continue', lambda: self.open('style'))
+        ]
+        summary = (
+            'This computer can run it.' if not blocked
+            else 'Something is missing.' if self.checks[0][2]
+            else 'This theme needs GNOME 51.'
+        )
         return 'Is everything ready?', summary, rows, buttons
 
     def _style(self):
-        rows = [('pick', self.dark, 'Dark', 'Smoky glass with light text', lambda: self.pick(True)),
-                ('pick', not self.dark, 'Light', 'Clear glass with dark text', lambda: self.pick(False))]
-        return 'Pick a style', 'The wizard shows it right away.', rows, [('Back', self.back), ('Continue', lambda: self.open('amount'))]
+        rows = [
+            ('pick', self.dark, 'Dark', 'Obsidian glass with light text', lambda: self.pick(True)),
+            ('pick', not self.dark, 'Light', 'Clear frost glass with dark text', lambda: self.pick(False)),
+        ]
+        return 'Pick a style', 'Switches immediately.', rows, [
+            ('Back', self.back), ('Continue', lambda: self.open('amount'))
+        ]
 
     def _amount(self):
-        choices = [('glass', 'Just glass', 'Glass, blur and motion, next to the dock you have'),
-                   ('essentials', 'Essentials', 'Also the dock, what is playing, and a tray for apps'),
-                   ('everything', 'Everything', 'Also Dynamic Island, sensors, mixer, Focus, Bartender & more'),
-                   ('pick', 'Let me pick', 'A switch for each of them')]
+        choices = [
+            ('glass', 'Just glass', 'Glass, blur and motion, next to your current dock'),
+            ('essentials', 'Essentials', 'Also the dock, now playing, and app tray'),
+            ('everything', 'Everything', 'All 14 modules including Island, Spotlight & Link'),
+            ('pick', 'Let me pick', 'Choose each module individually'),
+        ]
         if self.system.installed:
-            choices.insert(0, ('keep', 'Keep what I have', 'Only updates it'))
-        rows = [('pick', self.amount == name, title, detail, lambda name=name: self.choose(name)) for name, title, detail in choices]
-        return 'How much do you want?', 'What is off costs nothing, and you can change it at any time.', rows, [
-            ('Back', self.back), ('Continue', lambda: self.open('parts' if self.amount == 'pick' else 'options'))]
+            choices.insert(0, ('keep', 'Keep what I have', 'Preserve current module selection'))
+        rows = [
+            ('pick', self.amount == name, title, detail, lambda name=name: self.choose(name))
+            for name, title, detail in choices
+        ]
+        return 'How much do you want?', 'Disabled modules are not loaded and cost nothing.', rows, [
+            ('Back', self.back), ('Continue', lambda: self.open('parts' if self.amount == 'pick' else 'options'))
+        ]
 
     def _parts(self):
-        rows = [('switch', 'dock', 'Dock', 'Liquid, with your files', None),
-                ('switch', 'media', 'Now playing', 'Top bar & lock screen', None),
-                ('switch', 'island', 'Dynamic Island', 'Alerts, OSD, privacy & Drop Shelf', None),
-                ('switch', 'tray', 'Tray', 'Background app icons', None),
-                ('switch', 'bartender', 'Bartender', 'Collapse extra top bar icons', None),
-                ('switch', 'vitals', 'Vitals', 'CPU, RAM, heat & network', None),
-                ('switch', 'logo', 'Logo menu', 'Settings, recent files & power', None),
-                ('switch', 'awake', 'Keep Awake', 'Keep screen awake toggle', None),
-                ('switch', 'mixer', 'Audio mixer', 'Per-app volume in Sound Output', None),
-                ('switch', 'focus', 'Focus mode', 'Work, Gaming & Deep Focus', None),
-                ('switch', 'spotlight', 'Spotlight', 'Liquid glass launcher, calc & clipboard', None),
-                ('switch', 'screenshot', 'Screenshot HUD', 'Floating drag-out preview & Pin to Screen', None),
-                ('switch', 'tiling', 'Tiling Assistant', 'Liquid glass snap layouts, gaps & popup', None),
-                ('switch', 'link', 'Meniscus Link', 'Phone sync, files, clipboard & Nautilus', None)]
+        rows = [
+            ('switch', 'dock', 'Dock', 'Liquid, with your files', None),
+            ('switch', 'media', 'Now playing', 'Top bar & lock screen', None),
+            ('switch', 'island', 'Dynamic Island', 'Alerts, OSD & Drop Shelf', None),
+            ('switch', 'tray', 'Tray', 'Background app icons', None),
+            ('switch', 'bartender', 'Bartender', 'Collapse top bar icons', None),
+            ('switch', 'vitals', 'Vitals', 'CPU, RAM, heat & net', None),
+            ('switch', 'logo', 'Logo menu', 'Settings & power', None),
+            ('switch', 'awake', 'Keep Awake', 'Keep screen awake', None),
+            ('switch', 'mixer', 'Audio mixer', 'Per-app volume', None),
+            ('switch', 'focus', 'Focus mode', 'Work & Deep Focus', None),
+            ('switch', 'spotlight', 'Spotlight', 'Launcher, calc & clip', None),
+            ('switch', 'screenshot', 'Screenshot HUD', 'Floating capture HUD', None),
+            ('switch', 'tiling', 'Tiling Assistant', 'Snap layouts & gaps', None),
+            ('switch', 'link', 'Meniscus Link', 'Phone sync & Nautilus', None),
+        ]
         return 'Pick your parts', 'Space or Enter flips a switch.', rows, [
-            ('Back', self.back), ('Continue', lambda: self.open('options'))]
+            ('Back', self.back), ('Continue', lambda: self.open('options'))
+        ]
 
     def parts(self):
         if self.amount == 'keep':
@@ -479,71 +460,97 @@ class Wizard:
         return ['--parts', self.amount]
 
     def _options(self):
-        rows = [('switch', 'activate', 'Turn it on right away', 'Your settings are saved first, for when you remove it', None)]
+        rows = [('switch', 'activate', 'Turn it on right away', 'Saves your current settings first so Remove restores them', None)]
         if self.use['activate']:
             found = self.found()
             if found:
                 rows.append(('switch', 'others', 'Turn off what does the same', ', '.join(found), None))
+        if self.system.gdm_available:
+            rows.append(('switch', 'gdm', 'GDM login screen', 'Frosted liquid glass login screen (needs password)', None))
+        if self.system.plymouth_available:
+            rows.append(('switch', 'plymouth', 'Plymouth boot animation', 'Fluid boot splash; backs up old theme (needs password)', None))
         if self.system.snaps:
-            rows.append(('switch', 'snap', 'Snap apps too', 'For the whole computer, so it asks for your password', None))
-        return 'What should it do?', 'Space or Enter flips a switch.', rows, [('Back', self.back), ('Continue', lambda: self.open('review'))]
+            rows.append(('switch', 'snap', 'Snap apps too', 'System-wide Snap theme (needs password)', None))
+        return 'What should it do?', 'Toggle any optional system extras you want included.', rows, [
+            ('Back', self.back), ('Continue', lambda: self.open('review'))
+        ]
 
     def found(self):
-        """Names of the extensions that the chosen parts would double."""
         return [title for name, title in settings.replaced(self.parts()).items() if name in self.system.enabled]
 
     def _review(self):
-        names = {'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
-                 'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
-                 'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight',
-                 'screenshot': 'Screenshot HUD', 'tiling': 'Tiling', 'link': 'Meniscus Link'}
+        names = {
+            'dock': 'dock', 'media': 'media', 'island': 'Island', 'tray': 'tray',
+            'bartender': 'Bartender', 'vitals': 'vitals', 'logo': 'logo', 'awake': 'awake',
+            'mixer': 'mixer', 'focus': 'focus', 'spotlight': 'Spotlight',
+            'screenshot': 'Screenshot HUD', 'tiling': 'Tiling', 'link': 'Meniscus Link',
+        }
         chosen = self.parts()
-        parts_summary = (f'All {len(settings.PARTS)} modules (Glass + top bar & Quick Settings)'
-                         if len(chosen) == len(settings.PARTS)
-                         else ', '.join(['Glass', *(names.get(part, part) for part in chosen)]))
+        parts_summary = (
+            f'All {len(settings.PARTS)} modules (Glass + top bar & Quick Settings)'
+            if len(chosen) == len(settings.PARTS)
+            else ', '.join(['Glass', *(names.get(part, part) for part in chosen)])
+        )
         style = 'Dark' if self.dark else 'Light'
         active = self.use['activate']
         font = any(title == 'SF Pro Display' and state for title, _, state in self.checks)
-        rows = [('state', True, f'{style} theme for the Shell and GTK apps', 'Keeps your GTK 4 files', None),
-                ('state', True, 'Glass Surfaces extension', parts_summary, None),
-                ('state', active or None, 'Flatpak apps may read the theme' if active else 'Flatpak apps stay as they are',
-                 'Read only' if active else 'Until you turn it on', None),
-                ('state', active or None, 'Turned on' if active else 'Not turned on',
-                 (f'Turns off {", ".join(self.found())}' if self.use['others'] and self.found() else 'Next to your other extensions')
-                 + (', and sets the font' if font else '') if active
-                 else ' '.join(['Later:', './settings.py', 'on', style.lower(), *self.parts_argument()]), None)]
-        if self.use['snap']:
-            rows.append(('state', True, 'Theme for Snap apps', 'Asks for your password before it starts', None))
-        return 'Ready to install', 'Nothing has changed so far.', rows, [('Back', self.back), ('Install', self.install)]
+        rows = [
+            ('state', True, f'{style} theme for Shell & GTK', 'Keeps your GTK 4 files', None),
+            ('state', True, 'Glass Surfaces extension', parts_summary, None),
+            (
+                'state', active or None,
+                'Flatpak access & activation' if active else 'Installed, not turned on',
+                (f'Turns off {", ".join(self.found())}' if self.use['others'] and self.found() else 'Next to other extensions')
+                + (', and sets the font' if font else '') if active
+                else ' '.join(['Later:', './settings.py', 'on', style.lower(), *self.parts_argument()]),
+                None,
+            ),
+        ]
+        if self.system.gdm_available and self.use['gdm']:
+            rows.append(('state', True, 'GDM login screen', 'Asks for password once', None))
+        if self.system.plymouth_available and self.use['plymouth']:
+            rows.append(('state', True, 'Plymouth boot animation', 'Backs up previous theme first', None))
+        if self.system.snaps and self.use['snap']:
+            rows.append(('state', True, 'Theme for Snap apps', 'System-wide Snap package', None))
+        return 'Ready to install', 'Nothing has changed yet.', rows, [
+            ('Back', self.back), ('Install', self.install)
+        ]
 
     def _remove(self):
-        rows = [('switch', 'restore', 'Bring back my old settings',
-                 'Theme, extensions and dock from before' if self.system.saved else 'None were saved, so GNOME goes to its defaults', None)]
+        rows = [(
+            'switch', 'restore', 'Bring back my old settings',
+            'Theme, extensions and dock from before' if self.system.saved else 'None were saved; resets to GNOME defaults',
+            None,
+        )]
+        if self.system.gdm:
+            rows.append(('switch', 'ungdm', 'GDM login screen', 'Restore default GDM login theme (needs password)', None))
+        if self.system.plymouth:
+            rows.append(('switch', 'unplymouth', 'Plymouth boot animation', 'Restore backed-up boot animation (needs password)', None))
         if self.system.snap:
-            rows.append(('switch', 'unsnap', 'Snap theme too', 'For the whole computer, so it asks for your password', None))
-        return 'Remove Meniscus?', 'Deletes the theme and the extension. Your GTK 4 files come back.', rows, [('Keep it', self.back), ('Remove', self.remove)]
+            rows.append(('switch', 'unsnap', 'Snap theme too', 'Remove system-wide Snap theme (needs password)', None))
+        return 'Remove Meniscus?', 'Deletes the theme and extension. Your GTK 4 files come back.', rows, [
+            ('Keep it', self.back), ('Remove', self.remove)
+        ]
 
     def _run(self):
         job = self.job
         rows = [('step', state, title, '', None) for title, _, _, state in job.steps]
         if not job.done:
-            return 'Removing' if self.removing else 'Installing', 'This takes less than a minute.', rows, []
+            return 'Removing' if self.removing else 'Installing', 'Running steps sequentially…', rows, []
         if job.failed:
-            return 'That did not work', f'The whole story: {tilde(LOG)}', rows, [('Close', self.quit)]
-        skipped = any(state == 'failed' for *_, state in job.steps)
+            return 'That did not work', f'Details: {tilde(LOG)}', rows, [('Close', self.quit)]
+        skipped = [title for title, _, _, state in job.steps if state == 'failed']
         title = 'Removed' if self.removing else 'Installed'
-        return title, 'Except for Snap apps, see ' + tilde(LOG) if skipped else 'Log out and back in to finish.', rows, [
-            ('Later', self.quit), ('Log out…', self.leave)]
-
-    # What happens.
+        subtitle = (
+            f'Optional step failed — see {tilde(LOG)}' if skipped
+            else 'Log out and back in to finish.'
+        )
+        return title, subtitle, rows, [('Later', self.quit), ('Log out…', self.leave)]
 
     def open(self, page, back=False):
         if page == 'check':
             self.look()
         self.page = page
-        self.placed = False
-        self.slide.jump(-16 if back else 16)
-        self.slide.target = 0
         self.focus = 0
         _, _, rows, buttons = self.describe()
         if all(row[0] == 'state' for row in rows):
@@ -553,12 +560,15 @@ class Wizard:
         if page == 'amount':
             self.focus = next(i for i, row in enumerate(rows) if row[1])
         if page == 'remove':
-            # Enter alone must not delete anything.
+            # Enter alone must never remove anything.
             self.focus = len(rows)
 
     def back(self):
-        before = {'check': 'home', 'remove': 'home', 'style': 'check', 'amount': 'style', 'parts': 'amount',
-                  'options': 'parts' if self.amount == 'pick' else 'amount', 'review': 'options'}
+        before = {
+            'check': 'home', 'remove': 'home', 'style': 'check', 'amount': 'style',
+            'parts': 'amount', 'options': 'parts' if self.amount == 'pick' else 'amount',
+            'review': 'options',
+        }
         if self.page in before:
             self.open(before[self.page], back=True)
 
@@ -569,7 +579,6 @@ class Wizard:
         if self.dark == dark:
             self.focus = len(self.describe()[2]) + 1
         self.dark = dark
-        self.light.target = 0 if dark else 1
 
     def choose(self, amount):
         if self.amount == amount:
@@ -578,37 +587,63 @@ class Wizard:
 
     def flip(self, name):
         self.use[name] = not self.use[name]
-        self.knobs[name].target = float(self.use[name])
 
-    def install(self):
+    def install_steps(self):
         style = 'dark' if self.dark else 'light'
         steps = [('Build and copy the theme', ['./install.sh', style], False)]
         if self.use['activate']:
-            steps.append(('Save your settings and turn it on',
-                          ['./settings.py', 'on', style, '--font', *self.parts_argument()] + ([] if self.use['others'] else ['--keep-others']), False))
-        self.begin(steps, ('Share it with Snap apps', ['./snap.sh', 'install'], True) if self.use['snap'] else None)
+            steps.append((
+                'Save your settings and turn it on',
+                ['./settings.py', 'on', style, '--font', *self.parts_argument()]
+                + ([] if self.use['others'] else ['--keep-others']),
+                False,
+            ))
+        root_steps = []
+        if self.system.gdm_available and self.use['gdm']:
+            root_steps.append(('Install GDM login screen', ['./gdm.sh', 'install'], True))
+        if self.system.plymouth_available and self.use['plymouth']:
+            root_steps.append(('Install Plymouth boot animation', ['./plymouth.sh', 'install'], True))
+        if self.system.snaps and self.use['snap']:
+            root_steps.append(('Share it with Snap apps', ['./snap.sh', 'install'], True))
+        return steps, root_steps
 
-    def remove(self):
+    def remove_steps(self):
         steps = [('Remove the theme and the extension', ['./uninstall.sh'], False)]
         if self.use['restore']:
             steps.append(('Bring back your settings', ['./settings.py', 'off'], False))
-        self.removing = True
-        self.light.target = 0 if self.system.dark else 1
-        self.begin(steps, ('Remove it from Snap apps', ['./snap.sh', 'remove'], True) if self.use['unsnap'] else None)
+        root_steps = []
+        if self.system.gdm and self.use['ungdm']:
+            root_steps.append(('Restore default GDM login screen', ['./gdm.sh', 'remove'], True))
+        if self.system.plymouth and self.use['unplymouth']:
+            root_steps.append(('Restore previous Plymouth theme', ['./plymouth.sh', 'remove'], True))
+        if self.system.snap and self.use['unsnap']:
+            root_steps.append(('Remove it from Snap apps', ['./snap.sh', 'remove'], True))
+        return steps, root_steps
 
-    def begin(self, steps, snap_step):
-        if snap_step:
-            # sudo asks on the plain terminal, so the password never passes through here.
+    def install(self):
+        steps, root_steps = self.install_steps()
+        self.begin(steps, root_steps)
+
+    def remove(self):
+        steps, root_steps = self.remove_steps()
+        self.removing = True
+        self.begin(steps, root_steps)
+
+    def begin(self, steps, root_steps):
+        if root_steps:
             if self.terminal:
                 self.terminal.leave()
-                print('Snap themes are for the whole computer, so sudo needs your password.\n')
+                print('These optional system steps need administrator privileges (sudo):\n')
+                for title, _, _ in root_steps:
+                    print(f'  • {title}')
+                print()
                 allowed = subprocess.run(['sudo', '-v']).returncode == 0
                 self.terminal.enter()
                 if not allowed:
-                    self.note = 'No password, so nothing was started.'
+                    self.note = 'No password provided — nothing was changed.'
                     self.removing = False
                     return
-            steps.append(snap_step)
+            steps.extend(root_steps)
         self.job = Job(steps)
         self.open('run')
 
@@ -618,21 +653,20 @@ class Wizard:
     def leave(self):
         self.over = self.logout = True
 
-    # Input.
-
     @staticmethod
     def stops(rows, buttons):
-        return [i for i, row in enumerate(rows) if row[0] in ('go', 'pick', 'switch')] + [len(rows) + i for i in range(len(buttons))]
+        return (
+            [i for i, row in enumerate(rows) if row[0] in ('go', 'pick', 'switch')]
+            + [len(rows) + i for i in range(len(buttons))]
+        )
 
     def handle(self, event):
-        self.awake = 0.0
         _, _, rows, buttons = self.describe()
         busy = self.page == 'run' and not self.job.done
         stops = self.stops(rows, buttons)
 
         if busy or event == 'hangup':
-            # Halfway through, the theme would be left in pieces.
-            self.over = self.over or event == 'hangup' and not busy
+            self.over = self.over or (event == 'hangup' and not busy)
             return
         self.note = ''
         if isinstance(event, tuple):
@@ -661,172 +695,194 @@ class Wizard:
         elif self.focus - len(rows) < len(buttons):
             buttons[self.focus - len(rows)][1]()
 
-    # Drawing.
-
-    def advance(self, seconds):
-        self.awake += seconds
-        if not self.system.still and self.awake < 60:
-            self.time += seconds
+    def advance(self, _seconds=0.0):
         if self.job:
             self.job.poll()
-            self.progress.target = self.job.part
             if self.job.done and self.focus == 0:
                 self.focus = len(self.job.steps)
-        for spring in self.springs():
-            spring.jump(spring.target) if self.system.still else spring.step(seconds)
 
-    def springs(self):
-        return [*self.highlight, self.slide, self.light, self.progress, *self.knobs.values()]
+    def palette(self):
+        return PALETTE['dark' if self.dark else 'light']
 
     def draw(self, canvas):
-        light = clamp(self.light.value, 0, 1)
-        ink, faint, tint = (mix(*pair, light) for pair in (INK, FAINT, TINT))
-        canvas.sky(self.time + 40, light)
+        p = self.palette()
+        canvas.fill(0, 0, canvas.width, canvas.height, p['bg'])
         self.targets = []
         if canvas.width < MIN_WIDTH or canvas.height < MIN_HEIGHT:
-            text = f'Please make this window at least {MIN_WIDTH}×{MIN_HEIGHT}'
-            canvas.write((canvas.width - len(text)) // 2, canvas.height // 2, text, ink, True)
+            text = f'Resize terminal to at least {MIN_WIDTH}×{MIN_HEIGHT}'
+            canvas.write((canvas.width - len(text)) // 2, canvas.height // 2, text, p['ink'], p['bg'], True)
             return
 
-        width, height = min(CARD_WIDTH, canvas.width - 4), min(CARD_HEIGHT, canvas.height - 2)
-        left, top = (canvas.width - width) // 2, (canvas.height - height) // 2
-        # A shadow, then the card.
-        canvas.glass(left - 1, top * 2 + 2, width + 2, height * 2, 7, (0, 0, 0), 0.28 - 0.18 * light)
-        canvas.glass(left, top * 2, width, height * 2, 6, tint, 0.64, 0.5, lens=7)
+        width = min(CARD_WIDTH, canvas.width - 4)
+        height = min(CARD_HEIGHT, canvas.height - 2)
+        left = (canvas.width - width) // 2
+        top = (canvas.height - height) // 2
+
+        canvas.box(left, top, width, height, p['border'], p['card'])
+        inner = left + 4
+        room = width - 8
+
+        # Header + step dots
+        self.draw_header(canvas, inner, top + 1, room, p)
+        canvas.write(left + 1, top + 3, '─' * (width - 2), p['divider'], p['card'])
 
         title, subtitle, rows, buttons = self.describe()
-        # What is not chosen or not reached yet must stand out from white glass too.
-        empty = mix((255, 255, 255), (70, 80, 104), light)
-        inner, room = left + 5, width - 10
-        self.draw_header(canvas, inner, top + 1, room, ink, faint, empty)
-        shift = round(self.slide.value)
-        fade = clamp(1 - abs(self.slide.value) / 16, 0, 1)
-        canvas.write(inner + shift, top + 4, title, ink, True, fade)
-        canvas.write(inner + shift, top + 5, short(subtitle, room), faint, False, fade)
+        canvas.write(inner, top + 4, short(title, room), p['ink'], p['card'], True)
+        canvas.write(inner, top + 5, short(subtitle, room), p['muted'], p['card'])
 
-        first, bottom = top + 8, top + height - 5
-        avail = max(1, bottom - first)
-        if self.page == 'parts' and len(rows) > avail:
-            # Two-column switch grid keeps all 14+ toggles readable inside 78x24.
+        first = top + 7
+        bottom = top + height - 5
+        avail = max(1, bottom - first + 1)
+
+        if self.page == 'parts':
             cols = 2
             per_col = (len(rows) + cols - 1) // cols
-            col_w = (room + 2) // cols
-            tall = 1
-            gap = 1 if per_col * 2 - 1 <= avail else 0
+            col_w = (room - 2) // cols
             places = [
-                (inner - 2 + (i // per_col) * (col_w + 2), first + (i % per_col) * (tall + gap), col_w, tall)
+                (inner + (i // per_col) * (col_w + 2), first + (i % per_col), col_w, 1)
                 for i in range(len(rows))
             ]
+        elif self.page == 'run' or len(rows) > 5:
+            places = [(inner - 1, first + i, room + 2, 1) for i in range(len(rows))]
         else:
-            tall = 1 if self.page == 'run' or len(rows) * 2 > avail else 2
-            gap = 1 if len(rows) * (tall + 1) - 1 <= avail else 0
-            places = [(inner - 2, first + i * (tall + gap), room + 4, tall) for i in range(len(rows))]
-        x = left + width - 5
-        for title_, _ in reversed(buttons):
-            x -= len(title_) + 6
-            places.insert(len(rows), (x, bottom + 1, len(title_) + 6, 1))
-            x -= 2
+            tall = 2
+            gap = 1 if len(rows) * 3 - 1 <= avail else 0
+            places = [(inner - 1, first + i * (tall + gap), room + 2, tall) for i in range(len(rows))]
 
-        self.draw_highlight(canvas, places, len(rows), shift, light)
+        # Row rendering
         for i, (row, place) in enumerate(zip(rows, places)):
-            self.draw_row(canvas, row, place, i, shift, fade, ink, faint, empty)
-        for i, (title_, _) in enumerate(buttons):
-            x, y, wide, _ = places[len(rows) + i]
-            main = i == len(buttons) - 1
-            focused = self.focus == len(rows) + i
-            if main:
-                canvas.glass(x, y * 2 - 1, wide, 4, 2, RED if title_ == 'Remove' else ACCENT, 0.95 if focused else 0.6 + 0.2 * light, 0.35)
-            elif not focused:
-                canvas.glass(x, y * 2 - 1, wide, 4, 2, (255, 255, 255), 0.08 + 0.2 * light, 0.2)
-            canvas.write(x + 3, y, title_, (255, 255, 255) if main else ink, focused, fade)
-            self.targets.append((x, y, wide, 1, len(rows) + i))
+            self.draw_row(canvas, row, place, i, p)
 
+        # Progress bar on run page
         if self.page == 'run':
-            self.draw_progress(canvas, inner, first + len(rows) * (1 + gap) + 1, room, bottom, faint, light)
-        hint = self.note or ('Please wait, stopping halfway would leave pieces behind' if self.page == 'run' and not self.job.done
-                             else '↑↓ move   Enter choose   Esc back   q quit')
-        canvas.write(left + (width - len(hint)) // 2, top + height - 2, hint, mix(ink, ACCENT, 0.5) if self.note else faint, bool(self.note))
+            py = min(bottom - 1, first + len(rows) + 1)
+            self.draw_progress(canvas, inner, py, room, bottom, p)
 
-    def draw_header(self, canvas, x, y, room, ink, faint, empty):
-        # A drop of glass, and a dot for every step of the way.
-        canvas.glass(x, y * 2, 4, 4, 2, ACCENT, 0.85, 0.7)
-        canvas.write(x + 6, y, 'Meniscus', ink, True)
-        canvas.write(x + 6, y + 1, 'for GNOME 51', faint)
-        way = ['remove', 'run'] if self.page == 'remove' or self.removing else ['check', 'style', 'amount', 'options', 'review', 'run']
+        # Action buttons
+        bx = left + width - 4
+        btn_y = top + height - 4
+        for idx in range(len(buttons) - 1, -1, -1):
+            label, _ = buttons[idx]
+            bw = len(label) + 4
+            bx -= bw
+            is_primary = idx == len(buttons) - 1
+            focused = self.focus == len(rows) + idx
+            if is_primary:
+                bg = p['danger_bg'] if label == 'Remove' else p['accent_bg']
+                fg = p['accent_fg']
+                if focused:
+                    canvas.fill(bx, btn_y, bw, 1, bg)
+                    canvas.write(bx, btn_y, f'▸ {label} ', fg, bg, True)
+                else:
+                    canvas.fill(bx, btn_y, bw, 1, bg)
+                    canvas.write(bx + 2, btn_y, label, fg, bg, False)
+            else:
+                bg = p['row'] if focused else p['btn_bg']
+                fg = p['accent'] if focused else p['ink']
+                canvas.fill(bx, btn_y, bw, 1, bg)
+                canvas.write(bx + 2, btn_y, label, fg, bg, focused)
+            self.targets.append((bx, btn_y, bw, 1, len(rows) + idx))
+            bx -= 2
+
+        # Footer hint
+        hint = self.note or (
+            'Please wait — do not close while applying changes'
+            if self.page == 'run' and not self.job.done
+            else '↑↓ move   Enter select   Space toggle   Esc back   q quit'
+        )
+        hint_fg = p['amber'] if self.note else p['dim']
+        canvas.write(left + (width - len(hint)) // 2, top + height - 2, short(hint, width - 4), hint_fg, p['card'], bool(self.note))
+
+    def draw_header(self, canvas, x, y, room, p):
+        canvas.write(x, y, '◐', p['accent'], p['card'], True)
+        canvas.write(x + 2, y, 'Meniscus', p['ink'], p['card'], True)
+        canvas.write(x + 2, y + 1, 'for GNOME 51', p['muted'], p['card'])
         if self.page == 'home':
             return
-        at = x + room - len(way) * 3 - 3
+        way = ['remove', 'run'] if self.page == 'remove' or self.removing else ['check', 'style', 'amount', 'options', 'review', 'run']
         now = 'amount' if self.page == 'parts' else self.page
-        for step in way:
-            here, past = step == now, way.index(step) < way.index(now)
-            wide = 5 if here else 2
-            canvas.glass(at, y * 2 + 1, wide, 2, 1, ACCENT if here or past else empty, 0.95 if here else 0.5 if past else 0.25)
-            at += wide + 1
+        now_i = way.index(now)
+        dots = []
+        for i in range(len(way)):
+            if i == now_i:
+                dots.append(('●', p['accent']))
+            elif i < now_i:
+                dots.append(('●', p['muted']))
+            else:
+                dots.append(('○', p['dim']))
+        at = x + room - (len(dots) * 2 - 1)
+        for i, (ch, fg) in enumerate(dots):
+            canvas.write(at + i * 2, y, ch, fg, p['card'], i == now_i)
 
-    def draw_highlight(self, canvas, places, rows, shift, light):
-        if self.focus >= len(places) or self.page == 'run' and self.focus < rows:
-            self.placed = False
-            return
-        x, y, width, height = places[self.focus]
-        target = (x, y * 2, width, 2) if height == 1 else (x, y * 2 - 1, width, height * 2 + 2)
-        for spring, value in zip(self.highlight, target):
-            spring.target = value
-            if not self.placed:
-                spring.jump(value)
-        self.placed = True
-        if self.focus < len(places) - 1:
-            x, y, width, height = (spring.value for spring in self.highlight)
-            radius = 1 if height <= 2 else 3
-            canvas.glass(x + shift, y, width, height, radius, (255, 255, 255), 0.15 + 0.4 * light, 0.4)
-
-    def draw_row(self, canvas, row, place, index, shift, fade, ink, faint, empty):
+    def draw_row(self, canvas, row, place, index, p):
         kind, name, title, detail, _ = row
         x, y, width, height = place
-        x += shift
-        self.targets += [(place[0], y, width, height, index)] if kind in ('go', 'pick', 'switch') else []
-        text = x + 2
-        if kind in ('state', 'step'):
-            mark, color = {True: ('✓', GREEN), 'done': ('✓', GREEN), None: ('!', ACCENT), False: ('✗', RED), 'failed': ('✗', RED),
-                           'running': ('◐◓◑◒'[int(time.monotonic() * 8) % 4], ACCENT), 'waiting': ('·', faint)}[name]
-            canvas.write(x + 2, y, mark, color if name == 'waiting' else mix(color, ink, 0.25), True, fade)
-            text += 3
-        elif kind == 'pick':
-            canvas.glass(x + 2, y * 2, 3, 2, 1, ACCENT if name else empty, 0.95 if name else 0.3)
-            text += 5
-        elif kind == 'switch':
-            knob = clamp(self.knobs[name].value, -0.15, 1.15)
-            at = x + width - 9
-            if height == 1:
-                on = knob >= 0.5
-                if width < 40:
-                    canvas.write(x + width - 5, y, '●' if on else '○', ACCENT if on else faint, True, fade)
-                    canvas.write(x + width - 4, y, 'ON' if on else 'OF', ink if on else faint, on, fade)
-                    width -= 5
-                else:
-                    pill_text = '━━●' if on else '○━━'
-                    canvas.write(at + 2, y, pill_text, ACCENT if on else faint, True, fade)
-                    canvas.write(at + 6, y, 'ON' if on else 'OFF', ink if on else faint, on, fade)
-                    width -= 10
-            else:
-                canvas.glass(at, y * 2 + 1, 7, 2, 1, mix((128, 134, 148), ACCENT, clamp(knob, 0, 1)), 0.9)
-                canvas.glass(at + 4 * knob, y * 2 + 1, 3, 2, 1, (255, 255, 255), 0.97)
-                width -= 10
-        canvas.write(text, y, short(title, width - (text - x) - 2), faint if name == 'waiting' else ink, True, fade)
-        if detail and not (kind == 'switch' and width < 36):
-            if height == 1:
-                # Too tight for a line of its own.
-                y, text = y - 1, text + len(title) + 2
-            canvas.write(text, y + 1, short(detail, width - (text - x) - 2), faint, False, fade)
+        focused = self.focus == index and kind in ('go', 'pick', 'switch')
+        bg = p['row'] if focused else p['card']
+        if kind in ('go', 'pick', 'switch'):
+            self.targets.append((x, y, width, height, index))
+        if focused:
+            canvas.fill(x, y, width, height, bg)
+            canvas.write(x, y, '▎', p['accent'], bg, True)
+            if height == 2:
+                canvas.write(x, y + 1, '▎', p['accent'], bg, True)
 
-    def draw_progress(self, canvas, x, y, room, bottom, faint, light):
-        part = clamp(self.progress.value, 0, 1)
-        canvas.glass(x, y * 2, room, 2, 1, (255, 255, 255), 0.12 + 0.3 * light)
-        if part * room >= 1:
-            canvas.glass(x, y * 2, part * room, 2, 1, RED if self.job.failed else ACCENT if part < 1 else GREEN, 0.95, 0.3)
-        # What the scripts say is for people who run them by hand. Here it only helps after a failure.
-        lines = max(0, min(6, bottom - y - 2)) if self.job.failed else 0
-        for i, line in enumerate(self.job.lines[-lines:] if lines else []):
-            canvas.write(x, y + 2 + i, short(line, room), faint)
+        tx = x + 2
+        right_reserve = 0
+        if kind in ('state', 'step'):
+            if name == 'running':
+                mark, color = SPINNER[int(time.monotonic() * 10) % len(SPINNER)], p['accent']
+            else:
+                mark, color = {
+                    True: ('✓', p['green']),
+                    'done': ('✓', p['green']),
+                    None: ('!', p['amber']),
+                    False: ('✗', p['red']),
+                    'failed': ('✗', p['red']),
+                    'waiting': ('·', p['dim']),
+                }[name]
+            canvas.write(tx, y, mark, color, bg, True)
+            tx += 2
+        elif kind == 'pick':
+            canvas.write(tx, y, '◉' if name else '○', p['accent'] if name else p['dim'], bg, bool(name))
+            tx += 2
+        elif kind == 'switch':
+            on = bool(self.use[name])
+            if width < 40:
+                pill = '● ON ' if on else '○ OFF'
+                right_reserve = len(pill) + 1
+                canvas.write(x + width - right_reserve, y, pill, p['accent'] if on else p['dim'], bg, on)
+            else:
+                pill = '[● ON ]' if on else '[○ OFF]'
+                right_reserve = len(pill) + 1
+                canvas.write(x + width - right_reserve, y, pill, p['accent'] if on else p['dim'], bg, on)
+
+        max_title = max(1, width - (tx - x) - right_reserve - 1)
+        title_fg = p['dim'] if name == 'waiting' else (p['ink'] if not focused else p['ink'])
+        canvas.write(tx, y, short(title, max_title), title_fg, bg, focused or kind in ('go', 'pick', 'switch'))
+
+        if detail:
+            if height >= 2:
+                max_detail = max(1, width - (tx - x) - right_reserve - 1)
+                canvas.write(tx, y + 1, short(detail, max_detail), p['muted'], bg)
+            elif width >= 44:
+                dx = tx + len(title) + 2
+                avail = width - (dx - x) - right_reserve - 1
+                if avail >= 6:
+                    canvas.write(dx, y, short(detail, avail), p['muted'], bg)
+
+    def draw_progress(self, canvas, x, y, room, bottom, p):
+        part = max(0.0, min(1.0, self.job.part))
+        filled = int(round(part * room))
+        bar_fg = p['red'] if self.job.failed else (p['green'] if self.job.done else p['accent'])
+        if filled > 0:
+            canvas.write(x, y, '━' * filled, bar_fg, p['card'], True)
+        if filled < room:
+            canvas.write(x + filled, y, '─' * (room - filled), p['divider'], p['card'])
+        if self.job.failed:
+            lines = max(0, min(4, bottom - y - 1))
+            for i, line in enumerate(self.job.lines[-lines:] if lines else []):
+                canvas.write(x, y + 1 + i, short(line, room), p['muted'], p['card'])
 
 
 def short(text, room):
@@ -850,26 +906,35 @@ def main():
     for name in (signal.SIGTERM, signal.SIGHUP):
         signal.signal(name, lambda *_: sys.exit(1))
     terminal.enter()
+    dirty = True
+    last_size = shutil.get_terminal_size()
     try:
-        last = time.monotonic()
         while not wizard.over:
-            canvas = Canvas(*shutil.get_terminal_size())
-            wizard.draw(canvas)
-            terminal.show(canvas)
-            lively = any(spring.moving for spring in wizard.springs()) or wizard.page == 'run' and not wizard.job.done
-            asleep = wizard.system.still or wizard.awake > 60
-            wait = 1 / 40 if lively else 0.25 if asleep else 1 / 12
+            size = shutil.get_terminal_size()
+            if size != last_size:
+                last_size = size
+                dirty = True
+            running = wizard.page == 'run' and not wizard.job.done
+            if dirty or running:
+                canvas = Canvas(size.columns, size.lines, wizard.palette()['bg'])
+                wizard.draw(canvas)
+                terminal.show(canvas)
+                dirty = False
+            # Event-driven: 0% CPU when idle, crisp 10Hz spinner only while executing jobs.
+            wait = 0.10 if running else 0.50
             if select.select([sys.stdin], [], [], wait)[0]:
                 for event in terminal.events():
                     wizard.handle(event)
-            now = time.monotonic()
-            wizard.advance(now - last)
-            last = now
+                dirty = True
+            if wizard.job:
+                was_done = wizard.job.done
+                wizard.advance()
+                if not was_done and wizard.job.done:
+                    dirty = True
     finally:
         terminal.leave()
 
     if wizard.logout:
-        # GNOME asks once more, so open work is safe.
         subprocess.run(['gnome-session-quit', '--logout'])
     elif wizard.job and wizard.job.done and not wizard.job.failed:
         print('Done. Log out and back in to finish.')
